@@ -33,3 +33,19 @@ No internet.
 
 - `core/gallery.blood`: order by date, rows of the grid, albums, search, zoom and crop limits, photo orientation. The ops are described at the top.
 - `java/`: `GalleryActivity` (grid screen), `PhotoGrid` and `Thumbs` (the grid and its small pictures), `Viewer`, `PhotoView` and `VideoPane`, `Info` (details), `Icons` (the action keys), `Editor`, `Actions` (changes to files), `Library` (MediaStore into plain arrays).
+
+## Measured
+
+Version 0.1.0 on a Galaxy S24 Ultra (Android 17), with a real photo library:
+
+| | |
+|---|---|
+| Cold start, median of 5 | 156 ms |
+| Memory of its own, after scrolling the photos | 46 MB, 20 MB of them thumbnails at most |
+| Memory of its own, in the background | 20 MB |
+| Screen buffers while scrolling | 151 MB |
+| Fast scrolling | 326 frames, 1 late; 90% ready in 6 ms |
+| Services at rest | 0 |
+| Download, 64 / 32 bits | 407 / 403 KB |
+
+The screen buffers depend on the phone, not on the app: this one has a 1440 x 3120 screen, and a small phone needs a fraction of that. The thumbnail cache also shrinks on phones with little memory. Older and 32-bit phones have not been measured yet.

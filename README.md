@@ -11,7 +11,7 @@ They run on Android 10 or newer, including 32-bit phones with 1 GB of memory.
 | Bloody Notes | Notes and checklists | In progress |
 | [Bloody Alarm](alarm/) | Alarms, timers, stopwatch, world clock | [0.1.0](https://github.com/Pakvothe/bloody-fran-suite/releases/tag/alarm-v0.1.0) |
 | Bloody Calendar | A light view of the phone's calendars | In progress |
-| Bloody Gallery | Photos and videos on the phone | In progress |
+| [Bloody Gallery](gallery/) | Photos and videos on the phone | [0.1.0](https://github.com/Pakvothe/bloody-fran-suite/releases/tag/gallery-v0.1.0) |
 | Bloody Reader | EPUB and PDF | Planned |
 | Bloody Phone | Calls, contacts and recents | Planned |
 | Bloody Messages | SMS and MMS | Planned |
