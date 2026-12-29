@@ -46,7 +46,7 @@ public final class IntentActivity extends Activity {
             if (seconds > 0 && seconds <= 86400 && s.timers.size() < Store.MAX_TIMERS) {
                 Store.Timer t = new Store.Timer();
                 t.id = s.newTimerId();
-                t.total = t.left = seconds * 1000L;
+                t.total = t.left = Math.max(TimerScreen.SHORTEST, seconds) * 1000L;
                 t.label = label(i);
                 s.timers.add(0, t);
                 Clockwork.start(this, t);

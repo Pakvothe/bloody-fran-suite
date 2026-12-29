@@ -18,6 +18,8 @@ import ar.fran.bloody.Ui;
 
 /** Several countdowns. The screen changes once a second, and only while it is seen. */
 final class TimerScreen extends Screen {
+    /** Android never wakes an app sooner than 5 seconds after being asked, so a shorter timer would ring late. */
+    static final int SHORTEST = 5;
     private static final int[] PRESETS = {1, 3, 5, 10, 15, 30, 45, 60};
 
     private final Handler handler = new Handler(Looper.getMainLooper());
@@ -132,6 +134,14 @@ final class TimerScreen extends Screen {
         NumberPicker h = wheel(wheels, 99, R.string.hours, 0);
         NumberPicker m = wheel(wheels, 59, R.string.minutes, 5);
         NumberPicker s = wheel(wheels, 59, R.string.seconds, 0);
+        NumberPicker.OnValueChangeListener shortest = (p, old, now) -> {
+            boolean underMinute = h.getValue() == 0 && m.getValue() == 0;
+            s.setMinValue(underMinute ? SHORTEST : 0);
+            // Without turning around, a 2 typed by hand becomes 5 and not 57.
+            s.setWrapSelectorWheel(!underMinute);
+        };
+        h.setOnValueChangedListener(shortest);
+        m.setOnValueChangedListener(shortest);
         form.addView(wheels);
         EditText label = Ui.field(new EditText(a));
         label.setHint(R.string.label);
@@ -146,7 +156,7 @@ final class TimerScreen extends Screen {
             m.clearFocus();
             s.clearFocus();
             long ms = (h.getValue() * 3600L + m.getValue() * 60 + s.getValue()) * 1000;
-            if (ms > 0 && a.panel == null) add(ms, Store.clean(label.getText().toString()));
+            if (a.panel == null) add(Math.max(SHORTEST * 1000L, ms), Store.clean(label.getText().toString()));
         }).show();
     }
 

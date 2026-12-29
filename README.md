@@ -22,7 +22,7 @@ Free, open source, for Android 10 or newer.
 | <img src="docs/icons/calendar.svg" width="40" alt=""> | **[Calendar](calendar/)** | Agenda, day, week and month over the calendars already on your phone, Google included | [0.1.1](https://github.com/Pakvothe/bloody-fran-suite/releases/tag/calendar-v0.1.1) |
 | <img src="docs/icons/gallery.svg" width="40" alt=""> | **[Gallery](gallery/)** | Photos and videos by date and album, with crop and rotate | [0.1.2](https://github.com/Pakvothe/bloody-fran-suite/releases/tag/gallery-v0.1.2) |
 | <img src="docs/icons/notes.svg" width="40" alt=""> | **[Notes](notes/)** | Notes, checklists and reminders | [0.1.2](https://github.com/Pakvothe/bloody-fran-suite/releases/tag/notes-v0.1.2) |
-| <img src="docs/icons/alarm.svg" width="40" alt=""> | **[Alarm](alarm/)** | Alarms, timers, stopwatch and world clock | [0.1.2](https://github.com/Pakvothe/bloody-fran-suite/releases/tag/alarm-v0.1.2) |
+| <img src="docs/icons/alarm.svg" width="40" alt=""> | **[Alarm](alarm/)** | Alarms, timers, stopwatch and world clock | [0.1.3](https://github.com/Pakvothe/bloody-fran-suite/releases/tag/alarm-v0.1.3) |
 | <img src="docs/icons/files.svg" width="40" alt=""> | **[Files](files/)** | File manager with ZIP, trash, duplicates and what takes space | [0.1.2](https://github.com/Pakvothe/bloody-fran-suite/releases/tag/files-v0.1.2) |
 | <img src="docs/icons/reader.svg" width="40" alt=""> | **[Reader](reader/)** | EPUB and PDF books | [0.1.1](https://github.com/Pakvothe/bloody-fran-suite/releases/tag/reader-v0.1.1) |
 | <img src="docs/icons/calculator.svg" width="40" alt=""> | **[Calculator](calculator/)** | Classic and scientific, exact decimals, with history | [0.2.2](https://github.com/Pakvothe/bloody-fran-suite/releases/tag/calculator-v0.2.2) |
@@ -45,7 +45,7 @@ Median of five cold starts on two real phones, and the memory each app uses for 
 | Gallery | 562 ms | 19 MB | 156 ms | 46 MB, scrolling photos | 408 / 404 KB |
 | Files | 591 ms | 12 MB | 144 ms | 17 MB | 396 / 460 KB |
 | Messages | 618 ms | 14 MB | 127 ms | 14 MB | 468 / 736 KB |
-| Alarm | 640 ms | 17 MB | 120 ms | 15 MB | 363 / 491 KB |
+| Alarm | 640 ms | 17 MB | 120 ms | 15 MB | 362 / 490 KB |
 | Calculator | 644 ms | 21 MB | 116 ms | 14 MB | 339 / 575 KB |
 | Notes | 691 ms | 16 MB | 141 ms | 14 MB | 376 / 540 KB |
 | Phone | 741 ms | 13 MB | 147 ms | 15 MB | 408 / 564 KB |

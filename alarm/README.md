@@ -2,7 +2,7 @@
 
 **Alarms, timers, stopwatch and world clock in one light app.** Nothing runs until something has to ring.
 
-[Download 0.1.2](https://github.com/Pakvothe/bloody-fran-suite/releases/tag/alarm-v0.1.2) · Android 10 or newer · 363 / 491 KB (64 / 32-bit) · [the whole suite](../README.md)
+[Download 0.1.3](https://github.com/Pakvothe/bloody-fran-suite/releases/tag/alarm-v0.1.3) · Android 10 or newer · 362 / 490 KB (64 / 32-bit) · [the whole suite](../README.md)
 
 ![Alarms, a timer and the light theme](../docs/alarm.webp)
 
