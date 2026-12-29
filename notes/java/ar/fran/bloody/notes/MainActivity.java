@@ -43,6 +43,12 @@ public final class MainActivity extends BloodyActivity {
     private String query = "";
     private volatile int generation;
     private List<Store.Row> rows = new ArrayList<>();
+    /** What {@link #rows} answers, to skip reading it again; version -1 when they are not complete. */
+    private int shownVersion = -1, shownBox, shownColor, shownDay;
+    private String shownQuery = "";
+    private android.graphics.drawable.Drawable pinMark;
+    /** How many cards are read first, so a long list shows at once. */
+    private static final int FIRST = 40;
 
     private EditText search;
     private LinearLayout chips, trashBar, add;
@@ -212,6 +218,9 @@ public final class MainActivity extends BloodyActivity {
         box = to;
         color = 0;
         rows = new ArrayList<>();
+        shownVersion = -1;
+        shownQuery = "";
+        chips.removeAllViews();
         adapter.notifyDataSetChanged();
         showBox();
         reload();
@@ -228,26 +237,62 @@ public final class MainActivity extends BloodyActivity {
 
     private void reload() {
         search.removeCallbacks(searchLater);
-        int mine = ++generation, wantedBox = box, wantedColor = color;
+        int day = (int) LocalDate.now().toEpochDay();
+        // Back from a note that was only read: nothing to do.
+        if (shownVersion == store.version() && shownBox == box && shownColor == color && shownDay == day
+                && shownQuery.equals(query)) return;
+        int mine = ++generation, wantedBox = box, wantedColor = color, known = shownVersion;
         String wanted = query;
+        // A query that only grew can only match what matched before.
+        List<Store.Row> before = !shownQuery.isEmpty() && wanted.startsWith(shownQuery) && shownBox == box
+                && shownColor == color && rows.size() <= 500 ? rows : null;
+        boolean first = rows.isEmpty() && wanted.isEmpty();
         store.async(() -> {
             if (mine != generation) return;
+            int version = store.version();
             int used = store.colors(wantedBox);
             // A filter with nothing left to show goes away.
             int filter = (used & 1 << wantedColor) != 0 ? wantedColor : 0;
-            List<Store.Row> found = store.list(wantedBox, filter, wanted, () -> mine != generation);
-            runOnUiThread(() -> {
-                if (mine != generation || isDestroyed()) return;
-                color = filter;
-                colors = used;
-                rows = found;
-                adapter.notifyDataSetChanged();
-                showChips();
-                empty.setText(!wanted.isEmpty() ? R.string.no_match : wantedBox == Store.TRASH ? R.string.trash_empty
-                        : wantedBox == Store.ARCHIVE ? R.string.archive_empty : R.string.no_notes);
-                empty.setVisibility(rows.isEmpty() ? View.VISIBLE : View.GONE);
-            });
+            if (first) {
+                show(mine, -1, day, wantedBox, filter, used, wanted,
+                        store.list(wantedBox, filter, wanted, null, FIRST, () -> mine != generation));
+            }
+            List<Store.Row> found = store.list(wantedBox, filter, wanted, version == known ? before : null, 0,
+                    () -> mine != generation);
+            show(mine, version, day, wantedBox, filter, used, wanted, found);
         });
+    }
+
+    private void show(int mine, int version, int day, int wantedBox, int filter, int used, String wanted,
+                      List<Store.Row> found) {
+        runOnUiThread(() -> {
+            if (mine != generation || isDestroyed()) return;
+            boolean sameChips = used == colors && filter == color && chips.getChildCount() > 0;
+            color = filter;
+            colors = used;
+            rows = found;
+            shownVersion = version;
+            shownBox = wantedBox;
+            shownColor = filter;
+            shownDay = day;
+            shownQuery = wanted;
+            adapter.notifyDataSetChanged();
+            if (!sameChips) showChips();
+            empty.setText(!wanted.isEmpty() ? R.string.no_match : wantedBox == Store.TRASH ? R.string.trash_empty
+                    : wantedBox == Store.ARCHIVE ? R.string.archive_empty : R.string.no_notes);
+            empty.setVisibility(rows.isEmpty() ? View.VISIBLE : View.GONE);
+        });
+    }
+
+    /** Out of sight and short of memory: the rows are read again on the way back. */
+    @Override public void onTrimMemory(int level) {
+        super.onTrimMemory(level);
+        if (level < TRIM_MEMORY_BACKGROUND) return;
+        generation++;
+        rows = new ArrayList<>();
+        shownVersion = -1;
+        shownQuery = "";
+        adapter.notifyDataSetChanged();
     }
 
     private void showChips() {
@@ -354,17 +399,19 @@ public final class MainActivity extends BloodyActivity {
                 }
                 card.preview.setText(s);
             }
-            String when = date(row.updated);
-            if (row.nextAt > 0) when += "  ·  ⏰ " + date(row.nextAt);
-            card.when.setText(when);
-            android.graphics.drawable.Drawable pin = null;
-            if (row.pinned && box != Store.TRASH) {
-                pin = getDrawable(R.drawable.ic_pinned).mutate();
-                pin.setTint(getColor(R.color.accent));
-                pin.setBounds(0, 0, dp(14), dp(14));
+            if (row.when == null) {
+                row.when = date(row.updated);
+                if (row.nextAt > 0) row.when += "  ·  ⏰ " + date(row.nextAt);
             }
-            card.when.setCompoundDrawablesRelative(pin, null, null, null);
-            card.when.setContentDescription(row.pinned ? getString(R.string.pinned) + ", " + when : when);
+            card.when.setText(row.when);
+            boolean pinned = row.pinned && box != Store.TRASH;
+            if (pinned && pinMark == null) {
+                pinMark = getDrawable(R.drawable.ic_pinned).mutate();
+                pinMark.setTint(getColor(R.color.accent));
+                pinMark.setBounds(0, 0, dp(14), dp(14));
+            }
+            card.when.setCompoundDrawablesRelative(pinned ? pinMark : null, null, null, null);
+            card.when.setContentDescription(pinned ? getString(R.string.pinned) + ", " + row.when : row.when);
             return view;
         }
     };

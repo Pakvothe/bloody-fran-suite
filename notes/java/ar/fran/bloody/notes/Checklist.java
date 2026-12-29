@@ -88,11 +88,13 @@ final class Checklist extends LinearLayout {
         return n;
     }
 
-    /** False if the text could not be read as a list; the caller shows it as text. */
+    /** False if the text could not be read as a list or is too long for one; the caller shows it as text. */
     boolean load(String body) {
         String s = Core.run(Core.PARSE_LIST, body);
         if (s == null) return false;
         String[] lines = s.split("\n", -1);
+        // The first line is the title and the last one is empty.
+        if (lines.length - 2 > MAX_ITEMS) return false;
         loading = true;
         open.removeAllViews();
         done.removeAllViews();

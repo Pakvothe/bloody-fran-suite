@@ -67,9 +67,18 @@ final class Views {
     // Links and phone numbers: tappable while the field is being read, plain text while it is being written.
 
     static void linkify(EditText e) {
-        if (!e.hasFocus() && e.length() < 50_000) {
+        if (!e.hasFocus() && e.length() < 20_000 && mayHaveLink(e.getText())) {
             Linkify.addLinks(e.getText(), Linkify.WEB_URLS | Linkify.EMAIL_ADDRESSES | Linkify.PHONE_NUMBERS);
         }
+    }
+
+    /** A link, an address or a number needs a dot, an at sign or a digit. */
+    private static boolean mayHaveLink(CharSequence s) {
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if (c == '.' || c == '@' || c >= '0' && c <= '9') return true;
+        }
+        return false;
     }
 
     private static URLSpan linkAt(EditText e, float x, float y) {

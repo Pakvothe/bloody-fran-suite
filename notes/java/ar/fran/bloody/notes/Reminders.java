@@ -82,7 +82,7 @@ final class Reminders {
 
     static void notify(Context c, Note n) {
         channel(c);
-        String s = Core.run(Core.SUMMARY, n.body);
+        String s = Core.summary(n.body);
         String[] p = (s == null ? "" : s).split("\n", 2);
         Intent open = new Intent(c, EditorActivity.class).setData(uri(n.id)).putExtra(EditorActivity.ID, n.id)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);

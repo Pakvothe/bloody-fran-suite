@@ -23,7 +23,7 @@ final class Note {
     /** True when there is nothing a person would miss. */
     static boolean blank(String body, int kind) {
         if (kind != LIST) return body.trim().isEmpty();
-        String s = Core.run(Core.SUMMARY, body);
+        String s = Core.summary(body);
         return s != null ? s.trim().isEmpty() : body.trim().isEmpty();
     }
 }

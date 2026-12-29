@@ -58,7 +58,7 @@ final class Transfer {
     private static void write(ZipOutputStream zip, List<Note> notes) throws IOException {
         Set<String> used = new HashSet<>();
         for (Note n : notes) {
-            String summary = Core.run(Core.SUMMARY, n.body);
+            String summary = Core.summary(n.body);
             String name = Core.run(Core.FILE_NAME, summary == null ? "" : summary.split("\n", 2)[0]);
             if (name == null) name = "note";
             String folder = n.trashed != 0 ? "Trash/" : n.archived ? "Archive/" : "";

@@ -25,6 +25,8 @@ final class Store extends SQLiteOpenHelper {
     private static final String NAME = "notes.db";
 
     private static Store instance;
+    /** Goes up with every write; only the database thread changes it. */
+    private volatile int version;
     private final ExecutorService thread;
     final Context context;
 
@@ -50,17 +52,27 @@ final class Store extends SQLiteOpenHelper {
 
     @Override public void onCreate(SQLiteDatabase db) {
         db.execSQL("CREATE TABLE notes(id INTEGER PRIMARY KEY AUTOINCREMENT, kind INTEGER NOT NULL DEFAULT 0,"
-                + " body TEXT NOT NULL DEFAULT '', title TEXT NOT NULL DEFAULT '', preview TEXT NOT NULL DEFAULT '',"
+                + " title TEXT NOT NULL DEFAULT '', preview TEXT NOT NULL DEFAULT '',"
                 + " color INTEGER NOT NULL DEFAULT 0, pinned INTEGER NOT NULL DEFAULT 0,"
                 + " archived INTEGER NOT NULL DEFAULT 0, trashed INTEGER NOT NULL DEFAULT 0,"
                 + " created INTEGER NOT NULL, updated INTEGER NOT NULL, remind TEXT NOT NULL DEFAULT '',"
-                + " repeat INTEGER NOT NULL DEFAULT 0, next_at INTEGER NOT NULL DEFAULT 0)");
-        db.execSQL("CREATE INDEX notes_list ON notes(trashed, archived, pinned, updated)");
+                + " repeat INTEGER NOT NULL DEFAULT 0, next_at INTEGER NOT NULL DEFAULT 0,"
+                // Last on purpose: SQLite reads a row in order, and a long text would be in the way of what follows it.
+                + " body TEXT NOT NULL DEFAULT '')");
+        db.execSQL("CREATE INDEX notes_list ON notes(trashed, archived, pinned, updated, color)");
+        db.execSQL("CREATE INDEX notes_blank ON notes(id) WHERE title = '' AND preview = ''");
         db.execSQL("CREATE INDEX notes_next ON notes(next_at) WHERE next_at > 0");
     }
 
     /** Version 1. Later versions only add to the schema here, one step per version; rows are never dropped. */
     @Override public void onUpgrade(SQLiteDatabase db, int from, int to) {}
+
+    int version() { return version; }
+
+    @Override public SQLiteDatabase getWritableDatabase() {
+        version++;
+        return super.getWritableDatabase();
+    }
 
     void async(Runnable r) { thread.execute(r); }
 
@@ -115,7 +127,7 @@ final class Store extends SQLiteOpenHelper {
     private static void putContent(ContentValues v, String body, int kind) {
         v.put("body", body);
         v.put("kind", kind);
-        String s = Core.run(Core.SUMMARY, body);
+        String s = Core.summary(body);
         // The text is saved even if it cannot be summarized.
         if (s == null) s = body.substring(0, Math.min(body.length(), 80)).replace('\n', ' ') + "\n";
         int cut = s.indexOf('\n');
@@ -253,6 +265,8 @@ final class Store extends SQLiteOpenHelper {
         int color;
         boolean pinned;
         String title, preview;
+        /** The date line of its card, worked out the first time it is shown. */
+        String when;
         /** For search results: the matched pieces of {@link #preview}, as pairs of positions. */
         int[] marks;
     }
@@ -272,12 +286,19 @@ final class Store extends SQLiteOpenHelper {
     }
 
     /** Titles and previews only; bodies are read, one at a time, only to search them. */
-    List<Row> list(int box, int color, String query, java.util.function.BooleanSupplier stale) {
+    List<Row> list(int box, int color, String query, List<Row> within, int limit,
+                   java.util.function.BooleanSupplier stale) {
         String order = box == TRASH ? "trashed DESC" : "pinned DESC, updated DESC";
         boolean search = !query.isEmpty();
         List<Row> out = new ArrayList<>();
+        String where = where(box, color);
+        if (within != null) {
+            StringBuilder ids = new StringBuilder(where).append(" AND id IN (");
+            for (Row r : within) ids.append(r.id).append(',');
+            where = ids.append("0)").toString();
+        }
         String sql = "SELECT id, title, preview, color, pinned, updated, next_at" + (search ? ", kind, body" : "")
-                + " FROM notes WHERE " + where(box, color) + " ORDER BY " + order;
+                + " FROM notes WHERE " + where + " ORDER BY " + order + (limit > 0 ? " LIMIT " + limit : "");
         try (Cursor c = getReadableDatabase().rawQuery(sql, null)) {
             while (c.moveToNext() && !stale.getAsBoolean()) {
                 Row r = new Row();

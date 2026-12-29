@@ -37,7 +37,8 @@ import java.util.GregorianCalendar;
 /** One note. It saves by itself while being written and always before leaving the screen. */
 public final class EditorActivity extends BloodyActivity {
     static final String ID = "id", KIND = "kind";
-    private static final long PAUSE_MS = 700;
+    /** Saved this long after the writing stops, and at least this often while it does not. */
+    private static final long PAUSE_MS = 700, LONGEST_MS = 5000;
 
     /** What survives turning the phone: the history, and the text as it was when the note was opened. */
     private static final class Kept {
@@ -62,6 +63,9 @@ public final class EditorActivity extends BloodyActivity {
     private ImageButton undoKey, redoKey, pinKey, bellKey;
     private Dialog dialog;
     private final Runnable autosave = this::step;
+    /** When the oldest change not yet saved was typed; 0 when there is none. */
+    private long typedSince;
+    private boolean resumed;
 
     @Override protected void onCreate(Bundle saved) {
         super.onCreate(saved);
@@ -226,7 +230,7 @@ public final class EditorActivity extends BloodyActivity {
     /** A trashed list, and one too long for rows, are shown as text. */
     private void show(String body, int kind) {
         loading = true;
-        boolean rows = kind == Note.LIST && !readOnly && Checklist.count(body) <= Checklist.MAX_ITEMS && list.load(body);
+        boolean rows = kind == Note.LIST && !readOnly && list.load(body);
         list.setVisibility(rows ? View.VISIBLE : View.GONE);
         text.setVisibility(rows ? View.GONE : View.VISIBLE);
         if (!rows) {
@@ -238,7 +242,8 @@ public final class EditorActivity extends BloodyActivity {
             // A filter also cuts what setText gets, so it never goes below what is already there.
             text.setFilters(new InputFilter[]{new InputFilter.LengthFilter(Math.max(Note.MAX_CHARS, shown.length()))});
             text.setText(shown);
-            Views.linkify(text);
+            // After the first frame: looking for phone numbers in a long text takes a while.
+            text.post(() -> Views.linkify(text));
         }
         loading = false;
         refresh();
@@ -283,20 +288,27 @@ public final class EditorActivity extends BloodyActivity {
     // History and saving
 
     private void typed() {
+        long now = android.os.SystemClock.uptimeMillis();
+        if (typedSince == 0) {
+            typedSince = now;
+            Views.enable(undoKey, true);
+        }
         text.removeCallbacks(autosave);
-        text.postDelayed(autosave, PAUSE_MS);
-        Views.enable(undoKey, true);
+        text.postDelayed(autosave, Math.max(0, Math.min(PAUSE_MS, typedSince + LONGEST_MS - now)));
     }
 
-    private void record() {
-        kept.undo.record(current(), note.kind);
+    /** Puts what was typed into the history and returns the text, which is read from the screen only once. */
+    private String record() {
+        typedSince = 0;
+        String body = current();
+        kept.undo.record(body, note.kind);
+        return body;
     }
 
     /** One entry in the history, and on disk. */
     private void step() {
         text.removeCallbacks(autosave);
-        record();
-        persist(false);
+        persist(record(), false);
         Views.enable(undoKey, kept.undo.canUndo());
         Views.enable(redoKey, kept.undo.canRedo());
     }
@@ -322,13 +334,16 @@ public final class EditorActivity extends BloodyActivity {
         show(body, kind);
     }
 
-    private boolean dirty() {
-        return !readOnly && !gone && (note.kind != savedKind || !current().equals(savedBody));
+    private boolean dirty(String body) {
+        return !readOnly && !gone && (note.kind != savedKind || !body.equals(savedBody));
     }
 
     private void persist(boolean wait) {
-        if (dirty()) {
-            String body = current();
+        persist(current(), wait);
+    }
+
+    private void persist(String body, boolean wait) {
+        if (dirty(body)) {
             int kind = note.kind;
             // A new note gets its row only once there is something in it.
             boolean isNew = note.id == 0;
@@ -374,7 +389,10 @@ public final class EditorActivity extends BloodyActivity {
 
     @Override protected void onResume() {
         super.onResume();
-        if (note == null || gone || note.id == 0 || dirty()) return;
+        // The first time, it was read a moment ago.
+        boolean again = resumed;
+        resumed = true;
+        if (!again || note == null || gone || note.id == 0 || dirty(current())) return;
         // It may have changed elsewhere: another screen of this note, or its alarm.
         Note fresh = store.sync(() -> store.note(note.id));
         if (fresh == null || (fresh.trashed != 0) != readOnly) {
@@ -398,13 +416,12 @@ public final class EditorActivity extends BloodyActivity {
         super.onPause();
         if (note == null || gone || readOnly) return;
         text.removeCallbacks(autosave);
-        record();
-        String body = current();
+        String body = record();
         if (isFinishing() && Note.blank(body, note.kind)) {
             discard();
             return;
         }
-        persist(true);
+        persist(body, true);
     }
 
     /** Empty notes are not kept. One emptied just now goes to the trash with the text it had. */
