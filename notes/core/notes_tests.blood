@@ -15,7 +15,7 @@ priv fn ran(op: u32, text: str) -> str {
 
 test "summaries" {
     check(ran(0, "\n  Shopping  \nmilk\n\neggs"), "Shopping\nmilk\neggs")
-    check(ran(0, "- [ ] milk\n- [x] eggs\n- [ ] "), "milk\n☑ eggs")
+    check(ran(0, "- [ ] milk\n- [x] eggs\n- [ ] "), "milk\n")
     check(ran(0, ""), "\n")
     check(ran(0, "   \n\n"), "\n")
     check(ran(0, "a\tb\r\nc\r\n"), "a b\nc")

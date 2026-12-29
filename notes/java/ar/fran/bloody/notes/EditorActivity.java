@@ -1,7 +1,6 @@
 package ar.fran.bloody.notes;
 
 import android.Manifest;
-import android.app.AlertDialog;
 import android.app.DatePickerDialog;
 import android.app.Dialog;
 import android.app.NotificationManager;
@@ -9,13 +8,16 @@ import android.app.TimePickerDialog;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.content.pm.PackageManager;
-import android.content.res.ColorStateList;
 import android.os.Build;
 import android.os.Bundle;
 import android.text.Editable;
 import android.text.InputFilter;
 import android.text.InputType;
 import android.text.TextWatcher;
+import android.text.style.TypefaceSpan;
+import android.text.style.AbsoluteSizeSpan;
+import android.text.TextUtils;
+import android.text.Spanned;
 import android.text.format.DateFormat;
 import android.text.format.DateUtils;
 import android.view.Gravity;
@@ -23,13 +25,13 @@ import android.view.View;
 import android.view.WindowManager;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.EditText;
-import android.widget.ImageButton;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
-import android.widget.PopupMenu;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 import ar.fran.bloody.BloodyActivity;
+import ar.fran.bloody.Sheet;
 import ar.fran.bloody.Ui;
 import java.util.Calendar;
 import java.util.GregorianCalendar;
@@ -56,12 +58,15 @@ public final class EditorActivity extends BloodyActivity {
     private boolean gone;
     private boolean readOnly, loading;
 
-    private View screen;
     private EditText text;
     private Checklist list;
     private TextView info;
-    private ImageButton undoKey, redoKey, pinKey, bellKey;
-    private Dialog dialog;
+    private ImageView undoKey, redoKey, pinKey, bellKey;
+    private TextView remindChip;
+    private AbsoluteSizeSpan titleSize;
+    private TypefaceSpan titleFace;
+    private Dialog picker;
+    private Sheet sheet;
     private final Runnable autosave = this::step;
     /** When the oldest change not yet saved was typed; 0 when there is none. */
     private long typedSince;
@@ -139,22 +144,11 @@ public final class EditorActivity extends BloodyActivity {
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setFocusableInTouchMode(true);
-        screen = root;
 
-        LinearLayout bar = new LinearLayout(this);
-        bar.setPadding(Ui.dp(this, 4), 0, Ui.dp(this, 4), 0);
-        bar.addView(Views.icon(this, R.drawable.ic_back, R.string.back, v -> finish()));
-        bar.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1));
+        View bar;
         if (readOnly) {
-            bar.addView(Views.icon(this, R.drawable.ic_restore, R.string.restore, v -> {
-                store.async(() -> store.restore(note.id));
-                gone = true;
-                finish();
-            }));
-            bar.addView(Views.icon(this, R.drawable.ic_delete, R.string.delete_forever, v -> confirmDelete()));
+            bar = Ui.bar(this, "", v -> finish());
         } else {
-            undoKey = Views.icon(this, R.drawable.ic_undo, R.string.undo, v -> travel(false));
-            redoKey = Views.icon(this, R.drawable.ic_redo, R.string.redo, v -> travel(true));
             pinKey = Views.icon(this, R.drawable.ic_pin, R.string.pin, v -> {
                 note.pinned = !note.pinned;
                 boolean on = note.pinned;
@@ -162,28 +156,32 @@ public final class EditorActivity extends BloodyActivity {
                 refresh();
             });
             bellKey = Views.icon(this, R.drawable.ic_bell, R.string.reminder, v -> reminder());
-            bar.addView(undoKey);
-            bar.addView(redoKey);
-            bar.addView(pinKey);
-            bar.addView(bellKey);
-            bar.addView(Views.icon(this, R.drawable.ic_more, R.string.more, this::menu));
+            bar = Ui.bar(this, "", v -> finish(), pinKey, bellKey, Views.icon(this, R.drawable.b_more, R.string.b_more, v -> options()));
         }
         root.addView(new Views.Column(this, bar), -1, -2);
 
         LinearLayout page = new LinearLayout(this);
         page.setOrientation(LinearLayout.VERTICAL);
-        info = Ui.text(this, "", 13, R.color.text_dim);
-        info.setPadding(Ui.dp(this, 16), 0, Ui.dp(this, 16), Ui.dp(this, 4));
-        page.addView(info, -1, -2);
+
+        remindChip = Ui.button(this, "", 14, R.color.accent, 0, null, v -> reminder());
+        remindChip.setBackground(Ui.chosen(this, 999));
+        remindChip.setPadding(Ui.dp(this, 16), Ui.dp(this, 4), Ui.dp(this, 16), Ui.dp(this, 4));
+        remindChip.setCompoundDrawablesRelative(Ui.icon(this, R.drawable.ic_bell, R.color.accent, 18), null, null, null);
+        remindChip.setCompoundDrawablePadding(Ui.dp(this, 8));
+        LinearLayout.LayoutParams chip = new LinearLayout.LayoutParams(-2, -2);
+        chip.setMargins(Ui.dp(this, 16), 0, Ui.dp(this, 16), Ui.dp(this, 8));
+        page.addView(remindChip, chip);
 
         text = new EditText(this);
         text.setBackground(null);
         text.setSaveEnabled(false);
         text.setGravity(Gravity.TOP | Gravity.START);
+        text.setTypeface(Ui.regular(this));
         text.setTextColor(getColor(R.color.text));
-        text.setHintTextColor(getColor(R.color.text_dim));
+        text.setHintTextColor(getColor(R.color.dim));
         text.setTextSize(17);
-        text.setPadding(Ui.dp(this, 16), Ui.dp(this, 8), Ui.dp(this, 16), Ui.dp(this, 32));
+        text.setLineSpacing(0, 1.2f);
+        text.setPadding(Ui.dp(this, 20), Ui.dp(this, 8), Ui.dp(this, 20), Ui.dp(this, 32));
         text.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
         text.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE
                 | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
@@ -201,6 +199,7 @@ public final class EditorActivity extends BloodyActivity {
             @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
             @Override public void onTextChanged(CharSequence s, int a, int b, int c) {}
             @Override public void afterTextChanged(Editable s) {
+                heading(s);
                 if (!loading) typed();
             }
         });
@@ -222,7 +221,58 @@ public final class EditorActivity extends BloodyActivity {
         scroll.setFillViewport(true);
         scroll.addView(new Views.Column(this, page), -1, -2);
         root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
+
+        // Below: when it was written, and going back and forth through the changes.
+        LinearLayout foot = new LinearLayout(this);
+        foot.setGravity(Gravity.CENTER_VERTICAL);
+        foot.setPadding(Ui.dp(this, 20), Ui.dp(this, 4), Ui.dp(this, 8), Ui.dp(this, 4));
+        info = Ui.text(this, "", 13, R.color.dim);
+        info.setCompoundDrawablePadding(Ui.dp(this, 8));
+        foot.addView(info, new LinearLayout.LayoutParams(0, -2, 1));
+        if (readOnly) {
+            foot.setOrientation(LinearLayout.VERTICAL);
+            foot.setPadding(Ui.dp(this, 16), Ui.dp(this, 8), Ui.dp(this, 16), Ui.dp(this, 12));
+            info.setLayoutParams(new LinearLayout.LayoutParams(-1, -2));
+            info.setGravity(Gravity.CENTER);
+            info.setPadding(0, 0, 0, Ui.dp(this, 8));
+            foot.addView(Ui.primary(this, getString(R.string.restore), v -> {
+                store.async(() -> store.restore(note.id));
+                gone = true;
+                finish();
+            }), -1, -2);
+            TextView delete = Ui.button(this, getString(R.string.delete_forever), 15, R.color.danger, 0, null, v -> confirmDelete());
+            delete.setTypeface(Ui.strong(this));
+            delete.setCompoundDrawablesRelative(Ui.icon(this, R.drawable.b_delete, R.color.danger, 20), null, null, null);
+            delete.setCompoundDrawablePadding(Ui.dp(this, 8));
+            delete.setPadding(Ui.dp(this, 16), 0, Ui.dp(this, 16), 0);
+            LinearLayout.LayoutParams l = new LinearLayout.LayoutParams(-2, -2);
+            l.gravity = Gravity.CENTER_HORIZONTAL;
+            foot.addView(delete, l);
+        } else {
+            undoKey = Views.icon(this, R.drawable.ic_undo, R.string.undo, v -> travel(false));
+            redoKey = Views.icon(this, R.drawable.ic_redo, R.string.redo, v -> travel(true));
+            foot.addView(undoKey);
+            foot.addView(redoKey);
+        }
+        root.addView(new Views.Column(this, foot), -1, -2);
         return root;
+    }
+
+    /** The first line is the title of the note, and looks it. */
+    private void heading(Editable s) {
+        int end = TextUtils.indexOf(s, '\n');
+        if (end < 0) end = s.length();
+        if (titleSize == null) {
+            titleSize = new AbsoluteSizeSpan(22, true);
+            titleFace = new TypefaceSpan(Ui.strong(this));
+        }
+        if (end == 0) {
+            s.removeSpan(titleSize);
+            s.removeSpan(titleFace);
+        } else if (s.getSpanStart(titleSize) != 0 || s.getSpanEnd(titleSize) != end) {
+            s.setSpan(titleSize, 0, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            s.setSpan(titleFace, 0, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        }
     }
 
     // What is on screen
@@ -260,29 +310,31 @@ public final class EditorActivity extends BloodyActivity {
     }
 
     private void refresh() {
-        StringBuilder line = new StringBuilder();
-        if (note.remind.length() > 0 && !readOnly) {
-            line.append("⏰ ").append(DateUtils.formatDateTime(this, note.nextAt,
-                    DateUtils.FORMAT_SHOW_DATE | DateUtils.FORMAT_SHOW_TIME | DateUtils.FORMAT_ABBREV_ALL));
-            if (note.repeat != 0) line.append(" · ").append(getString(note.repeat == 1 ? R.string.daily : R.string.weekly));
-            line.append("\n");
+        boolean reminds = !note.remind.isEmpty() && !readOnly;
+        remindChip.setVisibility(reminds ? View.VISIBLE : View.GONE);
+        if (reminds) {
+            String when = DateUtils.formatDateTime(this, note.nextAt,
+                    DateUtils.FORMAT_SHOW_DATE | DateUtils.FORMAT_SHOW_TIME | DateUtils.FORMAT_ABBREV_ALL);
+            if (note.repeat != 0) when += " · " + getString(note.repeat == 1 ? R.string.daily : R.string.weekly);
+            remindChip.setText(when);
         }
-        if (readOnly) line.append(getString(R.string.in_trash));
+        String line = "";
+        if (readOnly) line = getString(R.string.in_trash);
         else if (note.id != 0) {
-            line.append(getString(R.string.edited, DateUtils.formatDateTime(this, note.updated,
-                    DateUtils.FORMAT_SHOW_DATE | DateUtils.FORMAT_SHOW_TIME | DateUtils.FORMAT_ABBREV_ALL)));
+            line = getString(R.string.edited, DateUtils.formatDateTime(this, note.updated,
+                    DateUtils.FORMAT_SHOW_DATE | DateUtils.FORMAT_SHOW_TIME | DateUtils.FORMAT_ABBREV_ALL));
         }
-        info.setText(line.toString().trim());
-        info.setVisibility(info.length() > 0 ? View.VISIBLE : View.GONE);
-        screen.setBackgroundColor(MainActivity.tint(this, R.color.bg, note.color, 0.12f));
+        info.setText(line);
+        info.setCompoundDrawablesRelative(note.color > 0 && note.color < Views.COLORS.length
+                ? Views.dot(this, note.color, 10) : null, null, null, null);
         if (readOnly) return;
         Views.enable(undoKey, kept.undo.canUndo() || !current().equals(kept.undo.body));
         Views.enable(redoKey, kept.undo.canRedo());
-        pinKey.setImageResource(note.pinned ? R.drawable.ic_pinned : R.drawable.ic_pin);
-        pinKey.setImageTintList(ColorStateList.valueOf(getColor(note.pinned ? R.color.accent : R.color.text)));
+        pinKey.setImageDrawable(Ui.icon(this, note.pinned ? R.drawable.ic_pinned : R.drawable.ic_pin,
+                note.pinned ? R.color.accent : R.color.text, 24));
         pinKey.setSelected(note.pinned);
         pinKey.setContentDescription(getString(note.pinned ? R.string.unpin : R.string.pin));
-        bellKey.setImageTintList(ColorStateList.valueOf(getColor(note.remind.isEmpty() ? R.color.text : R.color.accent)));
+        bellKey.setImageDrawable(Ui.icon(this, R.drawable.ic_bell, reminds ? R.color.accent : R.color.text, 24));
     }
 
     // History and saving
@@ -456,30 +508,33 @@ public final class EditorActivity extends BloodyActivity {
     @Override public Object onRetainNonConfigurationInstance() { return kept; }
 
     @Override protected void onDestroy() {
-        if (dialog != null) dialog.dismiss();
+        if (picker != null) picker.dismiss();
+        if (sheet != null) sheet.dismiss();
         super.onDestroy();
     }
 
     // Actions
 
-    private void menu(View anchor) {
-        PopupMenu m = new PopupMenu(this, anchor);
-        m.getMenu().add(0, 1, 0, note.kind == Note.LIST ? R.string.to_text : R.string.to_list);
-        m.getMenu().add(0, 2, 0, R.string.color);
-        m.getMenu().add(0, 3, 0, note.archived ? R.string.unarchive : R.string.archive);
-        m.getMenu().add(0, 4, 0, R.string.share);
-        m.getMenu().add(0, 5, 0, R.string.delete);
-        m.setOnMenuItemClickListener(item -> {
-            switch (item.getItemId()) {
-                case 1: convert(); break;
-                case 2: pickColor(); break;
-                case 3: archive(); break;
-                case 4: share(); break;
-                default: trash(); break;
-            }
-            return true;
-        });
-        m.show();
+    private void options() {
+        boolean list = note.kind == Note.LIST;
+        show(new Sheet(this, getString(R.string.options))
+                .view(Views.colorPicker(this, note.color, which -> {
+                    note.color = which;
+                    if (note.id != 0) store.async(() -> store.color(note.id, which));
+                    refresh();
+                    sheet.dismiss();
+                }))
+                .row(list ? R.drawable.ic_note : R.drawable.ic_list, getString(list ? R.string.to_text : R.string.to_list),
+                        null, this::convert)
+                .row(R.drawable.ic_archive, getString(note.archived ? R.string.unarchive : R.string.archive), null,
+                        this::archive)
+                .row(R.drawable.b_share, getString(R.string.share), null, this::share)
+                .danger(R.drawable.b_delete, getString(R.string.delete), this::trash));
+    }
+
+    private void show(Sheet s) {
+        sheet = s;
+        s.show();
     }
 
     private void convert() {
@@ -494,18 +549,6 @@ public final class EditorActivity extends BloodyActivity {
         apply(out, toList ? Note.LIST : Note.TEXT);
         persist(false);
         if (toList && out.isEmpty()) list.focusStart();
-    }
-
-    private void pickColor() {
-        String[] names = new String[Views.COLOR_NAMES.length];
-        for (int i = 0; i < names.length; i++) names[i] = getString(Views.COLOR_NAMES[i]);
-        dialog = new AlertDialog.Builder(this).setTitle(R.string.color)
-                .setSingleChoiceItems(names, note.color, (d, which) -> {
-                    note.color = which;
-                    if (note.id != 0) store.async(() -> store.color(note.id, which));
-                    refresh();
-                    d.dismiss();
-                }).show();
     }
 
     private void archive() {
@@ -549,13 +592,12 @@ public final class EditorActivity extends BloodyActivity {
     }
 
     private void confirmDelete() {
-        dialog = new AlertDialog.Builder(this).setMessage(R.string.delete_forever_ask)
-                .setNegativeButton(R.string.cancel, null)
-                .setPositiveButton(R.string.delete, (d, w) -> {
+        show(new Sheet(this, getString(R.string.delete_forever_ask))
+                .danger(R.drawable.b_delete, getString(R.string.delete_forever), () -> {
                     store.async(() -> store.delete(note.id));
                     gone = true;
                     finish();
-                }).show();
+                }));
     }
 
     // Reminders
@@ -567,16 +609,7 @@ public final class EditorActivity extends BloodyActivity {
             return;
         }
         getSystemService(InputMethodManager.class).hideSoftInputFromWindow(text.getWindowToken(), 0);
-        if (note.remind.isEmpty()) {
-            ask();
-            return;
-        }
-        String[] options = {getString(R.string.change_reminder), getString(R.string.remove_reminder)};
-        dialog = new AlertDialog.Builder(this).setTitle(R.string.reminder)
-                .setItems(options, (d, which) -> {
-                    if (which == 0) ask();
-                    else remind("", 0);
-                }).show();
+        ask();
     }
 
     private void ask() {
@@ -584,43 +617,57 @@ public final class EditorActivity extends BloodyActivity {
                 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 1);
         } else {
-            pickDate();
+            reminderSheet();
         }
     }
 
     @Override public void onRequestPermissionsResult(int request, String[] permissions, int[] results) {
         // The reminder is kept even if the answer is no; a notice says it will stay silent.
-        if (note != null && !gone) pickDate();
+        if (note != null && !gone) reminderSheet();
     }
 
-    private void pickDate() {
-        Calendar start = note.remind.isEmpty() ? null : Reminders.parse(note.remind);
-        if (start == null) {
-            start = new GregorianCalendar();
-            start.add(Calendar.HOUR_OF_DAY, 1);
-            start.set(Calendar.MINUTE, 0);
+    private void reminderSheet() {
+        Calendar saved = note.remind.isEmpty() ? null : Reminders.parse(note.remind);
+        if (saved == null) {
+            saved = new GregorianCalendar();
+            saved.add(Calendar.HOUR_OF_DAY, 1);
+            saved.set(Calendar.MINUTE, 0);
         }
-        Calendar c = start;
-        DatePickerDialog date = new DatePickerDialog(this, (v, year, month, day) -> {
-            c.set(year, month, day);
-            dialog = new TimePickerDialog(this, (t, hour, minute) -> {
+        Calendar c = saved;
+        int[] repeat = {note.repeat};
+        TextView time = Ui.figure(this, "", 48);
+        time.setGravity(Gravity.CENTER);
+        time.setMinHeight(Ui.dp(this, 72));
+        time.setBackground(Ui.control(this, 14));
+        TextView date = Ui.secondary(this, "", null);
+        Runnable say = () -> {
+            time.setText(DateFormat.getTimeFormat(this).format(c.getTime()));
+            time.setContentDescription(getString(R.string.change_time) + " " + time.getText());
+            date.setText(DateUtils.formatDateTime(this, c.getTimeInMillis(),
+                    DateUtils.FORMAT_SHOW_DATE | DateUtils.FORMAT_SHOW_WEEKDAY));
+        };
+        say.run();
+        time.setOnClickListener(v -> {
+            picker = new TimePickerDialog(this, (t, hour, minute) -> {
                 c.set(Calendar.HOUR_OF_DAY, hour);
                 c.set(Calendar.MINUTE, minute);
-                pickRepeat(Reminders.wall(c));
+                say.run();
             }, c.get(Calendar.HOUR_OF_DAY), c.get(Calendar.MINUTE), DateFormat.is24HourFormat(this));
-            dialog.show();
-        }, c.get(Calendar.YEAR), c.get(Calendar.MONTH), c.get(Calendar.DAY_OF_MONTH));
-        dialog = date;
-        date.show();
-    }
-
-    private void pickRepeat(String when) {
-        String[] options = {getString(R.string.once), getString(R.string.daily), getString(R.string.weekly)};
-        int[] chosen = {note.repeat};
-        dialog = new AlertDialog.Builder(this).setTitle(R.string.repeat)
-                .setSingleChoiceItems(options, chosen[0], (d, which) -> chosen[0] = which)
-                .setNegativeButton(R.string.cancel, null)
-                .setPositiveButton(R.string.ok, (d, w) -> remind(when, chosen[0])).show();
+            picker.show();
+        });
+        date.setOnClickListener(v -> {
+            picker = new DatePickerDialog(this, (p, year, month, day) -> {
+                c.set(year, month, day);
+                say.run();
+            }, c.get(Calendar.YEAR), c.get(Calendar.MONTH), c.get(Calendar.DAY_OF_MONTH));
+            picker.show();
+        });
+        CharSequence[] names = {getString(R.string.once), getString(R.string.daily), getString(R.string.weekly)};
+        Sheet s = new Sheet(this, getString(R.string.reminder)).view(time).view(date)
+                .view(Ui.segments(this, names, repeat[0], i -> repeat[0] = i))
+                .primary(getString(R.string.set_reminder), () -> remind(Reminders.wall(c), repeat[0]));
+        if (!note.remind.isEmpty()) s.danger(R.drawable.b_delete, getString(R.string.remove_reminder), () -> remind("", 0));
+        show(s);
     }
 
     private void remind(String when, int repeat) {

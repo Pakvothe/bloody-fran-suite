@@ -13,11 +13,9 @@ import android.view.accessibility.AccessibilityNodeInfo;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.CheckBox;
 import android.widget.EditText;
-import android.widget.ImageButton;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
-import android.widget.TextView;
 import android.widget.Toast;
 import ar.fran.bloody.Ui;
 
@@ -37,7 +35,7 @@ final class Checklist extends LinearLayout {
     private final Listener listener;
     private final EditText heading;
     private final LinearLayout open, done;
-    private final TextView add;
+    private final LinearLayout add;
     private boolean loading;
 
     Checklist(Context c, Listener listener) {
@@ -46,8 +44,8 @@ final class Checklist extends LinearLayout {
         setOrientation(VERTICAL);
         setSaveFromParentEnabled(false);
         heading = field(c, R.string.title_hint, false);
-        heading.setTextSize(20);
-        heading.setTypeface(heading.getTypeface(), android.graphics.Typeface.BOLD);
+        heading.setTextSize(22);
+        heading.setTypeface(Ui.strong(c));
         heading.setPadding(dp(16), dp(8), dp(16), dp(8));
         heading.addTextChangedListener(new Watcher() {
             @Override public void afterTextChanged(Editable s) {
@@ -58,7 +56,7 @@ final class Checklist extends LinearLayout {
         open = new LinearLayout(c);
         open.setOrientation(VERTICAL);
         addView(open, -1, -2);
-        add = Ui.button(c, c.getString(R.string.add_item), 16, R.color.text_dim, 0, null, v -> {
+        add = Ui.row(c, R.drawable.b_add, c.getString(R.string.add_item), null, v -> {
             if (count() >= MAX_ITEMS) {
                 Toast.makeText(c, R.string.too_many_items, Toast.LENGTH_SHORT).show();
                 return;
@@ -67,8 +65,6 @@ final class Checklist extends LinearLayout {
             focus(insert(open.getChildCount(), ""), 0);
             listener.changed(true);
         });
-        add.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
-        add.setPadding(dp(56), 0, dp(16), 0);
         addView(add, -1, -2);
         done = new LinearLayout(c);
         done.setOrientation(VERTICAL);
@@ -142,8 +138,10 @@ final class Checklist extends LinearLayout {
         EditText e = new EditText(c);
         e.setBackground(null);
         e.setSaveEnabled(false);
+        e.setTextSize(17);
+        e.setTypeface(Ui.regular(c));
         e.setTextColor(c.getColor(R.color.text));
-        e.setHintTextColor(c.getColor(R.color.text_dim));
+        e.setHintTextColor(c.getColor(R.color.dim));
         if (hint != 0) e.setHint(hint);
         e.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
                 | (multiLine ? InputType.TYPE_TEXT_FLAG_MULTI_LINE : 0));
@@ -165,8 +163,7 @@ final class Checklist extends LinearLayout {
             super(c);
             setGravity(Gravity.TOP);
             ImageView handle = new ImageView(c);
-            handle.setImageResource(R.drawable.ic_drag);
-            handle.setImageTintList(android.content.res.ColorStateList.valueOf(c.getColor(R.color.text_dim)));
+            handle.setImageDrawable(Ui.icon(c, R.drawable.ic_drag, R.color.dim, 24));
             handle.setScaleType(ImageView.ScaleType.CENTER);
             handle.setContentDescription(c.getString(R.string.move));
             drag(handle);
@@ -175,7 +172,8 @@ final class Checklist extends LinearLayout {
             box.setChecked(ticked);
             box.setContentDescription(c.getString(R.string.done));
             box.setSaveEnabled(false);
-            box.setGravity(Gravity.CENTER);
+            box.setButtonDrawable(R.drawable.box);
+            box.setBackground(null);
             addView(box, dp(40), dp(48));
             text = field(c, 0, true);
             text.setPadding(dp(4), dp(12), 0, dp(12));
@@ -186,8 +184,8 @@ final class Checklist extends LinearLayout {
                 if (!has) Views.linkify(text);
             });
             addView(text, new LayoutParams(0, -2, 1));
-            ImageButton remove = Views.icon(c, R.drawable.ic_close, R.string.delete_item, v -> remove(this));
-            remove.setImageTintList(android.content.res.ColorStateList.valueOf(c.getColor(R.color.text_dim)));
+            ImageView remove = Views.icon(c, R.drawable.b_close, R.string.delete_item, v -> remove(this));
+            remove.setImageDrawable(Ui.icon(c, R.drawable.b_close, R.color.dim, 20));
             addView(remove);
             look(ticked);
             box.setOnCheckedChangeListener((b, on) -> tick(this, on));

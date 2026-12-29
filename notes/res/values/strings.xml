@@ -33,10 +33,9 @@
     <string name="back">Back</string>
     <string name="undo">Undo</string>
     <string name="redo">Redo</string>
-    <string name="more">More options</string>
     <string name="note_hint">Note</string>
     <string name="title_hint">Title</string>
-    <string name="add_item">+ Add item</string>
+    <string name="add_item">Add item</string>
     <string name="delete_item">Delete item</string>
     <string name="move">Move</string>
     <string name="move_up">Move up</string>
@@ -55,7 +54,6 @@
     <string name="write_first">Write something first</string>
     <string name="reminder">Reminder</string>
     <string name="reminders">Reminders</string>
-    <string name="change_reminder">Change</string>
     <string name="remove_reminder">Remove</string>
     <string name="repeat">Repeat</string>
     <string name="once">Just once</string>
@@ -80,4 +78,8 @@
         <item quantity="one">%d file could not be imported</item>
         <item quantity="other">%d files could not be imported</item>
     </plurals>
+    <string name="options">Note options</string>
+    <string name="set_reminder">Set reminder</string>
+    <string name="change_time">Time</string>
+    <string name="change_date">Date</string>
 </resources>

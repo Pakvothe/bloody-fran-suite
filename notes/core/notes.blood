@@ -83,9 +83,9 @@ priv fn summary(body: str) -> str {
         let line: str = body[at..end].clone()
         at = end + 1
         let shown: str = ""
-        let box: str = ""
         if marked(line) is .Some(item) {
-            box = if item.done { "☑ " } else { "☐ " }
+            // What is done does not fill the card.
+            if item.done && !title.is_empty() { continue }
             shown = item.text.trim()
         } else {
             shown = line.trim()
@@ -95,7 +95,6 @@ priv fn summary(body: str) -> str {
             append(mut title, shown, MAX_TITLE)
         } else {
             if !preview.is_empty() { preview.push("\n") }
-            preview.push(box)
             let part: str = ""
             append(mut part, shown, MAX_TITLE)
             preview.push(part)

@@ -33,10 +33,9 @@
     <string name="back">Voltar</string>
     <string name="undo">Desfazer</string>
     <string name="redo">Refazer</string>
-    <string name="more">Mais opções</string>
     <string name="note_hint">Nota</string>
     <string name="title_hint">Título</string>
-    <string name="add_item">+ Adicionar item</string>
+    <string name="add_item">Adicionar item</string>
     <string name="delete_item">Apagar item</string>
     <string name="move">Mover</string>
     <string name="move_up">Mover para cima</string>
@@ -55,7 +54,6 @@
     <string name="write_first">Escreva algo primeiro</string>
     <string name="reminder">Lembrete</string>
     <string name="reminders">Lembretes</string>
-    <string name="change_reminder">Alterar</string>
     <string name="remove_reminder">Remover</string>
     <string name="repeat">Repetir</string>
     <string name="once">Uma vez</string>
@@ -80,4 +78,8 @@
         <item quantity="one">%d arquivo não pôde ser importado</item>
         <item quantity="other">%d arquivos não puderam ser importados</item>
     </plurals>
+    <string name="options">Opções da nota</string>
+    <string name="set_reminder">Definir lembrete</string>
+    <string name="change_time">Hora</string>
+    <string name="change_date">Data</string>
 </resources>

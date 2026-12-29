@@ -1,12 +1,11 @@
 package ar.fran.bloody.notes;
 
-import android.app.AlertDialog;
 import android.content.ActivityNotFoundException;
 import android.content.Context;
 import android.content.Intent;
-import android.content.res.ColorStateList;
-import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
+import android.graphics.drawable.GradientDrawable;
+import android.content.res.ColorStateList;
 import android.net.Uri;
 import android.os.Bundle;
 import android.text.Editable;
@@ -24,11 +23,11 @@ import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.GridView;
 import android.widget.HorizontalScrollView;
-import android.widget.ImageButton;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
-import android.widget.PopupMenu;
 import android.widget.TextView;
 import ar.fran.bloody.BloodyActivity;
+import ar.fran.bloody.Sheet;
 import ar.fran.bloody.Ui;
 import java.time.LocalDate;
 import java.util.ArrayList;
@@ -53,7 +52,10 @@ public final class MainActivity extends BloodyActivity {
     private EditText search;
     private LinearLayout chips, trashBar, add;
     private View chipScroll;
-    private TextView empty, boxName;
+    private FrameLayout empty;
+    private LinearLayout tabs;
+    private Sheet sheet;
+    private final android.graphics.drawable.Drawable[] dots = new android.graphics.drawable.Drawable[Views.COLORS.length];
     private GridView grid;
     private final Runnable searchLater = this::reload;
 
@@ -72,6 +74,11 @@ public final class MainActivity extends BloodyActivity {
         }
         setScreen(build());
         showBox();
+    }
+
+    @Override protected void onDestroy() {
+        if (sheet != null) sheet.dismiss();
+        super.onDestroy();
     }
 
     @Override protected void onStart() {
@@ -95,19 +102,14 @@ public final class MainActivity extends BloodyActivity {
         column.setFocusableInTouchMode(true);
         root.addView(column, -1, -1);
 
-        LinearLayout bar = new LinearLayout(this);
-        bar.setPadding(dp(8), dp(4), dp(4), dp(4));
-        bar.setGravity(Gravity.CENTER_VERTICAL);
-        search = new EditText(this);
+        search = Ui.field(new EditText(this));
         search.setHint(R.string.search);
         search.setSingleLine();
         search.setSaveEnabled(false);
         search.setText(query);
-        search.setTextColor(getColor(R.color.text));
-        search.setHintTextColor(getColor(R.color.text_dim));
-        search.setBackground(Ui.round(this, getColor(R.color.surface), 24));
-        search.setPadding(dp(16), 0, dp(16), 0);
-        search.setMinHeight(dp(48));
+        search.setMinHeight(dp(52));
+        search.setCompoundDrawablesRelative(Ui.icon(this, R.drawable.b_search, R.color.dim, 20), null, null, null);
+        search.setCompoundDrawablePadding(dp(12));
         search.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH
                 | android.view.inputmethod.EditorInfo.IME_FLAG_NO_EXTRACT_UI);
         search.addTextChangedListener(new TextWatcher() {
@@ -124,27 +126,28 @@ public final class MainActivity extends BloodyActivity {
                 back();
             }
         });
-        bar.addView(search, new LinearLayout.LayoutParams(0, -2, 1));
-        bar.addView(Views.icon(this, R.drawable.ic_info, R.string.about, v -> Ui.about(this)));
-        bar.addView(Views.icon(this, R.drawable.ic_more, R.string.more, this::menu));
-        column.addView(new Views.Column(this, bar), -1, -2);
-
-        boxName = Ui.text(this, "", 20, R.color.text);
-        boxName.setPadding(dp(16), dp(4), dp(16), dp(4));
-        column.addView(boxName, -1, -2);
+        LinearLayout header = new LinearLayout(this);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        header.setPadding(dp(16), dp(12), dp(8), dp(8));
+        header.addView(search, new LinearLayout.LayoutParams(0, -2, 1));
+        header.addView(Views.icon(this, R.drawable.b_more, R.string.b_more, v -> menu()));
+        header.addView(Views.icon(this, R.drawable.b_settings, R.string.settings, v -> Ui.about(this)));
+        column.addView(header, -1, -2);
 
         trashBar = new LinearLayout(this);
         trashBar.setGravity(Gravity.CENTER_VERTICAL);
-        trashBar.setPadding(dp(16), 0, dp(8), 0);
-        TextView kept = Ui.text(this, getString(R.string.trash_kept), 13, R.color.text_dim);
-        trashBar.addView(kept, new LinearLayout.LayoutParams(0, -2, 1));
-        TextView emptyKey = Ui.button(this, getString(R.string.empty_trash), 15, R.color.accent, 0, null, v -> confirmEmpty());
+        trashBar.setPadding(dp(20), dp(4), dp(16), dp(4));
+        trashBar.addView(Ui.detail(this, getString(R.string.trash_kept)), new LinearLayout.LayoutParams(0, -2, 1));
+        TextView emptyKey = Ui.button(this, getString(R.string.empty_trash), 15, R.color.danger, 0, null, v -> confirmEmpty());
+        emptyKey.setTypeface(Ui.strong(this));
+        emptyKey.setCompoundDrawablesRelative(Ui.icon(this, R.drawable.b_delete, R.color.danger, 20), null, null, null);
+        emptyKey.setCompoundDrawablePadding(dp(8));
         emptyKey.setPadding(dp(12), 0, dp(12), 0);
         trashBar.addView(emptyKey, -2, -2);
         column.addView(trashBar, -1, -2);
 
         chips = new LinearLayout(this);
-        chips.setPadding(dp(8), 0, dp(8), 0);
+        chips.setPadding(dp(16), dp(4), dp(16), 0);
         HorizontalScrollView scroll = new HorizontalScrollView(this);
         scroll.setHorizontalScrollBarEnabled(false);
         scroll.addView(chips);
@@ -156,9 +159,9 @@ public final class MainActivity extends BloodyActivity {
         grid.setNumColumns(GridView.AUTO_FIT);
         grid.setColumnWidth(dp(280));
         grid.setStretchMode(GridView.STRETCH_COLUMN_WIDTH);
-        grid.setHorizontalSpacing(dp(8));
-        grid.setVerticalSpacing(dp(8));
-        grid.setPadding(dp(8), dp(4), dp(8), dp(96));
+        grid.setHorizontalSpacing(dp(12));
+        grid.setVerticalSpacing(dp(12));
+        grid.setPadding(dp(16), dp(8), dp(16), dp(104));
         grid.setClipToPadding(false);
         grid.setSelector(android.R.color.transparent);
         grid.setAdapter(adapter);
@@ -168,33 +171,41 @@ public final class MainActivity extends BloodyActivity {
             return true;
         });
         body.addView(grid, -1, -1);
-        empty = Ui.text(this, "", 16, R.color.text_dim);
-        empty.setGravity(Gravity.CENTER);
-        empty.setPadding(dp(32), 0, dp(32), dp(64));
+        empty = new FrameLayout(this);
         body.addView(empty, -1, -1);
         column.addView(body, new LinearLayout.LayoutParams(-1, 0, 1));
 
+        tabs = Ui.tabs(this, new int[]{R.drawable.ic_note, R.drawable.ic_archive, R.drawable.b_delete},
+                new CharSequence[]{getString(R.string.notes_title), getString(R.string.archive_title),
+                        getString(R.string.trash_title)}, box, this::go);
+        column.addView(tabs, -1, -2);
+
         add = new LinearLayout(this);
         add.setGravity(Gravity.CENTER_VERTICAL);
-        ImageButton newList = fab(R.drawable.ic_list, R.string.new_list, R.color.surface_high, R.color.text, Note.LIST);
-        add.addView(newList, dp(48), dp(48));
-        ImageButton newNote = fab(R.drawable.ic_add, R.string.new_note, R.color.accent, R.color.on_accent, Note.TEXT);
+        ImageView newList = Ui.iconButton(this, R.drawable.ic_list, getString(R.string.new_list), true, v -> write(Note.LIST));
+        // It floats over cards of its own shade: the line tells them apart.
+        GradientDrawable ring = new GradientDrawable();
+        ring.setShape(GradientDrawable.OVAL);
+        ring.setColor(getColor(R.color.surface_high));
+        ring.setStroke(dp(1), getColor(R.color.hairline));
+        newList.setBackground(new RippleDrawable(ColorStateList.valueOf(getColor(R.color.ripple)), ring, null));
+        newList.setElevation(dp(3));
+        add.addView(newList, dp(52), dp(52));
+        ImageView newNote = Ui.iconButton(this, R.drawable.b_add, getString(R.string.new_note), false, v -> write(Note.TEXT));
+        newNote.setImageDrawable(Ui.icon(this, R.drawable.b_add, R.color.on_accent, 30));
+        newNote.setBackground(Ui.round(this, getColor(R.color.action), 999));
+        newNote.setElevation(dp(4));
         LinearLayout.LayoutParams big = new LinearLayout.LayoutParams(dp(64), dp(64));
         big.setMarginStart(dp(12));
         add.addView(newNote, big);
         FrameLayout.LayoutParams corner = new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.END);
         corner.setMargins(dp(16), dp(16), dp(16), dp(16));
-        root.addView(add, corner);
+        body.addView(add, corner);
         return root;
     }
 
-    private ImageButton fab(int icon, int description, int background, int tint, int kind) {
-        ImageButton b = Views.icon(this, icon, description, v -> startActivity(
-                new Intent(this, EditorActivity.class).putExtra(EditorActivity.KIND, kind)));
-        b.setBackground(Ui.round(this, getColor(background), 32));
-        b.setImageTintList(ColorStateList.valueOf(getColor(tint)));
-        b.setElevation(dp(4));
-        return b;
+    private void write(int kind) {
+        startActivity(new Intent(this, EditorActivity.class).putExtra(EditorActivity.KIND, kind));
     }
 
     private void open(long id) {
@@ -215,21 +226,22 @@ public final class MainActivity extends BloodyActivity {
     }
 
     private void go(int to) {
+        if (to == box) return;
         box = to;
         color = 0;
         rows = new ArrayList<>();
         shownVersion = -1;
         shownQuery = "";
         chips.removeAllViews();
+        empty.removeAllViews();
         adapter.notifyDataSetChanged();
         showBox();
         reload();
     }
 
     private void showBox() {
-        boxName.setText(box == Store.ARCHIVE ? R.string.archive_title : R.string.trash_title);
-        boxName.setVisibility(box == Store.NOTES ? View.GONE : View.VISIBLE);
-        trashBar.setVisibility(box == Store.TRASH ? View.VISIBLE : View.GONE);
+        Ui.tab(tabs, box);
+        trashBar.setVisibility(View.GONE);
         add.setVisibility(box == Store.NOTES ? View.VISIBLE : View.GONE);
         empty.setVisibility(View.GONE);
         back();
@@ -238,9 +250,7 @@ public final class MainActivity extends BloodyActivity {
     private void reload() {
         search.removeCallbacks(searchLater);
         int day = (int) LocalDate.now().toEpochDay();
-        // Back from a note that was only read: nothing to do.
-        if (shownVersion == store.version() && shownBox == box && shownColor == color && shownDay == day
-                && shownQuery.equals(query)) return;
+        boolean sameView = shownBox == box && shownColor == color && shownDay == day && shownQuery.equals(query);
         int mine = ++generation, wantedBox = box, wantedColor = color, known = shownVersion;
         String wanted = query;
         // A query that only grew can only match what matched before.
@@ -249,7 +259,9 @@ public final class MainActivity extends BloodyActivity {
         boolean first = rows.isEmpty() && wanted.isEmpty();
         store.async(() -> {
             if (mine != generation) return;
+            // Asked here, after every write still queued. Back from a note that was only read: nothing to do.
             int version = store.version();
+            if (sameView && version == known) return;
             int used = store.colors(wantedBox);
             // A filter with nothing left to show goes away.
             int filter = (used & 1 << wantedColor) != 0 ? wantedColor : 0;
@@ -278,8 +290,15 @@ public final class MainActivity extends BloodyActivity {
             shownQuery = wanted;
             adapter.notifyDataSetChanged();
             if (!sameChips) showChips();
-            empty.setText(!wanted.isEmpty() ? R.string.no_match : wantedBox == Store.TRASH ? R.string.trash_empty
-                    : wantedBox == Store.ARCHIVE ? R.string.archive_empty : R.string.no_notes);
+            trashBar.setVisibility(wantedBox == Store.TRASH && !rows.isEmpty() ? View.VISIBLE : View.GONE);
+            empty.removeAllViews();
+            if (rows.isEmpty()) {
+                int icon = !wanted.isEmpty() ? R.drawable.b_search : wantedBox == Store.TRASH ? R.drawable.b_delete
+                        : wantedBox == Store.ARCHIVE ? R.drawable.ic_archive : R.drawable.ic_note;
+                int sentence = !wanted.isEmpty() ? R.string.no_match : wantedBox == Store.TRASH ? R.string.trash_empty
+                        : wantedBox == Store.ARCHIVE ? R.string.archive_empty : R.string.no_notes;
+                empty.addView(Ui.empty(this, icon, getString(sentence), null), -1, -1);
+            }
             empty.setVisibility(rows.isEmpty() ? View.VISIBLE : View.GONE);
         });
     }
@@ -306,45 +325,25 @@ public final class MainActivity extends BloodyActivity {
                 color = which;
                 reload();
             };
-            if (i == 0) {
-                TextView all = Ui.button(this, getString(R.string.all), 15, color == 0 ? R.color.on_accent : R.color.text,
-                        color == 0 ? R.color.accent : R.color.surface, null, pick);
-                all.setPadding(dp(16), 0, dp(16), 0);
-                all.setSelected(color == 0);
-                chips.addView(all, -2, -2);
+            if (i > 0) {
+                chips.addView(Views.swatch(this, i, color == i, pick));
                 continue;
             }
-            View dot = new View(this);
-            GradientDrawable circle = new GradientDrawable();
-            circle.setShape(GradientDrawable.OVAL);
-            circle.setColor(getColor(Views.COLORS[i]));
-            if (color == i) circle.setStroke(dp(3), getColor(R.color.text));
-            android.graphics.drawable.InsetDrawable inset = new android.graphics.drawable.InsetDrawable(circle, dp(9));
-            dot.setBackground(new RippleDrawable(ColorStateList.valueOf(getColor(R.color.ripple)), inset, null));
-            dot.setContentDescription(getString(Views.COLOR_NAMES[i]));
-            dot.setSelected(color == i);
-            dot.setClickable(true);
-            dot.setFocusable(true);
-            dot.setOnClickListener(pick);
-            chips.addView(dot, dp(48), dp(48));
+            TextView all = Ui.button(this, getString(R.string.all), 15, color == 0 ? R.color.accent : R.color.text, 0, null, pick);
+            all.setTypeface(Ui.strong(this));
+            all.setBackground(color == 0 ? Ui.chosen(this, 999) : Ui.control(this, 999));
+            all.setPadding(dp(18), 0, dp(18), 0);
+            all.setSelected(color == 0);
+            LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-2, dp(48));
+            p.setMarginEnd(dp(4));
+            chips.addView(all, p);
         }
     }
 
     // Cards
 
-    static int tint(Context c, int base, int color, float amount) {
-        int under = c.getColor(base);
-        if (color <= 0 || color >= Views.COLORS.length) return under;
-        int over = c.getColor(Views.COLORS[color]), out = 0xFF000000;
-        for (int shift = 0; shift <= 16; shift += 8) {
-            out |= Math.round((under >> shift & 255) * (1 - amount) + (over >> shift & 255) * amount) << shift;
-        }
-        return out;
-    }
-
     private static final class Card {
         TextView title, preview, when;
-        int color = -1;
     }
 
     private final BaseAdapter adapter = new BaseAdapter() {
@@ -362,19 +361,21 @@ public final class MainActivity extends BloodyActivity {
             if (view == null) {
                 view = new LinearLayout(c);
                 view.setOrientation(LinearLayout.VERTICAL);
-                view.setPadding(dp(16), dp(12), dp(16), dp(12));
+                view.setPadding(dp(16), dp(14), dp(16), dp(14));
+                view.setBackground(Ui.control(c, 14));
                 Card card = new Card();
-                card.title = Ui.text(c, "", 17, R.color.text);
-                card.title.setTypeface(card.title.getTypeface(), android.graphics.Typeface.BOLD);
+                card.title = Ui.body(c, "");
+                card.title.setTypeface(Ui.strong(c));
                 card.title.setSingleLine();
                 card.title.setEllipsize(TextUtils.TruncateAt.END);
-                card.preview = Ui.text(c, "", 14, R.color.text_dim);
-                // The same height for every card keeps the columns even.
-                card.preview.setLines(3);
+                card.preview = Ui.detail(c, "");
                 card.preview.setEllipsize(TextUtils.TruncateAt.END);
-                card.when = Ui.text(c, "", 12, R.color.text_dim);
+                card.preview.setPadding(0, dp(4), 0, 0);
+                card.preview.setLineSpacing(0, 1.1f);
+                card.when = Ui.text(c, "", 12, R.color.dim);
                 card.when.setSingleLine();
-                card.when.setCompoundDrawablePadding(dp(4));
+                card.when.setCompoundDrawablePadding(dp(8));
+                card.when.setPadding(0, dp(10), 0, 0);
                 view.addView(card.title, -1, -2);
                 view.addView(card.preview, -1, -2);
                 view.addView(card.when, -1, -2);
@@ -382,11 +383,14 @@ public final class MainActivity extends BloodyActivity {
             }
             Card card = (Card) view.getTag();
             Store.Row row = rows.get(at);
-            if (card.color != row.color) {
-                card.color = row.color;
-                view.setBackground(Ui.round(c, tint(c, R.color.surface, row.color, 0.22f), 16));
-            }
             card.title.setText(row.title);
+            // In columns every card is as tall as the others; alone, only as tall as its text.
+            if (grid.getNumColumns() > 1) card.preview.setLines(3);
+            else {
+                card.preview.setMinLines(0);
+                card.preview.setMaxLines(3);
+                card.preview.setVisibility(row.preview.isEmpty() ? View.GONE : View.VISIBLE);
+            }
             if (row.marks == null) {
                 card.preview.setText(row.preview);
             } else {
@@ -401,17 +405,17 @@ public final class MainActivity extends BloodyActivity {
             }
             if (row.when == null) {
                 row.when = date(row.updated);
-                if (row.nextAt > 0) row.when += "  ·  ⏰ " + date(row.nextAt);
+                if (row.nextAt > 0) row.when += "  ·  " + getString(R.string.reminder) + " " + date(row.nextAt);
             }
             card.when.setText(row.when);
             boolean pinned = row.pinned && box != Store.TRASH;
-            if (pinned && pinMark == null) {
-                pinMark = getDrawable(R.drawable.ic_pinned).mutate();
-                pinMark.setTint(getColor(R.color.accent));
-                pinMark.setBounds(0, 0, dp(14), dp(14));
-            }
-            card.when.setCompoundDrawablesRelative(pinned ? pinMark : null, null, null, null);
-            card.when.setContentDescription(pinned ? getString(R.string.pinned) + ", " + row.when : row.when);
+            if (pinned && pinMark == null) pinMark = Ui.icon(c, R.drawable.ic_pinned, R.color.accent, 16);
+            if (row.color > 0 && row.color < dots.length && dots[row.color] == null) dots[row.color] = Views.dot(c, row.color, 10);
+            card.when.setCompoundDrawablesRelative(row.color > 0 && row.color < dots.length ? dots[row.color] : null, null,
+                    pinned ? pinMark : null, null);
+            String said = pinned ? getString(R.string.pinned) + ", " + row.when : row.when;
+            if (row.color > 0 && row.color < dots.length) said = getString(Views.COLOR_NAMES[row.color]) + ", " + said;
+            card.when.setContentDescription(said);
             return view;
         }
     };
@@ -429,37 +433,29 @@ public final class MainActivity extends BloodyActivity {
 
     private void actions(Store.Row row) {
         long id = row.id;
-        List<String> names = new ArrayList<>();
-        List<Runnable> runs = new ArrayList<>();
+        Sheet s = new Sheet(this, row.title);
         if (box == Store.TRASH) {
-            names.add(getString(R.string.restore));
-            runs.add(() -> change(() -> store.restore(id)));
-            names.add(getString(R.string.delete_forever));
-            runs.add(() -> new AlertDialog.Builder(this).setMessage(R.string.delete_forever_ask)
-                    .setNegativeButton(R.string.cancel, null)
-                    .setPositiveButton(R.string.delete, (d, w) -> change(() -> store.delete(id))).show());
+            s.row(R.drawable.ic_restore, getString(R.string.restore), null, () -> change(() -> store.restore(id)));
+            s.danger(R.drawable.b_delete, getString(R.string.delete_forever), () -> show(new Sheet(this,
+                    getString(R.string.delete_forever_ask))
+                    .danger(R.drawable.b_delete, getString(R.string.delete_forever), () -> change(() -> store.delete(id)))));
         } else {
-            names.add(getString(row.pinned ? R.string.unpin : R.string.pin));
-            runs.add(() -> change(() -> store.pin(id, !row.pinned)));
-            names.add(getString(R.string.color));
-            runs.add(() -> pickColor(row));
-            names.add(getString(box == Store.ARCHIVE ? R.string.unarchive : R.string.archive));
-            runs.add(() -> change(() -> store.archive(id, box != Store.ARCHIVE)));
-            names.add(getString(R.string.delete));
-            runs.add(() -> change(() -> store.trash(id)));
+            s.view(Views.colorPicker(this, row.color, which -> {
+                change(() -> store.color(id, which));
+                sheet.dismiss();
+            }));
+            s.row(row.pinned ? R.drawable.ic_pinned : R.drawable.ic_pin, getString(row.pinned ? R.string.unpin : R.string.pin),
+                    null, () -> change(() -> store.pin(id, !row.pinned)));
+            s.row(R.drawable.ic_archive, getString(box == Store.ARCHIVE ? R.string.unarchive : R.string.archive), null,
+                    () -> change(() -> store.archive(id, box != Store.ARCHIVE)));
+            s.danger(R.drawable.b_delete, getString(R.string.delete), () -> change(() -> store.trash(id)));
         }
-        new AlertDialog.Builder(this).setTitle(row.title)
-                .setItems(names.toArray(new String[0]), (d, which) -> runs.get(which).run()).show();
+        show(s);
     }
 
-    private void pickColor(Store.Row row) {
-        String[] names = new String[Views.COLOR_NAMES.length];
-        for (int i = 0; i < names.length; i++) names[i] = getString(Views.COLOR_NAMES[i]);
-        new AlertDialog.Builder(this).setTitle(R.string.color)
-                .setSingleChoiceItems(names, row.color, (d, which) -> {
-                    change(() -> store.color(row.id, which));
-                    d.dismiss();
-                }).show();
+    private void show(Sheet s) {
+        sheet = s;
+        s.show();
     }
 
     private void change(Runnable work) {
@@ -469,29 +465,15 @@ public final class MainActivity extends BloodyActivity {
 
     private void confirmEmpty() {
         if (rows.isEmpty()) return;
-        new AlertDialog.Builder(this).setMessage(R.string.empty_trash_ask)
-                .setNegativeButton(R.string.cancel, null)
-                .setPositiveButton(R.string.delete, (d, w) -> change(store::emptyTrash)).show();
+        show(new Sheet(this, getString(R.string.empty_trash_ask))
+                .danger(R.drawable.b_delete, getString(R.string.empty_trash), () -> change(store::emptyTrash)));
     }
 
-    private void menu(View anchor) {
-        PopupMenu m = new PopupMenu(this, anchor);
-        if (box != Store.NOTES) m.getMenu().add(0, 1, 0, R.string.notes_title);
-        if (box != Store.ARCHIVE) m.getMenu().add(0, 2, 0, R.string.archive_title);
-        if (box != Store.TRASH) m.getMenu().add(0, 3, 0, R.string.trash_title);
-        m.getMenu().add(0, 4, 0, R.string.export);
-        m.getMenu().add(0, 5, 0, R.string.import_notes);
-        m.setOnMenuItemClickListener(item -> {
-            switch (item.getItemId()) {
-                case 1: go(Store.NOTES); break;
-                case 2: go(Store.ARCHIVE); break;
-                case 3: go(Store.TRASH); break;
-                case 4: pickFile(EXPORT); break;
-                default: pickFile(IMPORT); break;
-            }
-            return true;
-        });
-        m.show();
+    private void menu() {
+        Sheet s = new Sheet(this, getString(R.string.app_name));
+        s.row(R.drawable.ic_export, getString(R.string.export), null, () -> pickFile(EXPORT));
+        s.row(R.drawable.ic_import, getString(R.string.import_notes), null, () -> pickFile(IMPORT));
+        show(s);
     }
 
     private void pickFile(int what) {
