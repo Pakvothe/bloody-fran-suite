@@ -23,12 +23,14 @@ final class CityScreen extends Screen {
     // In name order: {id, name, country}.
     private final List<String[]> all = new ArrayList<>();
     private final List<String[]> found = new ArrayList<>();
-    private String searchable, query = "";
+    private String searchable;
+    String query;
     private EditText input;
-    private TextView none;
+    private View none;
 
-    CityScreen(MainActivity a) {
+    CityScreen(MainActivity a, String query) {
         super(a);
+        this.query = query;
         // Some 400 names: off the main thread, so the screen opens at once.
         new Thread(() -> {
             List<String[]> list = new ArrayList<>();
@@ -47,14 +49,12 @@ final class CityScreen extends Screen {
 
     @Override View create() {
         LinearLayout root = column();
-        LinearLayout bar = new LinearLayout(a);
-        bar.addView(Ui.button(a, "←", 22, R.color.text, 0, a.getString(R.string.cancel), v -> a.closePanel()));
-        input = new EditText(a);
+        root.addView(Ui.bar(a, a.getString(R.string.add_city), v -> a.closePanel()));
+        input = Ui.field(new EditText(a));
         input.setHint(R.string.search);
         input.setText(query);
         input.setSingleLine();
         input.setFilters(new InputFilter[]{new InputFilter.LengthFilter(60)});
-        input.setTextColor(a.getColor(R.color.text));
         input.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int x, int y, int z) {}
             @Override public void onTextChanged(CharSequence s, int x, int y, int z) {}
@@ -63,11 +63,13 @@ final class CityScreen extends Screen {
                 search();
             }
         });
-        bar.addView(input, new LinearLayout.LayoutParams(0, -2, 1));
-        root.addView(bar);
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, -2);
+        p.setMargins(dp(16), 0, dp(16), dp(8));
+        root.addView(input, p);
         ListView list = list(adapter);
         list.setItemsCanFocus(false);
-        list.setOnItemClickListener((p, v, i, row) -> {
+        list.setSelector(Ui.round(a, 0, 14));
+        list.setOnItemClickListener((l, v, i, row) -> {
             Store s = Store.get(a);
             String id = found.get(i)[0];
             if (!s.cities.contains(id)) {
@@ -76,9 +78,9 @@ final class CityScreen extends Screen {
             }
             a.closePanel();
         });
-        View results = withEmpty(list, R.string.no_match);
-        none = (TextView) list.getEmptyView();
-        if (searchable == null) none.setText("…");
+        View results = withEmpty(list, R.drawable.b_search, R.string.no_match);
+        none = list.getEmptyView();
+        if (searchable == null) none.setVisibility(View.INVISIBLE);
         root.addView(results, new LinearLayout.LayoutParams(-1, 0, 1));
         return root;
     }
@@ -90,7 +92,6 @@ final class CityScreen extends Screen {
 
     private void search() {
         if (searchable == null) return;
-        if (none != null) none.setText(R.string.no_match);
         found.clear();
         String r = Core.run(Core.SEARCH, query + searchable);
         if (r != null && !r.isEmpty()) {
@@ -105,15 +106,13 @@ final class CityScreen extends Screen {
         @Override public long getItemId(int i) { return i; }
 
         @Override public View getView(int i, View old, ViewGroup parent) {
-            TextView t = (TextView) old;
-            if (t == null) {
-                t = Ui.text(a, "", 17, R.color.text);
-                t.setPadding(dp(20), dp(12), dp(20), dp(12));
-                t.setMinHeight(dp(52));
-            }
+            LinearLayout row = (LinearLayout) old;
+            if (row == null) row = Ui.row(a, 0, " ", " ", null);
             String[] c = found.get(i);
-            t.setText(c[2].isEmpty() ? c[1] : c[1] + ", " + c[2]);
-            return t;
+            LinearLayout texts = (LinearLayout) row.getChildAt(0);
+            ((TextView) texts.getChildAt(0)).setText(c[1]);
+            ((TextView) texts.getChildAt(1)).setText(c[2]);
+            return row;
         }
     }
 }

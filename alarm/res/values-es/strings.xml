@@ -15,13 +15,11 @@
     <string name="hours_short">%1$d h</string>
     <string name="minutes_short">%1$d min</string>
     <string name="label">Nombre</string>
-    <string name="ringtone">Sonido: %1$s</string>
     <string name="silent">Silencio</string>
     <string name="default_tone">Predeterminado</string>
     <string name="no_picker">No hay selector de sonidos</string>
     <string name="vibrate">Vibrar</string>
     <string name="gradual">Subir el volumen de a poco</string>
-    <string name="snooze_length">Posponer: %1$d min</string>
     <string name="save">Guardar</string>
     <string name="more">Más opciones</string>
     <string name="skip_next">Saltear la próxima</string>
@@ -37,7 +35,7 @@
     <string name="snoozed_until">Pospuesta hasta las %1$s</string>
     <string name="missed">Alarma perdida (%1$s)</string>
     <string name="time_up">Se cumplió el tiempo</string>
-    <string name="custom">Otro</string>
+    <string name="custom">Otro tiempo</string>
     <string name="no_timers">Elegí un tiempo para empezar</string>
     <string name="hours">horas</string>
     <string name="minutes">minutos</string>
@@ -70,4 +68,8 @@
     <string name="channel_running">En curso y pospuestas</string>
     <string name="channel_missed">Alarmas perdidas</string>
     <string name="channel_fallback">Alarma de respaldo</string>
+    <string name="next_alarm">Próxima alarma</string>
+    <string name="new_alarm">Alarma nueva</string>
+    <string name="sound">Sonido</string>
+    <string name="channel_shown">Alarma en pantalla</string>
 </resources>

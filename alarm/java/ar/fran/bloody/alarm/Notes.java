@@ -15,7 +15,7 @@ import java.util.Date;
 
 /** Every notification of the app. */
 final class Notes {
-    static final String RINGING = "ringing";
+    static final String RINGING = "ringing", SHOWN = "ringing_shown";
     private static final String RUNNING = "running", MISSED = "missed", FALLBACK = "fallback";
 
     private Notes() {}
@@ -36,6 +36,9 @@ final class Notes {
         ringing.setSound(null, null);
         ringing.enableVibration(false);
         m.createNotificationChannel(ringing);
+        // For while the ringing screen is in front: no banner over it.
+        m.createNotificationChannel(new NotificationChannel(SHOWN, c.getString(R.string.channel_shown),
+                NotificationManager.IMPORTANCE_LOW));
         m.createNotificationChannel(new NotificationChannel(RUNNING, c.getString(R.string.channel_running),
                 NotificationManager.IMPORTANCE_LOW));
         m.createNotificationChannel(new NotificationChannel(MISSED, c.getString(R.string.channel_missed),

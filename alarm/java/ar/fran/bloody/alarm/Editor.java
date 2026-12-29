@@ -1,6 +1,5 @@
 package ar.fran.bloody.alarm;
 
-import android.app.AlertDialog;
 import android.app.TimePickerDialog;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
@@ -19,6 +18,7 @@ import android.widget.ScrollView;
 import android.widget.Switch;
 import android.widget.TextView;
 import android.widget.Toast;
+import ar.fran.bloody.Sheet;
 import ar.fran.bloody.Ui;
 import java.time.format.TextStyle;
 
@@ -39,37 +39,50 @@ final class Editor extends Screen {
 
     @Override View create() {
         LinearLayout root = column();
+        View delete = isNew ? new View(a)
+                : Ui.iconButton(a, R.drawable.b_delete, a.getString(R.string.delete), false, v -> delete());
+        root.addView(Ui.bar(a, a.getString(isNew ? R.string.new_alarm : R.string.alarm), v -> a.closePanel(), delete));
         LinearLayout form = column();
-        form.setPadding(dp(16), 0, dp(16), 0);
+        form.setPadding(dp(16), 0, dp(16), dp(8));
 
-        time = Ui.button(a, "", 56, R.color.text, R.color.surface, null, v -> pickTime());
+        time = figure(96, 7);
+        time.setGravity(Gravity.CENTER);
+        time.setPadding(0, dp(low() ? 4 : 16), 0, dp(low() ? 4 : 16));
+        time.setBackground(Ui.control(a, 14));
+        time.setClickable(true);
+        time.setFocusable(true);
+        time.setOnClickListener(v -> pickTime());
         form.addView(time, new LinearLayout.LayoutParams(-1, -2));
         showTime();
 
-        Flow days = new Flow(a);
-        days.setPadding(0, dp(12), 0, dp(4));
+        LinearLayout days = new LinearLayout(a);
         for (int d : AlarmsScreen.week()) {
-            TextView chip = Ui.button(a, AlarmsScreen.dayName(d, TextStyle.SHORT), 14, R.color.text, R.color.surface,
+            TextView chip = Ui.button(a, AlarmsScreen.dayName(d, TextStyle.NARROW_STANDALONE), 15, R.color.text, 0,
                     AlarmsScreen.dayName(d, TextStyle.FULL), null);
-            chip.setPadding(dp(8), 0, dp(8), 0);
+            chip.setMinWidth(0);
             chip.setOnClickListener(v -> {
                 draft.mask ^= 1 << d;
                 draft.skip = 0;
                 paint(chip, (draft.mask & 1 << d) != 0);
             });
             paint(chip, (draft.mask & 1 << d) != 0);
-            days.addView(chip);
+            LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, dp(48), 1);
+            p.setMargins(dp(1), 0, dp(1), 0);
+            days.addView(chip, p);
         }
-        form.addView(days);
+        LinearLayout.LayoutParams dp = new LinearLayout.LayoutParams(-1, -2);
+        // Out to the edges, so that seven days keep a finger wide each.
+        dp.setMargins(dp(-9), dp(12), dp(-9), dp(12));
+        form.setClipChildren(false);
+        form.setClipToPadding(false);
+        form.addView(days, dp);
 
-        EditText label = new EditText(a);
+        EditText label = Ui.field(new EditText(a));
         label.setHint(R.string.label);
         label.setText(draft.label);
         label.setSingleLine();
         label.setFilters(new InputFilter[]{new InputFilter.LengthFilter(80)});
         label.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
-        label.setTextColor(a.getColor(R.color.text));
-        label.setMinHeight(dp(56));
         label.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int x, int y, int z) {}
             @Override public void onTextChanged(CharSequence s, int x, int y, int z) {}
@@ -77,29 +90,21 @@ final class Editor extends Screen {
         });
         form.addView(label, new LinearLayout.LayoutParams(-1, -2));
 
-        tone = choice(form, v -> pickTone());
+        LinearLayout card = Ui.card(a);
+        tone = choice(card, R.string.sound, v -> pickTone());
         showTone();
-        option(form, R.string.vibrate, draft.vibrate, on -> draft.vibrate = on);
-        option(form, R.string.gradual, draft.gradual, on -> draft.gradual = on);
-        snooze = choice(form, v -> pickSnooze());
+        snooze = choice(card, R.string.snooze, v -> pickSnooze());
         showSnooze();
-
-        if (!isNew) {
-            form.addView(Ui.button(a, a.getString(R.string.delete), 16, R.color.accent, 0, null, v -> delete()));
-        }
+        option(card, R.string.vibrate, draft.vibrate, on -> draft.vibrate = on);
+        option(card, R.string.gradual, draft.gradual, on -> draft.gradual = on);
+        LinearLayout.LayoutParams c = new LinearLayout.LayoutParams(-1, -2);
+        c.topMargin = dp(12);
+        form.addView(card, c);
 
         ScrollView scroll = new ScrollView(a);
         scroll.addView(form);
         root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
-
-        LinearLayout bar = new LinearLayout(a);
-        bar.setPadding(dp(16), dp(8), dp(16), dp(8));
-        bar.addView(Ui.button(a, a.getString(R.string.cancel), 18, R.color.text, R.color.surface_high, null,
-                v -> a.closePanel()), new LinearLayout.LayoutParams(0, -2, 1));
-        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, -2, 1);
-        p.setMarginStart(dp(12));
-        bar.addView(Ui.button(a, a.getString(R.string.save), 18, R.color.on_accent, R.color.accent, null, v -> save()), p);
-        root.addView(bar);
+        root.addView(action(R.string.save, v -> save()));
         return root;
     }
 
@@ -110,17 +115,16 @@ final class Editor extends Screen {
     }
 
     private void paint(TextView chip, boolean on) {
-        chip.setBackground(Ui.round(a, a.getColor(on ? R.color.accent : R.color.surface), 24));
-        chip.setTextColor(a.getColor(on ? R.color.on_accent : R.color.text));
+        chip.setBackground(on ? Ui.chosen(a, 999) : Ui.control(a, 999));
+        chip.setTextColor(a.getColor(on ? R.color.accent : R.color.text));
         chip.setSelected(on);
     }
 
-    private TextView choice(LinearLayout to, View.OnClickListener click) {
-        TextView t = Ui.button(a, "", 16, R.color.text, 0, null, click);
-        t.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
-        t.setPadding(dp(4), dp(8), dp(4), dp(8));
-        to.addView(t, new LinearLayout.LayoutParams(-1, -2));
-        return t;
+    /** A row that shows a value and opens a chooser; returns the value. */
+    private TextView choice(LinearLayout to, int name, View.OnClickListener click) {
+        LinearLayout row = Ui.row(a, 0, a.getString(name), " ", click);
+        to.addView(row, new LinearLayout.LayoutParams(-1, -2));
+        return (TextView) ((LinearLayout) row.getChildAt(0)).getChildAt(1);
     }
 
     private interface Toggle {
@@ -130,17 +134,18 @@ final class Editor extends Screen {
     private void option(LinearLayout to, int label, boolean on, Toggle set) {
         Switch s = new Switch(a);
         s.setText(label);
-        s.setTextSize(16);
+        s.setTextSize(17);
+        s.setTypeface(Ui.regular(a));
         s.setTextColor(a.getColor(R.color.text));
         s.setChecked(on);
-        s.setMinHeight(dp(52));
-        s.setPadding(dp(4), 0, dp(4), 0);
+        s.setMinHeight(dp(56));
+        s.setPadding(dp(16), 0, dp(12), 0);
         s.setOnCheckedChangeListener((v, checked) -> set.set(checked));
         to.addView(s, new LinearLayout.LayoutParams(-1, -2));
     }
 
     private void showTime() {
-        time.setText(AlarmsScreen.time(a, draft.minute));
+        time.setText(smallMarker(AlarmsScreen.time(a, draft.minute)));
     }
 
     private void pickTime() {
@@ -162,7 +167,7 @@ final class Editor extends Screen {
             Ringtone r = RingtoneManager.getRingtone(a, Uri.parse(draft.ringtone));
             name = r == null ? a.getString(R.string.default_tone) : r.getTitle(a);
         }
-        tone.setText(a.getString(R.string.ringtone, name));
+        tone.setText(name);
     }
 
     private void pickTone() {
@@ -189,16 +194,18 @@ final class Editor extends Screen {
     }
 
     private void showSnooze() {
-        snooze.setText(a.getString(R.string.snooze_length, draft.snooze));
+        snooze.setText(a.getString(R.string.minutes_short, (long) draft.snooze));
     }
 
     private void pickSnooze() {
-        String[] names = new String[SNOOZES.length];
-        for (int i = 0; i < names.length; i++) names[i] = a.getString(R.string.minutes_short, (long) SNOOZES[i]);
-        new AlertDialog.Builder(a).setItems(names, (d, i) -> {
-            draft.snooze = SNOOZES[i];
-            if (a.panel == this) showSnooze();
-        }).show();
+        Sheet sheet = new Sheet(a, a.getString(R.string.snooze));
+        for (int m : SNOOZES) {
+            sheet.option(a.getString(R.string.minutes_short, (long) m), m == draft.snooze, () -> {
+                draft.snooze = m;
+                showSnooze();
+            });
+        }
+        sheet.show();
     }
 
     private void save() {

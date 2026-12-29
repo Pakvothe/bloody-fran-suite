@@ -4,7 +4,9 @@ import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.BaseAdapter;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.ListView;
 import android.widget.TextClock;
 import android.widget.TextView;
 import ar.fran.bloody.Ui;
@@ -22,11 +24,41 @@ final class WorldScreen extends Screen {
 
     @Override View create() {
         LinearLayout root = column();
-        root.addView(withEmpty(list(adapter), R.string.no_cities), new LinearLayout.LayoutParams(-1, 0, 1));
-        root.addView(wide(R.string.add_city, v -> {
-            if (Store.get(a).cities.size() < Store.MAX_CITIES) a.open(new CityScreen(a));
+        ListView list = list(adapter);
+        // The time here leads and scrolls with the cities.
+        LinearLayout hero = column();
+        hero.setPadding(dp(24), dp(low() ? 0 : 16), dp(24), dp(low() ? 8 : 20));
+        TextClock here = clock(figure(80, 5.6f).getTextSize(), true);
+        hero.addView(here);
+        TextClock date = new TextClock(a);
+        String pattern = android.text.format.DateFormat.getBestDateTimePattern(java.util.Locale.getDefault(), "EEEEdMMMM");
+        date.setFormat12Hour(pattern);
+        date.setFormat24Hour(pattern);
+        date.setTextSize(14);
+        date.setTypeface(Ui.regular(a));
+        date.setTextColor(a.getColor(R.color.text_dim));
+        hero.addView(date);
+        list.addHeaderView(hero, null, false);
+        root.addView(list, new LinearLayout.LayoutParams(-1, 0, 1));
+        root.addView(action(R.string.add_city, v -> {
+            if (Store.get(a).cities.size() < Store.MAX_CITIES) a.open(new CityScreen(a, ""));
         }));
         return root;
+    }
+
+    /** A system clock in our digits, with a small AM or PM. */
+    private TextClock clock(float px, boolean small) {
+        TextClock c = new TextClock(a);
+        c.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, px);
+        c.setTypeface(Ui.mono(a));
+        c.setLetterSpacing(-0.04f);
+        c.setTextColor(a.getColor(R.color.text));
+        c.setSingleLine();
+        android.text.SpannableStringBuilder twelve = new android.text.SpannableStringBuilder("h:mm a");
+        twelve.setSpan(new android.text.style.RelativeSizeSpan(0.45f), 4, 6, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        c.setFormat12Hour(twelve);
+        c.setFormat24Hour("HH:mm");
+        return c;
     }
 
     @Override void refresh() {
@@ -51,7 +83,8 @@ final class WorldScreen extends Screen {
     }
 
     private static final class Holder {
-        TextView name, about, remove;
+        TextView name, about;
+        ImageView remove;
         TextClock clock;
     }
 
@@ -63,21 +96,22 @@ final class WorldScreen extends Screen {
         @Override public View getView(int i, View old, ViewGroup parent) {
             if (old == null) {
                 Holder h = new Holder();
-                LinearLayout row = new LinearLayout(a);
+                LinearLayout row = panel();
+                row.setOrientation(LinearLayout.HORIZONTAL);
                 row.setGravity(Gravity.CENTER_VERTICAL);
+                row.setPadding(dp(16), dp(10), dp(4), dp(10));
                 LinearLayout text = column();
-                h.name = Ui.text(a, "", 18, R.color.text);
-                h.about = Ui.text(a, "", 13, R.color.text_dim);
+                h.name = Ui.body(a, "");
+                h.about = Ui.detail(a, "");
                 text.addView(h.name);
                 text.addView(h.about);
                 row.addView(text, new LinearLayout.LayoutParams(0, -2, 1));
-                h.clock = new TextClock(a);
-                h.clock.setTextSize(30);
-                h.clock.setTextColor(a.getColor(R.color.text));
+                h.clock = clock(android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP, 28,
+                        a.getResources().getDisplayMetrics()), true);
                 row.addView(h.clock);
-                h.remove = Ui.button(a, "✕", 16, R.color.text_dim, 0, a.getString(R.string.delete), null);
+                h.remove = Ui.iconButton(a, R.drawable.b_close, a.getString(R.string.delete), false, null);
                 row.addView(h.remove);
-                old = card(row);
+                old = spaced(row);
                 old.setTag(h);
             }
             Holder h = (Holder) old.getTag();

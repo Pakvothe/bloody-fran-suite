@@ -1,12 +1,12 @@
 package ar.fran.bloody.alarm;
 
 import android.os.SystemClock;
-import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.BaseAdapter;
 import android.widget.LinearLayout;
+import android.widget.ListView;
 import android.widget.TextView;
 import ar.fran.bloody.Ui;
 import java.util.ArrayList;
@@ -31,22 +31,18 @@ final class StopwatchScreen extends Screen implements Runnable {
 
     @Override View create() {
         LinearLayout root = column();
-        time = Ui.text(a, "", 64, R.color.text);
-        // Sized once for the longest time, "0:00:00.00", about 5.7 times as wide as the letters are tall.
-        android.content.res.Configuration screen = a.getResources().getConfiguration();
-        boolean low = screen.screenHeightDp < 500;
-        int room = Math.min(640, screen.screenWidthDp - (screen.screenWidthDp > screen.screenHeightDp ? 88 : 0)) - 24;
-        float size = Math.min(low ? 48 : 72, room / 5.7f);
-        time.setTextSize(TypedValue.COMPLEX_UNIT_DIP, size);
-        time.setSingleLine();
+        // Sized once for the longest time, "0:00:00.00".
+        time = figure(80, 10);
         time.setGravity(Gravity.CENTER);
-        time.setFontFeatureSettings("tnum");
-        root.addView(time, new LinearLayout.LayoutParams(-1, dp(low ? 72 : 140)));
-        root.addView(withEmpty(list(adapter), R.string.no_laps), new LinearLayout.LayoutParams(-1, 0, 1));
+        root.addView(time, new LinearLayout.LayoutParams(-1, dp(low() ? 80 : 200)));
+        ListView laps = list(adapter);
+        root.addView(withEmpty(laps, R.drawable.ic_stopwatch, R.string.no_laps), new LinearLayout.LayoutParams(-1, 0, 1));
+        // On a low screen the sentence does not fit under the time.
+        if (low()) laps.getEmptyView().setAlpha(0);
 
         LinearLayout keys = new LinearLayout(a);
-        keys.setPadding(dp(12), dp(8), dp(12), dp(8));
-        reset = key(keys, R.string.reset, R.color.surface_high, R.color.text, v -> {
+        keys.setPadding(dp(12), dp(8), dp(12), dp(12));
+        reset = key(keys, Ui.secondary(a, a.getString(R.string.reset), v -> {
             Store.Watch w = Store.get(a).watch;
             w.running = false;
             w.acc = 0;
@@ -54,26 +50,26 @@ final class StopwatchScreen extends Screen implements Runnable {
             Store.get(a).save();
             Notes.stopwatch(a);
             refresh();
-        });
-        play = key(keys, R.string.start, R.color.accent, R.color.on_accent, v -> {
+        }));
+        play = key(keys, Ui.primary(a, a.getString(R.string.start), v -> {
             Clockwork.toggleWatch(a);
             refresh();
             if (Store.get(a).watch.running) a.askNotifications();
-        });
-        lap = key(keys, R.string.lap, R.color.surface_high, R.color.text, v -> {
+        }));
+        lap = key(keys, Ui.secondary(a, a.getString(R.string.lap), v -> {
             Store.Watch w = Store.get(a).watch;
             if (!w.running || w.laps.size() >= Store.MAX_LAPS) return;
             w.laps.add(w.elapsed(a));
             Store.get(a).save();
             refresh();
-        });
+        }));
         root.addView(keys);
         return root;
     }
 
-    private TextView key(LinearLayout to, int label, int background, int text, View.OnClickListener click) {
-        TextView t = Ui.button(a, a.getString(label), 18, text, background, null, click);
+    private TextView key(LinearLayout to, TextView t) {
         t.setMinHeight(dp(64));
+        t.setPadding(dp(4), dp(8), dp(4), dp(8));
         LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, -1, 1);
         p.setMargins(dp(4), 0, dp(4), 0);
         to.addView(t, p);
@@ -133,30 +129,40 @@ final class StopwatchScreen extends Screen implements Runnable {
         @Override public long getItemId(int i) { return i; }
 
         @Override public View getView(int position, View old, ViewGroup parent) {
-            LinearLayout row = (LinearLayout) old;
-            if (row == null) {
-                row = new LinearLayout(a);
+            LinearLayout outer = (LinearLayout) old;
+            if (outer == null) {
+                outer = column();
+                LinearLayout row = new LinearLayout(a);
                 row.setGravity(Gravity.CENTER_VERTICAL);
-                row.setPadding(dp(20), dp(8), dp(20), dp(8));
-                for (int k = 0; k < 3; k++) {
-                    TextView t = Ui.text(a, "", 16, k == 1 ? R.color.text : R.color.text_dim);
-                    t.setFontFeatureSettings("tnum");
-                    t.setGravity(k == 0 ? Gravity.START : Gravity.END);
-                    row.addView(t, new LinearLayout.LayoutParams(0, -2, k == 0 ? 1.4f : 1));
-                }
+                row.setPadding(dp(24), dp(10), dp(24), dp(10));
+                TextView name = Ui.detail(a, "");
+                row.addView(name, new LinearLayout.LayoutParams(0, -2, 1));
+                TextView lapTime = Ui.figure(a, "", 17);
+                row.addView(lapTime);
+                TextView total = Ui.figure(a, "", 14);
+                total.setTextColor(a.getColor(R.color.dim));
+                total.setGravity(Gravity.END);
+                row.addView(total, new LinearLayout.LayoutParams(dp(96), -2));
+                outer.addView(row);
+                View line = new View(a);
+                line.setBackgroundColor(a.getColor(R.color.hairline));
+                LinearLayout.LayoutParams l = new LinearLayout.LayoutParams(-1, Math.max(1, dp(1)));
+                l.setMargins(dp(24), 0, dp(24), 0);
+                outer.addView(line, l);
             }
+            LinearLayout row = (LinearLayout) outer.getChildAt(0);
             // Newest first.
             int i = durations.size() - 1 - position;
             TextView name = (TextView) row.getChildAt(0), lapTime = (TextView) row.getChildAt(1);
             // Words as well as color, for those who cannot tell colors apart.
             String mark = i == best ? " · " + a.getString(R.string.best) : i == worst ? " · " + a.getString(R.string.worst) : "";
             name.setText(a.getString(R.string.lap_number, i + 1) + mark);
-            int color = a.getColor(i == best ? R.color.best : i == worst ? R.color.accent : R.color.text);
+            int color = a.getColor(i == best ? R.color.ok : i == worst ? R.color.danger : R.color.text);
             lapTime.setTextColor(color);
             name.setTextColor(i == best || i == worst ? color : a.getColor(R.color.text_dim));
             lapTime.setText(Core.stopwatch(durations.get(i)));
             ((TextView) row.getChildAt(2)).setText(Core.stopwatch(Store.get(a).watch.laps.get(i)));
-            return row;
+            return outer;
         }
     }
 }

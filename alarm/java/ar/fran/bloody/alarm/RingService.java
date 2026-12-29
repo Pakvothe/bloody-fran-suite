@@ -90,7 +90,7 @@ public final class RingService extends Service {
         rings.add(ring);
         active = this;
         try {
-            startForeground(1, notification());
+            startForeground(1, notification(RingActivity.inFront()));
         } catch (RuntimeException refused) {
             Log.e("alarm", "cannot ring in the foreground", refused);
             Notes.fallback(this, ring.label);
@@ -107,12 +107,25 @@ public final class RingService extends Service {
         RingActivity.refresh();
     }
 
-    private Notification notification() {
+    /**
+     * While our screen is in front the notification goes quiet, so no banner covers it; when it is left, it is loud
+     * again, so the buttons are at hand. Only the look changes: the sound is ours.
+     */
+    void onScreen(boolean shown) {
+        if (rings.isEmpty()) return;
+        try {
+            startForeground(1, notification(shown));
+        } catch (RuntimeException e) {
+            Log.w("alarm", "cannot update the ringing notification", e);
+        }
+    }
+
+    private Notification notification(boolean quiet) {
         Ring first = rings.get(rings.size() - 1);
         PendingIntent screen = PendingIntent.getActivity(this, 0, new Intent(this, RingActivity.class)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE);
         Notes.channels(this);
-        Notification.Builder b = Notes.builder(this, Notes.RINGING, title(), MainActivity.ALARMS)
+        Notification.Builder b = Notes.builder(this, quiet ? Notes.SHOWN : Notes.RINGING, title(), MainActivity.ALARMS)
                 .setContentText(labels()).setContentIntent(screen).setFullScreenIntent(screen, true)
                 .setCategory(Notification.CATEGORY_ALARM).setOngoing(true)
                 .addAction(button(first.timer ? R.string.plus_minute : R.string.snooze, SNOOZE))
@@ -135,7 +148,7 @@ public final class RingService extends Service {
 
     String labels() {
         StringBuilder s = new StringBuilder();
-        for (Ring r : rings) if (!r.label.isEmpty()) s.append(s.length() > 0 ? "\n" : "").append(r.label);
+        for (Ring r : rings) if (!r.label.isEmpty()) s.append(s.length() > 0 ? " · " : "").append(r.label);
         return s.toString();
     }
 

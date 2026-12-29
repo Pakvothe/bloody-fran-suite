@@ -14,7 +14,12 @@ import ar.fran.bloody.Ui;
 /** What shows over the lock screen while something rings. */
 public final class RingActivity extends BloodyActivity {
     private static RingActivity visible;
+    private static boolean front;
     private TextView title, labels, snooze;
+
+    static boolean inFront() {
+        return front;
+    }
 
     static void refresh() {
         if (visible != null) visible.show();
@@ -27,8 +32,23 @@ public final class RingActivity extends BloodyActivity {
         catchBack(true);
     }
 
+    private TextClock clock(float dp, String twelve, String day) {
+        TextClock c = new TextClock(this);
+        c.setTextSize(android.util.TypedValue.COMPLEX_UNIT_DIP, dp);
+        c.setTypeface(Ui.mono(this));
+        c.setLetterSpacing(-0.04f);
+        c.setTextColor(getColor(R.color.text));
+        c.setGravity(Gravity.CENTER);
+        c.setSingleLine();
+        c.setIncludeFontPadding(false);
+        c.setFormat12Hour(twelve);
+        c.setFormat24Hour(day);
+        return c;
+    }
+
     private void build() {
-        boolean wide = getResources().getConfiguration().orientation == Configuration.ORIENTATION_LANDSCAPE;
+        Configuration screen = getResources().getConfiguration();
+        boolean wide = screen.orientation == Configuration.ORIENTATION_LANDSCAPE;
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(wide ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
         root.setGravity(Gravity.CENTER);
@@ -36,44 +56,51 @@ public final class RingActivity extends BloodyActivity {
 
         LinearLayout info = new LinearLayout(this);
         info.setOrientation(LinearLayout.VERTICAL);
-        info.setGravity(Gravity.CENTER_HORIZONTAL);
+        info.setGravity(Gravity.CENTER);
         info.setPadding(pad, pad, pad, pad);
-        title = Ui.text(this, "", 20, R.color.accent);
+        title = Ui.label(this, "");
+        title.setTextColor(getColor(R.color.accent));
+        title.setTextSize(16);
         title.setGravity(Gravity.CENTER);
         info.addView(title);
-        TextClock clock = new TextClock(this);
-        clock.setTextSize(64);
-        clock.setTextColor(getColor(R.color.text));
-        clock.setGravity(Gravity.CENTER);
-        info.addView(clock);
+        // Five digits, "00:00", as large as the screen allows.
+        int room = Math.min(640, wide ? screen.screenWidthDp / 2 : screen.screenWidthDp) - 48;
+        info.addView(clock(Math.min(128, room / 2.8f), "h:mm", "HH:mm"));
+        TextClock marker = clock(24, "a", "");
+        marker.setTextColor(getColor(R.color.text_dim));
+        marker.setVisibility(android.text.format.DateFormat.is24HourFormat(this) ? android.view.View.GONE
+                : android.view.View.VISIBLE);
+        info.addView(marker);
         labels = Ui.text(this, "", 22, R.color.text_dim);
         labels.setGravity(Gravity.CENTER);
+        labels.setPadding(0, Ui.dp(this, 16), 0, 0);
         info.addView(labels);
         ScrollView scroll = new ScrollView(this);
         scroll.setFillViewport(true);
         scroll.addView(info);
-        info.setGravity(Gravity.CENTER);
         root.addView(scroll, wide ? new LinearLayout.LayoutParams(0, -1, 1) : new LinearLayout.LayoutParams(-1, 0, 1));
 
         LinearLayout buttons = new LinearLayout(this);
         buttons.setOrientation(LinearLayout.VERTICAL);
         buttons.setPadding(pad, pad, pad, pad);
-        snooze = Ui.button(this, "", 24, R.color.text, R.color.surface_high, null, v -> {
+        snooze = Ui.secondary(this, "", v -> {
             if (RingService.active != null) RingService.active.snooze();
             finish();
         });
-        snooze.setMinHeight(Ui.dp(this, 96));
+        snooze.setTextSize(22);
+        snooze.setMinHeight(Ui.dp(this, wide ? 72 : 88));
         buttons.addView(snooze, new LinearLayout.LayoutParams(-1, -2));
-        TextView stop = Ui.button(this, getString(R.string.stop), 28, R.color.on_accent, R.color.accent, null, v -> {
+        TextView stop = Ui.primary(this, getString(R.string.stop), v -> {
             if (RingService.active != null) RingService.active.stop();
             finish();
         });
-        stop.setMinHeight(Ui.dp(this, 96));
+        stop.setTextSize(28);
+        stop.setMinHeight(Ui.dp(this, wide ? 96 : 120));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
         lp.topMargin = Ui.dp(this, 16);
         buttons.addView(stop, lp);
-        root.addView(buttons, wide ? new LinearLayout.LayoutParams(0, -2, 1)
-                : new LinearLayout.LayoutParams(Math.min(Ui.dp(this, 480), getResources().getDisplayMetrics().widthPixels), -2));
+        root.addView(buttons, wide ? new LinearLayout.LayoutParams(0, -2, 1) : new LinearLayout.LayoutParams(
+                Math.min(Ui.dp(this, 480), getResources().getDisplayMetrics().widthPixels), -2));
         setScreen(root);
     }
 
@@ -88,6 +115,22 @@ public final class RingActivity extends BloodyActivity {
         Ring last = s.rings.get(s.rings.size() - 1);
         snooze.setText(last.timer ? getString(R.string.plus_minute)
                 : getString(R.string.snooze_for, last.snooze));
+    }
+
+    @Override protected void onResume() {
+        super.onResume();
+        front = true;
+        if (RingService.active != null) RingService.active.onScreen(true);
+    }
+
+    @Override protected void onPause() {
+        super.onPause();
+        front = false;
+        // With the screen off, a loud notification would wake it again and again.
+        if (!isFinishing() && RingService.active != null
+                && getSystemService(android.os.PowerManager.class).isInteractive()) {
+            RingService.active.onScreen(false);
+        }
     }
 
     @Override protected void onStart() {

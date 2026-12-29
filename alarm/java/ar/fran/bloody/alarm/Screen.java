@@ -1,7 +1,11 @@
 package ar.fran.bloody.alarm;
 
+import android.text.SpannableString;
+import android.text.Spanned;
+import android.text.style.RelativeSizeSpan;
 import android.view.View;
 import android.widget.BaseAdapter;
+import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ListView;
 import android.widget.TextView;
@@ -38,42 +42,81 @@ abstract class Screen {
         return l;
     }
 
+    /** The width the content gets, in dp. */
+    final int width() {
+        android.content.res.Configuration c = a.getResources().getConfiguration();
+        return Math.min(640, c.screenWidthDp - (c.screenWidthDp > c.screenHeightDp ? 88 : 0));
+    }
+
+    final boolean low() {
+        return a.getResources().getConfiguration().screenHeightDp < 500;
+    }
+
+    /** A number that leads, sized for the screen and not for the font setting: it is already as big as it fits. */
+    final TextView figure(float largest, float charactersWide) {
+        TextView t = Ui.figure(a, "", largest);
+        t.setTextSize(android.util.TypedValue.COMPLEX_UNIT_DIP,
+                Math.min(low() ? largest * 0.75f : largest, (width() - 64) / (charactersWide * 0.58f)));
+        return t;
+    }
+
+    /** "7:00 AM" with the AM small. */
+    static CharSequence smallMarker(String time) {
+        SpannableString s = new SpannableString(time);
+        for (int from = 0, i = 0; i <= time.length(); i++) {
+            boolean part = i < time.length() && (Character.isDigit(time.charAt(i)) || time.charAt(i) == ':');
+            if (i == time.length() || part) {
+                if (i > from && !time.substring(from, i).equals(".")) {
+                    s.setSpan(new RelativeSizeSpan(0.45f), from, i, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                }
+                from = i + 1;
+            }
+        }
+        return s;
+    }
+
     final ListView list(BaseAdapter adapter) {
         ListView l = new ListView(a);
         l.setDivider(null);
         l.setSelector(android.R.color.transparent);
         l.setItemsCanFocus(true);
         l.setAdapter(adapter);
+        l.setClipToPadding(false);
+        l.setPadding(0, 0, 0, dp(8));
         return l;
     }
 
-    /** A list with a line of help in the middle while it has nothing. */
-    final View withEmpty(ListView list, int help) {
-        android.widget.FrameLayout f = new android.widget.FrameLayout(a);
-        TextView none = Ui.text(a, a.getString(help), 16, R.color.text_dim);
-        none.setGravity(android.view.Gravity.CENTER);
-        none.setPadding(dp(32), 0, dp(32), 0);
+    /** A list, or while it has nothing a quiet icon and a sentence. */
+    final View withEmpty(ListView list, int icon, int help) {
+        FrameLayout f = new FrameLayout(a);
+        View none = Ui.empty(a, icon, a.getString(help), null);
         f.addView(list);
         f.addView(none);
         list.setEmptyView(none);
         return f;
     }
 
-    final TextView wide(int label, View.OnClickListener click) {
-        TextView t = Ui.button(a, a.getString(label), 18, R.color.on_accent, R.color.accent, null, click);
+    /** The one red action, at the bottom. */
+    final TextView action(int label, View.OnClickListener click) {
+        TextView t = Ui.primary(a, a.getString(label), click);
         LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, -2);
-        p.setMargins(dp(16), dp(8), dp(16), dp(8));
+        p.setMargins(dp(16), dp(8), dp(16), dp(12));
         t.setLayoutParams(p);
         return t;
     }
 
-    /** The rounded card behind a row. */
-    final LinearLayout card(LinearLayout inside) {
-        LinearLayout outer = new LinearLayout(a);
-        outer.setPadding(dp(12), dp(4), dp(12), dp(4));
-        inside.setBackground(Ui.round(a, a.getColor(R.color.surface), 18));
-        inside.setPadding(dp(16), dp(8), dp(8), dp(8));
-        outer.addView(inside, new LinearLayout.LayoutParams(-1, -2));
-        return outer;
+    /** A card that is read, not touched: a step darker than the controls on it, so they stand out. */
+    final LinearLayout panel() {
+        LinearLayout l = column();
+        l.setBackground(Ui.shape(a, a.getColor(R.color.surface), 14));
+        return l;
+    }
+
+    /** Margins around a card in a list. */
+    final FrameLayout spaced(View card) {
+        FrameLayout f = new FrameLayout(a);
+        f.setPadding(dp(16), dp(6), dp(16), dp(6));
+        f.addView(card, new FrameLayout.LayoutParams(-1, -2));
+        return f;
     }
 }

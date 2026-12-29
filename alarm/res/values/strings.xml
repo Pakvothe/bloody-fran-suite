@@ -15,13 +15,11 @@
     <string name="hours_short">%1$d h</string>
     <string name="minutes_short">%1$d min</string>
     <string name="label">Label</string>
-    <string name="ringtone">Sound: %1$s</string>
     <string name="silent">Silent</string>
     <string name="default_tone">Default</string>
     <string name="no_picker">There is no sound picker</string>
     <string name="vibrate">Vibrate</string>
     <string name="gradual">Raise volume gradually</string>
-    <string name="snooze_length">Snooze: %1$d min</string>
     <string name="save">Save</string>
     <string name="more">More options</string>
     <string name="skip_next">Skip next time</string>
@@ -37,7 +35,7 @@
     <string name="snoozed_until">Snoozed until %1$s</string>
     <string name="missed">Missed alarm (%1$s)</string>
     <string name="time_up">Time is up</string>
-    <string name="custom">Custom</string>
+    <string name="custom">Custom timer</string>
     <string name="no_timers">Pick a time to start</string>
     <string name="hours">hours</string>
     <string name="minutes">minutes</string>
@@ -70,4 +68,8 @@
     <string name="channel_running">Running and snoozed</string>
     <string name="channel_missed">Missed alarms</string>
     <string name="channel_fallback">Backup ringing</string>
+    <string name="next_alarm">Next alarm</string>
+    <string name="new_alarm">New alarm</string>
+    <string name="sound">Sound</string>
+    <string name="channel_shown">Alarm on screen</string>
 </resources>

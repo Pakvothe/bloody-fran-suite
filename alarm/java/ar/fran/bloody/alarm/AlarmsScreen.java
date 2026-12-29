@@ -5,11 +5,14 @@ import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.BaseAdapter;
+import android.widget.FrameLayout;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
-import android.widget.PopupMenu;
+import android.widget.ListView;
 import android.widget.Switch;
 import android.widget.TextView;
 import android.widget.Toast;
+import ar.fran.bloody.Sheet;
 import ar.fran.bloody.Ui;
 import java.time.DayOfWeek;
 import java.time.format.TextStyle;
@@ -21,6 +24,8 @@ import java.util.Locale;
 final class AlarmsScreen extends Screen {
     private final List<Store.Alarm> rows = new ArrayList<>();
     private final Rows adapter = new Rows();
+    private View next;
+    private TextView nextTime, nextAbout;
 
     AlarmsScreen(MainActivity a) {
         super(a);
@@ -35,20 +40,44 @@ final class AlarmsScreen extends Screen {
 
     @Override View create() {
         LinearLayout root = column();
-        root.addView(withEmpty(list(adapter), R.string.no_alarms), new LinearLayout.LayoutParams(-1, 0, 1));
-        root.addView(wide(R.string.add_alarm, v -> {
+        ListView list = list(adapter);
+        // The next alarm leads the screen and scrolls with the list.
+        FrameLayout top = new FrameLayout(a);
+        LinearLayout hero = column();
+        hero.setPadding(dp(24), dp(low() ? 0 : 16), dp(24), dp(low() ? 8 : 20));
+        hero.addView(Ui.label(a, a.getString(R.string.next_alarm)));
+        nextTime = figure(72, 7);
+        hero.addView(nextTime);
+        nextAbout = Ui.detail(a, "");
+        hero.addView(nextAbout);
+        top.addView(hero);
+        list.addHeaderView(top, null, false);
+        next = hero;
+        showNext();
+        root.addView(withEmpty(list, R.drawable.ic_alarm, R.string.no_alarms), new LinearLayout.LayoutParams(-1, 0, 1));
+        root.addView(action(R.string.add_alarm, v -> {
             if (Store.get(a).alarms.size() < Store.MAX_ALARMS) a.open(new Editor(a, new Store.Alarm(), true));
         }));
         return root;
     }
 
+    private void showNext() {
+        Store.Alarm first = null;
+        for (Store.Alarm x : rows) if (x.due() > 0 && (first == null || x.due() < first.due())) first = x;
+        next.setVisibility(first == null ? View.GONE : View.VISIBLE);
+        if (first == null) return;
+        nextTime.setText(smallMarker(Notes.time(a, first.due())));
+        nextAbout.setText(until(a, first.due()) + (first.label.isEmpty() ? "" : " · " + first.label));
+    }
+
     @Override void refresh() {
         load();
         adapter.notifyDataSetChanged();
+        showNext();
     }
 
     @Override void minute() {
-        adapter.notifyDataSetChanged();
+        refresh();
     }
 
     /** Making a time format costs more than using it: one for all rows. */
@@ -95,11 +124,10 @@ final class AlarmsScreen extends Screen {
         return c.getString(R.string.in_time, s.trim());
     }
 
+    /** Only what is out of the ordinary; how long until the next one is at the top. */
     private String status(Store.Alarm x) {
         if (x.snoozeAt > 0) return a.getString(R.string.snoozed_until, Notes.time(a, x.snoozeAt));
-        if (!x.enabled || x.at == 0) return "";
-        String s = until(a, x.at);
-        return Clockwork.skipping(x) ? a.getString(R.string.next_skipped) + " · " + s : s;
+        return x.at > 0 && Clockwork.skipping(x) ? a.getString(R.string.next_skipped) : "";
     }
 
     private void toggle(Store.Alarm x, boolean on) {
@@ -120,33 +148,28 @@ final class AlarmsScreen extends Screen {
         a.offerUndo(R.string.alarm_deleted, () -> Clockwork.restore(a, x, position));
     }
 
-    private boolean menu(View row, Store.Alarm x) {
-        PopupMenu m = new PopupMenu(a, row);
+    private boolean menu(Store.Alarm x) {
+        Sheet m = new Sheet(a, time(a, x.minute) + (x.label.isEmpty() ? "" : " · " + x.label));
         if (x.enabled && x.mask != 0) {
             boolean skipping = Clockwork.skipping(x);
-            m.getMenu().add(skipping ? R.string.unskip : R.string.skip_next).setOnMenuItemClickListener(i -> {
+            m.row(R.drawable.b_next, a.getString(skipping ? R.string.unskip : R.string.skip_next), null, () -> {
                 Clockwork.skip(a, x, !skipping);
                 a.refresh();
-                return true;
             });
         }
         if (x.snoozeAt > 0) {
-            m.getMenu().add(R.string.dismiss_snooze).setOnMenuItemClickListener(i -> {
+            m.row(R.drawable.b_close, a.getString(R.string.dismiss_snooze), null, () -> {
                 Clockwork.cancelSnooze(a, x.id);
                 a.refresh();
-                return true;
             });
         }
-        m.getMenu().add(R.string.delete).setOnMenuItemClickListener(i -> {
-            delete(x);
-            return true;
-        });
-        m.show();
+        m.danger(R.drawable.b_delete, a.getString(R.string.delete), () -> delete(x)).show();
         return true;
     }
 
     private static final class Holder {
-        TextView time, about, more;
+        TextView time, about, status;
+        ImageView more;
         Switch on;
         LinearLayout row;
     }
@@ -162,39 +185,43 @@ final class AlarmsScreen extends Screen {
                 h = new Holder();
                 h.row = new LinearLayout(a);
                 h.row.setGravity(Gravity.CENTER_VERTICAL);
+                h.row.setPadding(dp(16), dp(10), dp(4), dp(10));
+                h.row.setBackground(Ui.control(a, 14));
                 LinearLayout text = column();
-                h.time = Ui.text(a, "", 36, R.color.text);
-                h.about = Ui.text(a, "", 14, R.color.text_dim);
+                h.time = Ui.figure(a, "", 36);
+                h.about = Ui.detail(a, "");
+                h.status = Ui.text(a, "", 14, R.color.accent);
                 text.addView(h.time);
                 text.addView(h.about);
+                text.addView(h.status);
                 h.row.addView(text, new LinearLayout.LayoutParams(0, -2, 1));
                 h.on = new Switch(a);
                 h.on.setMinHeight(dp(48));
                 h.on.setMinWidth(dp(56));
                 h.row.addView(h.on);
-                h.more = Ui.button(a, "⋮", 20, R.color.text_dim, 0, a.getString(R.string.more), null);
-                h.more.setMinWidth(dp(40));
+                h.more = Ui.iconButton(a, R.drawable.b_more, a.getString(R.string.more), false, null);
                 h.row.addView(h.more);
                 h.row.setClickable(true);
                 h.row.setFocusable(true);
-                old = card(h.row);
+                old = spaced(h.row);
                 old.setTag(h);
             }
             h = (Holder) old.getTag();
             Store.Alarm x = rows.get(i);
             boolean live = x.enabled || x.snoozeAt > 0;
-            h.time.setText(time(a, x.minute));
-            h.time.setTextColor(a.getColor(live ? R.color.text : R.color.text_dim));
+            h.time.setText(smallMarker(time(a, x.minute)));
+            h.time.setTextColor(a.getColor(live ? R.color.text : R.color.dim));
+            h.about.setText((x.label.isEmpty() ? "" : x.label + " · ") + days(a, x.mask));
             String status = status(x);
-            h.about.setText((x.label.isEmpty() ? "" : x.label + " · ") + days(a, x.mask)
-                    + (status.isEmpty() ? "" : "\n" + status));
+            h.status.setText(status);
+            h.status.setVisibility(status.isEmpty() ? View.GONE : View.VISIBLE);
             h.on.setOnCheckedChangeListener(null);
             h.on.setChecked(x.enabled);
             h.on.setContentDescription(time(a, x.minute) + " " + x.label);
             h.on.setOnCheckedChangeListener((v, checked) -> toggle(x, checked));
             h.row.setOnClickListener(v -> a.open(new Editor(a, x.copy(), false)));
-            h.row.setOnLongClickListener(v -> menu(v, x));
-            h.more.setOnClickListener(v -> menu(v, x));
+            h.row.setOnLongClickListener(v -> menu(x));
+            h.more.setOnClickListener(v -> menu(x));
             return old;
         }
     }

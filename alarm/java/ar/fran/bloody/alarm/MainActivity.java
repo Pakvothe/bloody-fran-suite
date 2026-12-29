@@ -31,7 +31,7 @@ public final class MainActivity extends BloodyActivity {
     static final String EXTRA_TAB = "tab", EXTRA_NEW = "new";
     static final int PICK_TONE = 1;
     private static final int[] TITLES = {R.string.alarms, R.string.timer, R.string.stopwatch, R.string.world};
-    private static final int[] ICONS = {R.drawable.ic_note, R.drawable.ic_timer, R.drawable.ic_stopwatch, R.drawable.ic_world};
+    private static final int[] ICONS = {R.drawable.ic_alarm, R.drawable.ic_timer, R.drawable.ic_stopwatch, R.drawable.ic_world};
 
     private static MainActivity visible;
     private static boolean restored;
@@ -71,6 +71,8 @@ public final class MainActivity extends BloodyActivity {
             askedNotifications = saved.getBoolean("asked");
             String draft = saved.getString("draft");
             if (draft != null) panel = new Editor(this, Store.parseAlarm(draft.split("\t", -1)), saved.getBoolean("isNew"));
+            String query = saved.getString("query");
+            if (query != null) panel = new CityScreen(this, query);
         } else {
             read(getIntent());
         }
@@ -97,6 +99,7 @@ public final class MainActivity extends BloodyActivity {
             out.putString("draft", Store.line(((Editor) panel).draft));
             out.putBoolean("isNew", ((Editor) panel).isNew);
         }
+        if (panel instanceof CityScreen) out.putString("query", ((CityScreen) panel).query);
     }
 
     @Override protected void onStart() {
@@ -182,14 +185,8 @@ public final class MainActivity extends BloodyActivity {
         main.setOrientation(LinearLayout.VERTICAL);
 
         if (panel == null) {
-            LinearLayout header = new LinearLayout(this);
-            header.setGravity(Gravity.CENTER_VERTICAL);
-            header.setPadding(Ui.dp(this, 20), 0, Ui.dp(this, 8), 0);
-            TextView title = Ui.text(this, getString(TITLES[tab]), 22, R.color.text);
-            title.setAccessibilityHeading(true);
-            header.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
-            header.addView(Ui.button(this, "ⓘ", 20, R.color.text_dim, 0, getString(R.string.about), v -> Ui.about(this)));
-            main.addView(header);
+            main.addView(Ui.bar(this, getString(TITLES[tab]), null, Ui.iconButton(this, R.drawable.b_settings,
+                    getString(R.string.settings), false, v -> Ui.about(this))));
         }
         warnings = new LinearLayout(this);
         warnings.setOrientation(LinearLayout.VERTICAL);
@@ -198,7 +195,10 @@ public final class MainActivity extends BloodyActivity {
 
         undoBar = new LinearLayout(this);
         undoBar.setGravity(Gravity.CENTER_VERTICAL);
-        main.addView(undoBar);
+        undoBar.setBackground(Ui.shape(this, getColor(R.color.surface_high), 14));
+        LinearLayout.LayoutParams u = new LinearLayout.LayoutParams(-1, -2);
+        u.setMargins(Ui.dp(this, 16), 0, Ui.dp(this, 16), Ui.dp(this, 8));
+        main.addView(undoBar, u);
         showUndo();
 
         // Lines no wider than is comfortable to read.
@@ -232,28 +232,19 @@ public final class MainActivity extends BloodyActivity {
 
     /** At the bottom, or down the side when the screen is on its side. */
     private View tabs(boolean side) {
-        LinearLayout bar = new LinearLayout(this);
-        bar.setOrientation(side ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
-        bar.setGravity(Gravity.CENTER);
-        bar.setBackgroundColor(getColor(R.color.surface));
-        for (int i = 0; i <= WORLD; i++) {
-            int which = i;
-            TextView t = Ui.button(this, getString(TITLES[i]), 12,
-                    i == tab ? R.color.accent : R.color.text_dim, 0, getString(TITLES[i]), v -> {
-                        tab = which;
-                        build();
-                    });
-            t.setSelected(i == tab);
-            android.graphics.drawable.Drawable icon = getDrawable(ICONS[i]).mutate();
-            icon.setTint(t.getCurrentTextColor());
-            t.setCompoundDrawablesWithIntrinsicBounds(null, icon, null, null);
-            t.setPadding(Ui.dp(this, 2), Ui.dp(this, 8), Ui.dp(this, 2), Ui.dp(this, 4));
-            t.setMinHeight(Ui.dp(this, side ? 48 : 56));
-            // Long names at large fonts shrink instead of being cut.
-            t.setMaxLines(1);
-            t.setAutoSizeTextTypeUniformWithConfiguration(8, 14, 1, android.util.TypedValue.COMPLEX_UNIT_SP);
-            bar.addView(t, side ? new LinearLayout.LayoutParams(-1, 0, 1)
-                    : new LinearLayout.LayoutParams(0, Ui.dp(this, 60), 1));
+        CharSequence[] names = new CharSequence[TITLES.length];
+        for (int i = 0; i < names.length; i++) names[i] = getString(TITLES[i]);
+        LinearLayout bar = Ui.tabs(this, ICONS, names, tab, i -> {
+            tab = i;
+            build();
+        });
+        if (side) {
+            bar.setOrientation(LinearLayout.VERTICAL);
+            for (int i = 0; i < bar.getChildCount(); i++) {
+                TextView t = (TextView) bar.getChildAt(i);
+                t.setPadding(0, Ui.dp(this, 4), 0, Ui.dp(this, 2));
+                t.setLayoutParams(new LinearLayout.LayoutParams(-1, 0, 1));
+            }
         }
         return bar;
     }
@@ -278,7 +269,7 @@ public final class MainActivity extends BloodyActivity {
         undoBar.setVisibility(undo == null ? View.GONE : View.VISIBLE);
         if (undo == null) return;
         TextView t = Ui.text(this, undoText, 15, R.color.text);
-        t.setPadding(Ui.dp(this, 20), 0, 0, 0);
+        t.setPadding(Ui.dp(this, 16), 0, 0, 0);
         t.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         undoBar.addView(t, new LinearLayout.LayoutParams(0, -2, 1));
         Runnable action = undo;
@@ -296,11 +287,16 @@ public final class MainActivity extends BloodyActivity {
         LinearLayout row = new LinearLayout(this);
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setPadding(Ui.dp(this, 14), Ui.dp(this, 4), Ui.dp(this, 4), Ui.dp(this, 4));
-        row.setBackground(Ui.round(this, getColor(R.color.surface_high), 14));
-        row.addView(Ui.text(this, getString(text), 14, R.color.text), new LinearLayout.LayoutParams(0, -2, 1));
-        row.addView(Ui.button(this, getString(R.string.fix), 14, R.color.accent, 0, null, fix));
+        row.setBackground(Ui.shape(this, getColor(R.color.surface_high), 14));
+        android.widget.ImageView icon = new android.widget.ImageView(this);
+        icon.setImageDrawable(Ui.icon(this, R.drawable.b_info, R.color.danger, 24));
+        LinearLayout.LayoutParams i = new LinearLayout.LayoutParams(Ui.dp(this, 24), Ui.dp(this, 24));
+        i.setMarginEnd(Ui.dp(this, 12));
+        row.addView(icon, i);
+        row.addView(Ui.detail(this, getString(text)), new LinearLayout.LayoutParams(0, -2, 1));
+        row.addView(Ui.button(this, getString(R.string.fix), 15, R.color.accent, 0, null, fix));
         LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, -2);
-        p.setMargins(Ui.dp(this, 12), Ui.dp(this, 4), Ui.dp(this, 12), Ui.dp(this, 4));
+        p.setMargins(Ui.dp(this, 16), Ui.dp(this, 4), Ui.dp(this, 16), Ui.dp(this, 4));
         warnings.addView(row, p);
     }
 
