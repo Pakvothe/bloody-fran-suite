@@ -17,7 +17,7 @@ Free, open source, for Android 10 or newer.
 | | App | What it does | Download |
 |---|---|---|---|
 | <img src="docs/icons/launcher.svg" width="40" alt=""> | **[Launcher](launcher/)** | A big clock, the apps you use most next to your thumb, and search that forgives typos | [2.0.6](https://github.com/Pakvothe/bloody-fran-suite/releases/tag/launcher-v2.0.6) |
-| <img src="docs/icons/phone.svg" width="40" alt=""> | **[Phone](phone/)** | Calls, recents, contacts and a keypad that finds people as you type | [0.1.2](https://github.com/Pakvothe/bloody-fran-suite/releases/tag/phone-v0.1.2) |
+| <img src="docs/icons/phone.svg" width="40" alt=""> | **[Phone](phone/)** | Calls, recents, contacts and a keypad that finds people as you type | [0.1.3](https://github.com/Pakvothe/bloody-fran-suite/releases/tag/phone-v0.1.3) |
 | <img src="docs/icons/messages.svg" width="40" alt=""> | **[Messages](messages/)** | SMS and MMS, with one tap to copy a code | [0.1.1](https://github.com/Pakvothe/bloody-fran-suite/releases/tag/messages-v0.1.1) |
 | <img src="docs/icons/calendar.svg" width="40" alt=""> | **[Calendar](calendar/)** | Agenda, day, week and month over the calendars already on your phone, Google included | [0.1.1](https://github.com/Pakvothe/bloody-fran-suite/releases/tag/calendar-v0.1.1) |
 | <img src="docs/icons/gallery.svg" width="40" alt=""> | **[Gallery](gallery/)** | Photos and videos by date and album, with crop and rotate | [0.1.2](https://github.com/Pakvothe/bloody-fran-suite/releases/tag/gallery-v0.1.2) |
@@ -31,7 +31,7 @@ Free, open source, for Android 10 or newer.
 
 Planned: music, voice recorder, QR and document scanner, weather.
 
-> These are early versions. Calls, messages and alarms have been tried mostly on an emulator, so keep your current app until you have tested them on your phone. Something wrong? [Open an issue](https://github.com/Pakvothe/bloody-fran-suite/issues).
+> These are early versions. Calls, messages and alarms have been tried by hand on one phone, a Galaxy S24 Ultra, so keep your current app until you have tested them on your phone. Something wrong? [Open an issue](https://github.com/Pakvothe/bloody-fran-suite/issues).
 
 ## Measured, not promised
 
@@ -48,7 +48,7 @@ Median of five cold starts on two real phones, and the memory each app uses for 
 | Alarm | 640 ms | 17 MB | 120 ms | 15 MB | 363 / 491 KB |
 | Calculator | 644 ms | 21 MB | 116 ms | 14 MB | 339 / 575 KB |
 | Notes | 691 ms | 16 MB | 141 ms | 14 MB | 376 / 540 KB |
-| Phone | 741 ms | 13 MB | 147 ms | 15 MB | 409 / 565 KB |
+| Phone | 741 ms | 13 MB | 147 ms | 15 MB | 408 / 564 KB |
 
 The picture on the screen adds memory that depends on the phone more than on the app: 3 to 5 MB on the Nokia (480 × 854), 22 MB or more on the S24 Ultra (1440 × 3120). Several apps were measured empty or without permissions; each page says so. Battery use over a whole day has not been measured yet.
 

@@ -62,6 +62,7 @@
     <string name="fix_notifications">Notifications are off: incoming calls may not show.</string>
     <string name="fix_fullscreen">Full screen is off: an incoming call only shows as a notification.</string>
     <string name="fix_system_dialer">The phone\'s own dialer is disabled. Emergency calls may fail: enable it in the system settings.</string>
+    <string name="no_backup_dialer">No backup dialer: emergency calls may fail</string>
     <string name="fix">Fix</string>
     <string name="return_call">Return to the call</string>
     <string name="cannot_call">Could not place the call</string>

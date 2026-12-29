@@ -62,6 +62,7 @@
     <string name="fix_notifications">Las notificaciones están apagadas: las llamadas entrantes pueden no verse.</string>
     <string name="fix_fullscreen">La pantalla completa está apagada: una llamada entrante solo aparece como notificación.</string>
     <string name="fix_system_dialer">La app de teléfono del sistema está deshabilitada. Las emergencias pueden fallar: habilitala en los ajustes.</string>
+    <string name="no_backup_dialer">Sin teléfono de respaldo: las emergencias pueden fallar</string>
     <string name="fix">Arreglar</string>
     <string name="return_call">Volver a la llamada</string>
     <string name="cannot_call">No se pudo hacer la llamada</string>

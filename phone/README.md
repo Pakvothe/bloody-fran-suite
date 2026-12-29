@@ -2,7 +2,7 @@
 
 **Calls, the way a phone should do them.** Recents, contacts and a keypad that finds people as you type, with big clear buttons during a call.
 
-[Download 0.1.2](https://github.com/Pakvothe/bloody-fran-suite/releases/tag/phone-v0.1.2) · Android 10 or newer · 409 / 565 KB (64 / 32-bit) · [the whole suite](../README.md)
+[Download 0.1.3](https://github.com/Pakvothe/bloody-fran-suite/releases/tag/phone-v0.1.3) · Android 10 or newer · 408 / 564 KB (64 / 32-bit) · [the whole suite](../README.md)
 
 ![Recents, contacts and the keypad. Sample contacts](../docs/phone.webp)
 
@@ -16,7 +16,7 @@
 - Blocked numbers, two SIMs, proximity sensor during calls.
 - Light, dark or automatic. English, Spanish and Portuguese.
 
-Emergency numbers are placed by the system's own path. Answering, hanging up and emergency calls are plain Java and do not depend on the Blood core.
+Emergency numbers are placed by the system's own path, and the phone app that came with the phone is its backup: keep it enabled. If it is off, a small line says so, and you can hide it. Answering, hanging up and emergency calls are plain Java and do not depend on the Blood core.
 
 Not there yet: the IMEI code (`*#06#`) may show nothing, and calls received before the first unlock after a restart are handled by the phone's own app.
 
@@ -48,4 +48,4 @@ Two real phones: a Nokia 1 (Android 10, 32-bit, 1 GB of memory, 480 × 854) and 
 | Frames drawn while idle | 0 | not measured |
 | Services left after leaving | 0 | 0 |
 
-Without permissions, so with an empty list. Calls have been tried only on an Android 10 emulator, simulated. The picture on the screen adds memory that depends on the phone more than on the app.
+Without permissions, so with an empty list. Real calls have been tried by hand on the S24 Ultra: incoming and outgoing, speaker, mute, keypad and Bluetooth. Emergency calls, two SIMs and conferences have not. The picture on the screen adds memory that depends on the phone more than on the app.

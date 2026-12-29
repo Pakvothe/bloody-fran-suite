@@ -62,6 +62,7 @@
     <string name="fix_notifications">As notificações estão desativadas: chamadas recebidas podem não aparecer.</string>
     <string name="fix_fullscreen">A tela cheia está desativada: uma chamada recebida só aparece como notificação.</string>
     <string name="fix_system_dialer">O discador do sistema está desativado. Chamadas de emergência podem falhar: ative-o nas configurações.</string>
+    <string name="no_backup_dialer">Sem discador reserva: emergências podem falhar</string>
     <string name="fix">Corrigir</string>
     <string name="return_call">Voltar à chamada</string>
     <string name="cannot_call">Não foi possível ligar</string>

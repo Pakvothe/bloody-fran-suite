@@ -4,6 +4,7 @@ import android.Manifest;
 import android.app.NotificationManager;
 import android.app.role.RoleManager;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
 import android.database.ContentObserver;
@@ -270,6 +271,33 @@ public final class MainActivity extends BloodyActivity {
         notices.addView(r, spaced());
     }
 
+    /** One small line: a tap opens the settings, and Hide puts it away for good. */
+    private void smallNotice(Intent settings, SharedPreferences hidden) {
+        LinearLayout line = new LinearLayout(this);
+        line.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        TextView what = Ui.text(this, getString(R.string.no_backup_dialer), 12, R.color.text_dim);
+        Ui.fit(what, 12);
+        what.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        what.setContentDescription(getString(R.string.fix_system_dialer));
+        what.setBackground(Ui.round(this, 0, 10));
+        what.setOnClickListener(v -> Dial.start(this, settings));
+        line.addView(what, new LinearLayout.LayoutParams(0, dp(48), 1));
+        TextView hide = Ui.text(this, getString(R.string.hide), 12, R.color.text);
+        hide.setTypeface(Ui.strong(this));
+        hide.setGravity(android.view.Gravity.CENTER);
+        hide.setPadding(dp(12), 0, dp(12), 0);
+        hide.setMinWidth(dp(48));
+        hide.setBackground(Ui.round(this, 0, 10));
+        hide.setOnClickListener(v -> {
+            hidden.edit().putBoolean("system_dialer", true).apply();
+            notices.removeView(line);
+        });
+        line.addView(hide, new LinearLayout.LayoutParams(-2, dp(48)));
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, -2);
+        p.setMargins(dp(16), -dp(8), dp(4), 0);
+        notices.addView(line, p);
+    }
+
     /** Things that would make a call go unnoticed. */
     private void fixes() {
         Intent app = new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, getPackageName());
@@ -285,8 +313,12 @@ public final class MainActivity extends BloodyActivity {
             String system = getSystemService(TelecomManager.class).getSystemDialerPackage();
             if (system != null) {
                 ApplicationInfo a = getPackageManager().getApplicationInfo(system, 0);
-                if (!a.enabled) {
-                    fix(R.string.fix_system_dialer, new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + system)));
+                SharedPreferences hidden = getSharedPreferences("hidden", MODE_PRIVATE);
+                if (a.enabled) {
+                    // Turned off again later, it is worth saying again.
+                    if (hidden.contains("system_dialer")) hidden.edit().clear().apply();
+                } else if (!hidden.getBoolean("system_dialer", false)) {
+                    smallNotice(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + system)), hidden);
                 }
             }
         } catch (PackageManager.NameNotFoundException | RuntimeException ignored) { /* nothing to check */ }
