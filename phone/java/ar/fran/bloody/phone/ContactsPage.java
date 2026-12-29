@@ -147,7 +147,7 @@ final class ContactsPage extends MainActivity.Page {
             for (int k = 0; k < columns; k++) {
                 LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, -1, 1);
                 if (k > 0) p.setMarginStart(Ui.dp(a, 8));
-                line.addView(i + k < starred.size() ? tile(starred.get(i + k)) : new View(a), p);
+                line.addView(i + k < starred.size() ? tile(starred.get(i + k)) : new android.widget.Space(a), p);
             }
             favorites.addView(line, -1, -2);
         }

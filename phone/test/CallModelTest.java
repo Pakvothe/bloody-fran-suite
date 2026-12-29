@@ -18,6 +18,8 @@ public class CallModelTest {
         CallModel m = of(call(1, CallModel.ACTIVE), call(2, CallModel.RINGING));
         assert m.main.id == 2 && m.other.id == 1 && m.ringing && !m.nearEar;
         assert m.canAnswerAndHold() && m.canEndAndAnswer() && !m.canAddCall;
+        m = of(new CallModel.Entry(1, CallModel.ACTIVE, CallModel.SUPPORTS_HOLD, false, false, false), call(2, CallModel.RINGING));
+        assert m.canAnswerAndHold();
         m = of(call(1, CallModel.ACTIVE));
         assert m.canHold && !m.held && m.canAddCall && !m.canSwap && !m.canMerge && m.nearEar;
         m = of(call(1, CallModel.HOLDING));

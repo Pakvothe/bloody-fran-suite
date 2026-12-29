@@ -9,7 +9,7 @@ import java.util.List;
 final class CallModel {
     static final int NEW = 0, DIALING = 1, RINGING = 2, HOLDING = 3, ACTIVE = 4, DISCONNECTED = 7, SELECT_ACCOUNT = 8,
             CONNECTING = 9, DISCONNECTING = 10, PULLING = 11, AUDIO_PROCESSING = 12, SIMULATED_RINGING = 13;
-    static final int CAN_HOLD = 0x1, CAN_MERGE = 0x4, CAN_SWAP = 0x8, CAN_SEPARATE = 0x1000, CAN_DROP = 0x2000;
+    static final int CAN_HOLD = 0x1, SUPPORTS_HOLD = 0x2, CAN_MERGE = 0x4, CAN_SWAP = 0x8, CAN_SEPARATE = 0x1000, CAN_DROP = 0x2000;
 
     static final class Entry {
         final int id, state, abilities;
@@ -81,7 +81,8 @@ final class CallModel {
 
     /** True if answering can leave the current call waiting instead of ending it. */
     boolean canAnswerAndHold() {
-        return ringing && other != null && other.state == ACTIVE && other.can(CAN_HOLD);
+        // While another call rings, telephony takes CAN_HOLD away and leaves only SUPPORTS_HOLD.
+        return ringing && other != null && other.state == ACTIVE && other.can(CAN_HOLD | SUPPORTS_HOLD);
     }
 
     /** True if there is a call that answering could end first. */

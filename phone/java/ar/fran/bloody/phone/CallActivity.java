@@ -374,7 +374,7 @@ public final class CallActivity extends BloodyActivity {
             for (int k = 0; k < columns; k++) {
                 LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, -1, 1);
                 if (k > 0) p.setMarginStart(dp(8));
-                line.addView(i + k < tiles.size() ? tiles.get(i + k) : new View(this), p);
+                line.addView(i + k < tiles.size() ? tiles.get(i + k) : new android.widget.Space(this), p);
             }
             actions.addView(line, margins(0, 0, 0, 8));
         }
