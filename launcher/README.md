@@ -56,6 +56,8 @@ Against Fran Launcher 1.1, on the same phone: each restarted, then the same tour
 
 So all three work about the same: differences this small in single runs may be chance. 2.0 keeps 10 MB less in its native heap and about 15 MB more in graphics. Battery use over a day has not been measured.
 
+2.0.3 fixes where part of those graphics came from: icon images already replaced stayed in memory until some later garbage collection. As the home screen of the same phone, after three app updates, 2.0.2 held four copies of the drawer's icons (7.6 MB each) and 2.0.3 one; graphics went from 131 to 104 MB.
+
 Search on the same phone, per key press, the Blood core against the Java search of 1.1:
 
 | Apps | 2.0 (Blood) | 1.1 (Java) |

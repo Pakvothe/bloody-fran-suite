@@ -380,20 +380,34 @@ final class Stage extends View implements MediaWatcher.Listener, ClockTicker.Lis
             wanted.add(e.key);
             if ((all || !homeIcons.containsKey(e.key)) && askedIcons.add(e.key)) missing.add(e.key);
         }
-        homeIcons.keySet().retainAll(wanted);
+        homeIcons.entrySet().removeIf(e -> {
+            if (wanted.contains(e.getKey())) return false;
+            // The rows no longer use it: applyHome gave them the new list before coming here.
+            e.getValue().recycle();
+            return true;
+        });
         askedIcons.retainAll(wanted);
         if (missing.isEmpty()) return;
         repo.icons(missing, got -> {
             if (destroyed || got.isEmpty()) return;
-            homeIcons.putAll(got);
+            List<Bitmap> replaced = new ArrayList<>();
+            got.forEach((k, b) -> {
+                Bitmap old = homeIcons.put(k, b);
+                if (old != null) replaced.add(old);
+            });
             applyHome();
+            // Only now that every row is recorded with the new ones.
+            for (Bitmap b : replaced) b.recycle();
         });
     }
 
     @Override
     public void atlas(List<String> keys, int cell, int cols) {
         repo.atlas(keys, cell, cols, b -> {
-            if (destroyed) return;
+            if (destroyed) {
+                b.recycle();
+                return;
+            }
             drawer.setAtlas(keys, b, cell, cols);
             invalidate();
         });

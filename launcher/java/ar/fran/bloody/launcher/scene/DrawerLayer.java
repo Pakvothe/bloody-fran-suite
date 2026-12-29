@@ -128,16 +128,24 @@ public final class DrawerLayer extends Layer {
 
     /** Icons changed under the same names: after an update. */
     public void dropAtlas() {
+        // Freed now, not at some later garbage collection: it is megabytes of graphics memory, and until then each new
+        // one would add to the last. A list already recorded with it keeps it alive for as long as it is drawn.
+        if (atlas != null) atlas.recycle();
         atlas = null;
         atlasAsked = false;
     }
 
     public void setAtlas(List<String> keys, Bitmap b, int cell, int cols) {
-        if (!live || !keys.equals(atlasKeys)) return;
+        if (!live || !keys.equals(atlasKeys)) {
+            b.recycle();
+            return;
+        }
+        Bitmap old = atlas;
         atlas = b;
         atlasCell = cell;
         atlasCols = cols;
         recordList();
+        if (old != null && old != b) old.recycle();
         invalidate();
     }
 
