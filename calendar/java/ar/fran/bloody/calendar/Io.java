@@ -8,6 +8,7 @@ import android.widget.Toast;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
+import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 
@@ -27,7 +28,13 @@ final class Io {
     }
 
     static <T> void load(Activity a, Supplier<T> work, Consumer<T> done) {
+        load(a, () -> true, work, done);
+    }
+
+    /** Work that is no longer wanted by the time its turn comes is skipped. */
+    static <T> void load(Activity a, BooleanSupplier wanted, Supplier<T> work, Consumer<T> done) {
         ONE.execute(() -> {
+            if (a.isDestroyed() || !wanted.getAsBoolean()) return;
             T result;
             try {
                 result = work.get();

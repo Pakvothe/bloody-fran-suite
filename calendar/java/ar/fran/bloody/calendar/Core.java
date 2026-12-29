@@ -13,7 +13,8 @@ final class Core {
     /** Null when the core refuses the input. */
     static String call(int op, String input) {
         byte[] in = input.getBytes(StandardCharsets.UTF_8);
-        for (int capacity = 4096; capacity <= 1 << 20; capacity *= 8) {
+        // Room for the answer the first time: a second try runs the whole operation again.
+        for (int capacity = Math.max(4096, Math.min(1 << 20, in.length)); capacity <= 1 << 20; capacity *= 8) {
             byte[] out = new byte[capacity];
             int n = NativeCore.call(op, in, out);
             if (n >= 0) return new String(out, 0, n, StandardCharsets.UTF_8);

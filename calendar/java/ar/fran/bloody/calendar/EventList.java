@@ -52,7 +52,7 @@ final class EventList extends BaseAdapter {
     /** Adds the days {@code from} to {@code to} that have events, grouped by the core. */
     static List<Row> grouped(Context c, List<Event> events, long from, long to) {
         List<Row> out = new ArrayList<>();
-        int count = Math.min(events.size(), 3900);
+        int count = Math.min(events.size(), 19000);
         StringBuilder in = new StringBuilder().append(from).append(',').append(to);
         for (int i = 0; i < count; i++) {
             Event e = events.get(i);

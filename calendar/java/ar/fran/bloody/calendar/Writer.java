@@ -73,14 +73,25 @@ final class Writer {
         if (!Store.empty(d.syncId)) return;
         Store.Calendar k = Store.calendar(c, d.calendarId);
         if (k == null || !k.local()) return;
-        Uri uri = ContentUris.withAppendedId(Events.CONTENT_URI, d.id).buildUpon()
-                .appendQueryParameter(CalendarContract.CALLER_IS_SYNCADAPTER, "true")
-                .appendQueryParameter(CalendarContract.Calendars.ACCOUNT_NAME, k.account)
-                .appendQueryParameter(CalendarContract.Calendars.ACCOUNT_TYPE, k.accountType).build();
         ContentValues v = new ContentValues();
         v.put(Events._SYNC_ID, "bloody-" + d.id + "-" + d.dtstart);
-        c.getContentResolver().update(uri, v, null, null);
+        c.getContentResolver().update(asAdapter(ContentUris.withAppendedId(Events.CONTENT_URI, d.id), k), v, null, null);
         d.syncId = v.getAsString(Events._SYNC_ID);
+    }
+
+    private static Uri asAdapter(Uri uri, Store.Calendar k) {
+        return uri.buildUpon().appendQueryParameter(CalendarContract.CALLER_IS_SYNCADAPTER, "true")
+                .appendQueryParameter(CalendarContract.Calendars.ACCOUNT_NAME, k.account)
+                .appendQueryParameter(CalendarContract.Calendars.ACCOUNT_TYPE, k.accountType).build();
+    }
+
+    /**
+     * Removes an event row. A synced one is only marked, for its server to hear about it; a local calendar has nobody
+     * to clear those marks, so there the row goes for good.
+     */
+    private static void remove(Context c, long id, Store.Calendar k) {
+        Uri uri = ContentUris.withAppendedId(Events.CONTENT_URI, id);
+        c.getContentResolver().delete(k != null && k.local() ? asAdapter(uri, k) : uri, null, null);
     }
 
     private static ContentValues values(Draft e) {
@@ -340,12 +351,12 @@ final class Writer {
         } else if (d.repeats() && scope == FOLLOWING && begin > d.dtstart && d.rrule != null) {
             List<long[]> later = exceptions(c, d.id, begin);
             truncate(c, d, begin);
-            for (long[] x : later) r.delete(ContentUris.withAppendedId(Events.CONTENT_URI, x[0]), null, null);
+            Store.Calendar k = Store.calendar(c, d.calendarId);
+            for (long[] x : later) remove(c, x[0], k);
         } else {
-            for (long[] x : exceptions(c, d.id, Long.MIN_VALUE)) {
-                r.delete(ContentUris.withAppendedId(Events.CONTENT_URI, x[0]), null, null);
-            }
-            r.delete(event, null, null);
+            Store.Calendar k = Store.calendar(c, d.calendarId);
+            for (long[] x : exceptions(c, d.id, Long.MIN_VALUE)) remove(c, x[0], k);
+            remove(c, d.id, k);
         }
     }
 

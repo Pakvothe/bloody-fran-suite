@@ -17,6 +17,8 @@ namespace calendar
 pub enum Error { Syntax, Unsupported, TooBig }
 
 priv const MAX_ITEMS: u64 = 4000
+// The agenda groups three months at once, which in a busy calendar is thousands of events.
+priv const MAX_GROUPED: u64 = 20000
 priv const MAX_DAYS: i64 = 800
 priv const MAX_STEPS: u64 = 200000
 priv const RS: str = "\u{1e}"
@@ -36,11 +38,11 @@ priv fn numbers(text: str, count: u64) -> Vec<i64> fails { Error } {
     out
 }
 
-priv fn records(text: str) -> Vec<str> fails { Error } {
+priv fn records(text: str, limit: u64) -> Vec<str> fails { Error } {
     let out: Vec<str> = []
     if text.is_empty() { return out }
     for r in text.split(";") {
-        if out.len() >= MAX_ITEMS { fail .TooBig }
+        if out.len() > limit { fail .TooBig }
         out.push(r.clone())
     }
     out
@@ -101,7 +103,7 @@ priv fn month_grid(input: str) -> str fails { Error } {
 /// Sorted by start, the longest first among those that start together.
 priv fn sorted_spans(input: str, min_length: i64) -> Vec<Span> fails { Error } {
     let out: Vec<Span> = []
-    for r in records(input)? {
+    for r in records(input, MAX_ITEMS)? {
         let v = numbers(r, 2)?
         let a: i64 = v[0]
         let b: i64 = std.num.max(v[1], a + min_length)
@@ -147,22 +149,16 @@ priv fn columns(input: str) -> str fails { Error } {
         }
         for i in start..stop {
             let s = spans[i]
-            let width: u64 = 1
-            while slots[s.index].column + width < ends.len() {
-                let column: u64 = slots[s.index].column + width
-                let taken: bool = false
-                for j in start..stop {
-                    let o = spans[j]
-                    if slots[o.index].column == column && o.from < s.to && s.from < o.to {
-                        taken = true
-                        break
-                    }
-                }
-                if taken { break }
-                width += 1
+            let column: u64 = slots[s.index].column
+            // The first taken column to the right is where it has to stop.
+            let limit: u64 = ends.len()
+            for j in start..stop {
+                let o = spans[j]
+                let other: u64 = slots[o.index].column
+                if other > column && other < limit && o.from < s.to && s.from < o.to { limit = other }
             }
             slots[s.index].columns = ends.len()
-            slots[s.index].width = width
+            slots[s.index].width = limit - column
         }
         continue(stop)
     }
@@ -203,7 +199,7 @@ priv fn rows(input: str) -> str fails { Error } {
 
 /// Every day an event touches. Within a day: all-day ones, then those that started before, then by time.
 priv fn by_day(input: str) -> str fails { Error } {
-    let all = records(input)?
+    let all = records(input, MAX_GROUPED)?
     if all.len() == 0 { fail .Syntax }
     let window = numbers(all[0], 2)?
     let from: i64 = window[0]
@@ -217,7 +213,7 @@ priv fn by_day(input: str) -> str fails { Error } {
         loop (day: i64 = first) {
             if day > last { break }
             let rank: i64 = if v[2] != 0 { -2 } else if day > v[0] { -1 } else { v[3] }
-            if entries.len() >= MAX_ITEMS * 4 { fail .TooBig }
+            if entries.len() >= MAX_GROUPED * 4 { fail .TooBig }
             entries.push(.{ day, rank, index: i - 1 })
             continue(day + 1)
         }

@@ -31,7 +31,7 @@ public final class SearchActivity extends BloodyActivity {
     private EditText query;
     private EventList adapter;
     private Index index;
-    private int generation;
+    private volatile int generation;
     private final Runnable search = this::search;
 
     @Override protected void onCreate(Bundle saved) {
@@ -83,6 +83,7 @@ public final class SearchActivity extends BloodyActivity {
 
     @Override protected void onStop() {
         Io.MAIN.removeCallbacks(search);
+        index = null;
         super.onStop();
     }
 
@@ -111,7 +112,7 @@ public final class SearchActivity extends BloodyActivity {
         int mine = ++generation;
         Index i = index;
         Context app = getApplicationContext();
-        Io.load(this, () -> find(app, i, words), rows -> {
+        Io.load(this, () -> mine == generation, () -> find(app, i, words), rows -> {
             if (mine != generation) return;
             adapter.rows.clear();
             adapter.rows.addAll(rows);

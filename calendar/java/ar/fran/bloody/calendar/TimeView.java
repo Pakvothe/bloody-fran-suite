@@ -1,8 +1,11 @@
 package ar.fran.bloody.calendar;
 
 import android.content.Context;
+import android.content.res.ColorStateList;
 import android.graphics.Canvas;
 import android.graphics.Paint;
+import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.RippleDrawable;
 import android.provider.CalendarContract.Attendees;
 import android.text.TextUtils;
 import android.util.TypedValue;
@@ -34,6 +37,8 @@ final class TimeView extends LinearLayout {
     private long first;
     private int days = 1;
     private boolean scrolled;
+    /** Chips of the period before, to be used again: a busy week has dozens. */
+    private final java.util.ArrayDeque<TextView> spare = new java.util.ArrayDeque<>();
 
     TimeView(Context c) {
         super(c);
@@ -80,21 +85,27 @@ final class TimeView extends LinearLayout {
     void show(long firstDay, int count, List<Event> events) {
         first = firstDay;
         days = count;
-        names.removeAllViews();
+        keep(allDay);
+        keep(grid);
         long today = Fmt.today();
         for (int i = 0; i < days; i++) {
             long day = first + i;
             String number = Integer.toString(java.time.LocalDate.ofEpochDay(day).getDayOfMonth());
-            TextView t = Ui.button(getContext(), days == 1 ? Fmt.date(day) : Fmt.weekday(day) + "\n" + number, 13,
-                    day == today ? R.color.accent : R.color.text, 0, Fmt.date(day), v -> onDay.accept(day));
-            if (days > 1) {
-                t.setMinWidth(0);
-                t.setMaxLines(2);
+            // The mode does not change within one view, so the names are made once.
+            if (names.getChildCount() <= i) {
+                TextView t = Ui.button(getContext(), "", 13, R.color.text, 0, null, v -> onDay.accept((Long) v.getTag()));
+                if (days > 1) {
+                    t.setMinWidth(0);
+                    t.setMaxLines(2);
+                }
+                names.addView(t, new LayoutParams(0, -2, 1));
             }
-            names.addView(t, new LayoutParams(0, -2, 1));
+            TextView t = (TextView) names.getChildAt(i);
+            t.setText(days == 1 ? Fmt.date(day) : Fmt.weekday(day) + "\n" + number);
+            t.setTextColor(getContext().getColor(day == today ? R.color.accent : R.color.text));
+            t.setContentDescription(Fmt.date(day));
+            t.setTag(day);
         }
-        allDay.removeAllViews();
-        grid.removeAllViews();
         top(events);
         for (int i = 0; i < days; i++) column(i, events);
         allDayScroll.setVisibility(allDay.getChildCount() == 0 ? GONE : VISIBLE);
@@ -104,6 +115,11 @@ final class TimeView extends LinearLayout {
             scroll.post(() -> scroll.scrollTo(0, from * hour));
         }
         grid.invalidate();
+    }
+
+    private void keep(ViewGroup from) {
+        for (int i = 0; i < from.getChildCount() && spare.size() < 200; i++) spare.add((TextView) from.getChildAt(i));
+        from.removeAllViews();
     }
 
     /** All-day events and those of a day or more. */
@@ -132,6 +148,7 @@ final class TimeView extends LinearLayout {
             TextView chip = chip(e, Fmt.span(getContext(), e, Math.max(first, e.startDay)));
             chip.setText(e.title.isEmpty() ? getContext().getString(R.string.no_title) : e.title);
             chip.setSingleLine(true);
+            p.event = e;
             allDay.add(chip, p);
         }
     }
@@ -160,31 +177,42 @@ final class TimeView extends LinearLayout {
             p.to = slots[n][0] + slots[n][2];
             p.top = times.get(n)[0];
             p.bottom = Math.min(24 * 60, Math.max(times.get(n)[1], p.top + 30));
+            p.event = e;
             grid.add(chip(e, Fmt.span(getContext(), e, day)), p);
         }
     }
 
     private TextView chip(Event e, String time) {
         String title = e.title.isEmpty() ? getContext().getString(R.string.no_title) : e.title;
-        TextView t = new TextView(getContext());
+        TextView t = spare.poll();
+        if (t == null) {
+            t = new TextView(getContext());
+            t.setEllipsize(TextUtils.TruncateAt.END);
+            t.setGravity(Gravity.TOP);
+            GradientDrawable shape = new GradientDrawable();
+            shape.setCornerRadius(Ui.dp(getContext(), 4));
+            t.setBackground(new RippleDrawable(ColorStateList.valueOf(getContext().getColor(R.color.ripple)), shape, null));
+            t.setOnClickListener(v -> onEvent.accept((Event) ((Place) v.getTag()).event));
+        }
+        t.setSingleLine(false);
+        t.setMaxLines(Integer.MAX_VALUE);
         t.setText(e.location.isEmpty() ? title : title + "\n" + e.location);
         t.setContentDescription(title + ", " + time);
         t.setTextSize(TypedValue.COMPLEX_UNIT_SP, days == 1 ? 13 : 10);
         boolean declined = e.selfStatus == Attendees.ATTENDEE_STATUS_DECLINED;
-        if (declined) t.setPaintFlags(t.getPaintFlags() | Paint.STRIKE_THRU_TEXT_FLAG);
+        t.setPaintFlags(declined ? t.getPaintFlags() | Paint.STRIKE_THRU_TEXT_FLAG
+                : t.getPaintFlags() & ~Paint.STRIKE_THRU_TEXT_FLAG);
         t.setTextColor(MonthView.on(e.color));
-        t.setBackground(Ui.round(getContext(), e.color, 4));
-        t.setEllipsize(TextUtils.TruncateAt.END);
-        t.setGravity(Gravity.TOP);
+        ((GradientDrawable) ((RippleDrawable) t.getBackground()).getDrawable(0)).setColor(e.color);
         int pad = Ui.dp(getContext(), days == 1 ? 4 : 2);
         t.setPadding(pad, 0, pad, 0);
-        t.setOnClickListener(v -> onEvent.accept(e));
         return t;
     }
 
     /** Where a chip goes: columns {@code from} to {@code to}; {@code top} is a row, or minutes in the grid. */
     private static final class Place {
         int day, from, to, of, top, bottom;
+        Event event;
     }
 
     private final class Block extends ViewGroup {
@@ -192,6 +220,7 @@ final class TimeView extends LinearLayout {
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private float downX, downY;
         private final int row;
+        private final String[] labels = new String[24];
 
         Block(Context c, boolean hours) {
             super(c);
@@ -199,6 +228,7 @@ final class TimeView extends LinearLayout {
             row = Math.round(TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 22, c.getResources().getDisplayMetrics()));
             setWillNotDraw(false);
             if (hours) {
+                for (int i = 1; i < 24; i++) labels[i] = Fmt.hour(c, i);
                 setFocusable(true);
                 setContentDescription(c.getString(R.string.hour_grid));
                 setOnClickListener(v -> tapped());
@@ -250,7 +280,7 @@ final class TimeView extends LinearLayout {
             for (int i = 0; i < days; i++) c.drawRect(gutter + i * column, 0, gutter + i * column + 1, getHeight(), paint);
             paint.setColor(getContext().getColor(R.color.text_dim));
             paint.setTextSize(TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 10, getResources().getDisplayMetrics()));
-            for (int i = 1; i < 24; i++) c.drawText(Fmt.hour(getContext(), i), Ui.dp(getContext(), 4), i * hour + paint.getTextSize() / 3, paint);
+            for (int i = 1; i < 24; i++) c.drawText(labels[i], Ui.dp(getContext(), 4), i * hour + paint.getTextSize() / 3, paint);
         }
 
         @Override protected void dispatchDraw(Canvas c) {

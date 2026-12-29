@@ -14,9 +14,25 @@ import java.util.Locale;
 final class Fmt {
     private Fmt() {}
 
+    /** Building a formatter costs far more than using it, and lists ask for one on every row. */
+    private static final java.util.HashMap<String, DateTimeFormatter> FORMATS = new java.util.HashMap<>();
+    private static Locale cached;
+
     private static String format(String skeleton, java.time.temporal.TemporalAccessor t) {
-        Locale locale = Locale.getDefault();
-        return DateTimeFormatter.ofPattern(DateFormat.getBestDateTimePattern(locale, skeleton), locale).format(t);
+        DateTimeFormatter f;
+        synchronized (FORMATS) {
+            Locale locale = Locale.getDefault();
+            if (!locale.equals(cached)) {
+                FORMATS.clear();
+                cached = locale;
+            }
+            f = FORMATS.get(skeleton);
+            if (f == null) {
+                f = DateTimeFormatter.ofPattern(DateFormat.getBestDateTimePattern(locale, skeleton), locale);
+                FORMATS.put(skeleton, f);
+            }
+        }
+        return f.format(t);
     }
 
     static String capital(String s) {

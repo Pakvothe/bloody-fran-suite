@@ -18,7 +18,7 @@ import android.widget.RemoteViews;
  * alarm that does not wake the phone, at the end of the next event or at midnight.
  */
 public final class Widget extends AppWidgetProvider {
-    private static final String REFRESH = "ar.fran.bloody.calendar.REFRESH";
+    private static final String REFRESH = "ar.fran.bloody.calendar.REFRESH", SOON = "ar.fran.bloody.calendar.SOON";
 
     private static int[] ids(Context c) {
         return AppWidgetManager.getInstance(c).getAppWidgetIds(new ComponentName(c, Widget.class));
@@ -30,6 +30,18 @@ public final class Widget extends AppWidgetProvider {
         AppWidgetManager m = AppWidgetManager.getInstance(c);
         for (int id : ids) m.updateAppWidget(id, views(c, id));
         m.notifyAppWidgetViewDataChanged(ids, R.id.list);
+    }
+
+    /**
+     * Merges bursts: while a redraw is already pending nothing else is scheduled. The alarm does not wake the phone, so
+     * changes made while it sleeps cost nothing until it is used.
+     */
+    static void refreshSoon(Context c) {
+        Intent i = new Intent(c, Widget.class).setAction(SOON);
+        int flags = PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_ONE_SHOT;
+        if (PendingIntent.getBroadcast(c, 4, i, flags | PendingIntent.FLAG_NO_CREATE) != null) return;
+        c.getSystemService(AlarmManager.class).set(AlarmManager.RTC, System.currentTimeMillis() + 5000,
+                PendingIntent.getBroadcast(c, 4, i, flags));
     }
 
     private static RemoteViews views(Context c, int id) {
@@ -71,7 +83,7 @@ public final class Widget extends AppWidgetProvider {
     }
 
     @Override public void onReceive(Context c, Intent i) {
-        if (REFRESH.equals(i.getAction())) refresh(c);
+        if (REFRESH.equals(i.getAction()) || SOON.equals(i.getAction())) refresh(c);
         else super.onReceive(c, i);
     }
 

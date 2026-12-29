@@ -12,6 +12,7 @@ import android.content.res.Configuration;
 import android.database.ContentObserver;
 import android.net.Uri;
 import android.os.Bundle;
+import android.os.SystemClock;
 import android.provider.CalendarContract;
 import android.provider.Settings;
 import android.view.Gravity;
@@ -34,8 +35,11 @@ import java.util.List;
 /** The calendar: agenda, day, week and month. */
 public final class MainActivity extends BloodyActivity {
     private static final int AGENDA = 0, DAY = 1, WEEK = 2, MONTH = 3;
-    /** Days the agenda loads at a time. */
-    private static final int CHUNK = 90;
+    /**
+     * Days the agenda loads at a time: a month, so a busy calendar costs no more than it shows; half a year once a month
+     * came up empty. A reload of more than {@code KEEP} days starts over from the one on top.
+     */
+    private static final int CHUNK = 31, QUIET_CHUNK = 180, KEEP = 200;
 
     private int mode;
     private long day, lastToday;
@@ -48,17 +52,24 @@ public final class MainActivity extends BloodyActivity {
     private MonthView month;
     private TimeView time;
     private boolean allowed, started, loading;
-    private int generation, scrollY = -1, emptyChunks;
+    private volatile int generation;
+    private int scrollY = -1, emptyChunks;
     private long agendaFrom, agendaTo;
 
     private final ContentObserver observer = new ContentObserver(Io.MAIN) {
         @Override public void onChange(boolean self) {
             // A sync writes many rows: read once, when it pauses.
+            long now = SystemClock.uptimeMillis();
+            if (changedSince == 0) changedSince = now;
             Io.MAIN.removeCallbacks(reload);
-            Io.MAIN.postDelayed(reload, 400);
+            Io.MAIN.postDelayed(reload, now - changedSince > 2000 ? 0 : 400);
         }
     };
-    private final Runnable reload = this::load;
+    private long changedSince;
+    private final Runnable reload = () -> {
+        changedSince = 0;
+        load();
+    };
     private final BroadcastReceiver clock = new BroadcastReceiver() {
         @Override public void onReceive(Context c, Intent i) {
             if (Fmt.today() != lastToday || !Intent.ACTION_TIME_TICK.equals(i.getAction())) {
@@ -198,6 +209,9 @@ public final class MainActivity extends BloodyActivity {
         getContentResolver().unregisterContentObserver(observer);
         unregisterReceiver(clock);
         Io.MAIN.removeCallbacks(reload);
+        changedSince = 0;
+        // Nothing read while away is worth showing: onStart reads again.
+        generation++;
         if (time != null) scrollY = time.scrollPosition();
         super.onStop();
     }
@@ -289,6 +303,7 @@ public final class MainActivity extends BloodyActivity {
         list = null;
         month = null;
         time = null;
+        monthEvents = null;
         agendaFrom = 1;
         agendaTo = 0;
         for (int i = 0; i < tabs.getChildCount(); i++) {
@@ -416,11 +431,21 @@ public final class MainActivity extends BloodyActivity {
         Context app = getApplicationContext();
         if (mode == AGENDA) {
             boolean keep = day >= agendaFrom && day <= agendaTo;
+            long anchor = day;
+            // After scrolling through many months, reading them all again on each return would cost more every time.
+            if (keep && agendaTo - agendaFrom >= KEEP) {
+                keep = false;
+                int top = list.getFirstVisiblePosition();
+                long shown = top < adapter.rows.size() ? adapter.rows.get(top).day : day;
+                if (shown >= agendaFrom && shown <= agendaTo) anchor = day = shown;
+            }
+            boolean same = keep;
             long from = keep ? agendaFrom : day, to = keep ? agendaTo : day + CHUNK - 1;
             int first = keep ? list.getFirstVisiblePosition() : 0;
             View top = keep ? list.getChildAt(0) : null;
+            long on = anchor;
             int offset = top == null ? 0 : top.getTop() - list.getPaddingTop();
-            Io.load(this, () -> agenda(app, from, to, day), rows -> {
+            Io.load(this, () -> mine == generation, () -> agenda(app, from, to, on), rows -> {
                 if (mine != generation || list == null) return;
                 agendaFrom = from;
                 agendaTo = to;
@@ -430,7 +455,7 @@ public final class MainActivity extends BloodyActivity {
                 adapter.rows.addAll(rows);
                 adapter.rows.add(later());
                 adapter.notifyDataSetChanged();
-                if (keep) list.setSelectionFromTop(first, offset);
+                if (same) list.setSelectionFromTop(first, offset);
                 else list.setSelection(1);
             });
             return;
@@ -444,7 +469,7 @@ public final class MainActivity extends BloodyActivity {
             from = mode == WEEK ? weekStart() : day;
             to = mode == WEEK ? from + 6 : from;
         }
-        Io.load(this, () -> Store.events(app, from, to), events -> {
+        Io.load(this, () -> mine == generation, () -> Store.events(app, from, to), events -> {
             if (mine != generation) return;
             if (month != null) {
                 month.show(LocalDate.ofEpochDay(day), day, Store.firstDayOfWeek(this), events);
@@ -492,7 +517,7 @@ public final class MainActivity extends BloodyActivity {
             int mine = generation;
             long to = agendaFrom - 1, from = to - CHUNK + 1;
             Context app = getApplicationContext();
-            Io.load(this, () -> EventList.grouped(app, Store.events(app, from, to), from, to), rows -> {
+            Io.load(this, () -> mine == generation, () -> EventList.grouped(app, Store.events(app, from, to), from, to), rows -> {
                 if (mine != generation || list == null) return;
                 loading = false;
                 agendaFrom = from;
@@ -512,9 +537,9 @@ public final class MainActivity extends BloodyActivity {
         if (loading || list == null || agendaTo < agendaFrom) return;
         loading = true;
         int mine = generation;
-        long from = agendaTo + 1, to = from + CHUNK - 1;
+        long from = agendaTo + 1, to = from + (emptyChunks > 0 ? QUIET_CHUNK : CHUNK) - 1;
         Context app = getApplicationContext();
-        Io.load(this, () -> EventList.grouped(app, Store.events(app, from, to), from, to), rows -> {
+        Io.load(this, () -> mine == generation, () -> EventList.grouped(app, Store.events(app, from, to), from, to), rows -> {
             if (mine != generation || list == null) return;
             loading = false;
             agendaTo = to;
