@@ -1,0 +1,125 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_short">Tempo</string>
+    <string name="refresh">Atualizar</string>
+    <string name="places">Lugares</string>
+    <string name="try_again">Tentar de novo</string>
+    <string name="welcome">Procure sua cidade para ver como está o tempo.</string>
+    <string name="search_city">Buscar uma cidade</string>
+    <string name="add_city">Adicionar uma cidade</string>
+    <string name="city_hint">Nome da cidade</string>
+    <string name="type_more">Escreva pelo menos duas letras.</string>
+    <string name="searching">Buscando…</string>
+    <string name="no_city">Nenhuma cidade com esse nome.</string>
+    <string name="offline_search">Sem conexão. Para buscar é preciso internet.</string>
+    <string name="broken_search">A busca não funcionou. Tente de novo.</string>
+    <string name="use_location">Usar minha localização</string>
+    <string name="my_location">Minha localização</string>
+    <string name="finding">Procurando onde você está…</string>
+    <string name="location_off">A localização está desligada neste telefone</string>
+    <string name="location_unknown">Não foi possível achar onde você está</string>
+    <string name="no_permission">A localização não está permitida</string>
+    <string name="no_permission_text">O app funciona igual: procure sua cidade pelo nome.</string>
+    <string name="open_settings">Abrir ajustes do telefone</string>
+    <string name="move_up">Subir %s</string>
+    <string name="remove_named">Remover %s</string>
+    <string name="remove_ask">Remover %s?</string>
+    <string name="remove">Remover</string>
+    <string name="places_full">Cabem 20 lugares. Remova um antes.</string>
+    <string name="loading">Buscando a previsão…</string>
+    <string name="offline_empty">Sem conexão, e ainda não há nada salvo deste lugar.</string>
+    <string name="broken_empty">O serviço de clima não deu uma previsão.</string>
+    <string name="updating">Atualizando…</string>
+    <string name="updated">Atualizado %s</string>
+    <string name="offline_saved">Sem conexão · previsão de %s</string>
+    <string name="broken_saved">Não atualizou · previsão de %s</string>
+    <string name="just_now">agora mesmo</string>
+    <string name="too_old">A previsão salva já passou. Conecte-se para buscar outra.</string>
+    <string name="sky_clear">Céu limpo</string>
+    <string name="sky_mostly_clear">Quase limpo</string>
+    <string name="sky_partly">Parcialmente nublado</string>
+    <string name="sky_cloudy">Nublado</string>
+    <string name="sky_fog">Neblina</string>
+    <string name="sky_drizzle">Garoa</string>
+    <string name="sky_freezing_drizzle">Garoa congelante</string>
+    <string name="sky_light_rain">Chuva fraca</string>
+    <string name="sky_rain">Chuva</string>
+    <string name="sky_heavy_rain">Chuva forte</string>
+    <string name="sky_freezing_rain">Chuva congelante</string>
+    <string name="sky_light_snow">Neve fraca</string>
+    <string name="sky_snow">Neve</string>
+    <string name="sky_heavy_snow">Neve forte</string>
+    <string name="sky_showers">Pancadas de chuva</string>
+    <string name="sky_heavy_showers">Pancadas fortes</string>
+    <string name="sky_snow_showers">Pancadas de neve</string>
+    <string name="sky_storm">Tempestade</string>
+    <string name="sky_hail">Tempestade com granizo</string>
+    <string name="sky_unknown">Sem dados do céu</string>
+    <string name="rain_none">Sem chuva hoje</string>
+    <string name="rain_from">Chuva a partir das %s</string>
+    <string name="rain_until">Chove até umas %s</string>
+    <string name="rain_now">Está chovendo</string>
+    <string name="snow_from">Neve a partir das %s</string>
+    <string name="snow_until">Neva até umas %s</string>
+    <string name="snow_now">Está nevando</string>
+    <string name="rain_soon">Chuva em menos de uma hora</string>
+    <string name="snow_soon">Neve em menos de uma hora</string>
+    <string name="tomorrow_at">%s de amanhã</string>
+    <string name="feels">Sensação %s</string>
+    <string name="high_low">Máx. %1$s · Mín. %2$s</string>
+    <string name="wind">Vento</string>
+    <string name="speed">Velocidade</string>
+    <string name="gusts">Rajadas</string>
+    <string name="from">De %s</string>
+    <string name="inch">pol.</string>
+    <string name="next_hours">Próximas 24 horas</string>
+    <string name="row_chance">Chuva</string>
+    <string name="row_wind">Vento</string>
+    <string name="row_gust">Rajada</string>
+    <string name="hour_spoken">%1$s: %2$s, chuva %3$s, vento %4$s, rajadas %5$s</string>
+    <string name="days">7 dias</string>
+    <string name="today">Hoje</string>
+    <string name="day_spoken">%1$s: %2$s, máxima %3$s, mínima %4$s, chuva %5$s. Ver as horas</string>
+    <string name="day_wind">Vento até %1$s\nRajadas até %2$s</string>
+    <string name="day_rain">Chuva: %1$s de chance, %2$s</string>
+    <string name="humidity">Umidade</string>
+    <string name="uv">Índice UV</string>
+    <string name="sunrise">Nascer do sol</string>
+    <string name="sunset">Pôr do sol</string>
+    <string name="polar_night">Hoje o sol não nasce</string>
+    <string name="midnight_sun">Hoje o sol não se põe</string>
+    <string name="temperature">Temperatura</string>
+    <string name="wind_speed">Velocidade do vento</string>
+    <string name="rain_amount">Quantidade de chuva</string>
+    <string name="credit">Dados do tempo: Open-Meteo.com</string>
+    <string name="credit_long">Weather data by Open-Meteo.com (CC BY 4.0). Só são enviadas coordenadas arredondadas ou a cidade que você digita.</string>
+    <plurals name="minutes_ago">
+        <item quantity="one">há %d min</item>
+        <item quantity="other">há %d min</item>
+    </plurals>
+    <plurals name="hours_ago">
+        <item quantity="one">há %d h</item>
+        <item quantity="other">há %d h</item>
+    </plurals>
+    <plurals name="days_ago">
+        <item quantity="one">há %d dia</item>
+        <item quantity="other">há %d dias</item>
+    </plurals>
+    <string-array name="points">
+        <item>N</item>
+        <item>NE</item>
+        <item>L</item>
+        <item>SE</item>
+        <item>S</item>
+        <item>SO</item>
+        <item>O</item>
+        <item>NO</item>
+    </string-array>
+    <string-array name="uv_levels">
+        <item>baixo</item>
+        <item>moderado</item>
+        <item>alto</item>
+        <item>muito alto</item>
+        <item>extremo</item>
+    </string-array>
+</resources>
