@@ -12,7 +12,7 @@ permission.
 - A message that fails says why and waits for you: nothing is ever sent again on its own.
 - Drafts that survive leaving the app and the process being killed.
 - Notifications per conversation with Reply, Mark as read and Copy code. The lock screen follows the phone's setting.
-- Search in message text, delivery reports (off by default), choice of SIM, blocked numbers.
+- Search by name, number or message text, delivery reports (off by default), choice of SIM, blocked numbers.
 - Light, dark or the phone's theme. English, Spanish and Portuguese.
 
 Not there: scheduled send, export and import, archive, audio or other files as attachments, mute, undo send, RCS, spam
