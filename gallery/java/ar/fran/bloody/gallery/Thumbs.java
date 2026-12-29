@@ -36,6 +36,8 @@ final class Thumbs {
     };
     private final ThreadPoolExecutor pool = new ThreadPoolExecutor(2, 2, 5, TimeUnit.SECONDS, queue);
     private final HashSet<Long> broken = new HashSet<>();
+    /** Pictures smaller than a cell: there is no sharper one to ask for. */
+    private final HashSet<Long> small = new HashSet<>();
     private int frame;
 
     private final class Task implements Runnable {
@@ -65,8 +67,12 @@ final class Thumbs {
             view.post(() -> {
                 if (pending.get(id) != this) return;
                 pending.remove(id);
-                if (done != null) cache.put(id, done);
-                else broken.add(id);
+                if (done == null) {
+                    broken.add(id);
+                } else {
+                    cache.put(id, done);
+                    if (done.getWidth() < size * 3 / 4) small.add(id);
+                }
                 view.invalidate();
             });
         }
@@ -103,7 +109,7 @@ final class Thumbs {
     Bitmap get(long id, boolean video, int size) {
         Bitmap b = cache.get(id);
         // After zooming in, the small one is shown until a sharper one arrives.
-        if (b != null && b.getWidth() >= size * 3 / 4 || broken.contains(id)) return b;
+        if (b != null && (b.getWidth() >= size * 3 / 4 || small.contains(id)) || broken.contains(id)) return b;
         Task t = pending.get(id);
         if (t == null || t.size < size * 3 / 4) {
             if (t != null) cancel(t);
@@ -123,6 +129,7 @@ final class Thumbs {
     /** After the phone changed: what failed may be whole now. */
     void forgive() {
         broken.clear();
+        small.clear();
     }
 
     /** Drops the requests of cells that were not drawn in this frame. */
