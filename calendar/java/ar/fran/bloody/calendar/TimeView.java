@@ -43,7 +43,7 @@ final class TimeView extends LinearLayout {
     TimeView(Context c) {
         super(c);
         setOrientation(VERTICAL);
-        float scale = c.getResources().getConfiguration().fontScale;
+        float scale = Math.min(1.3f, c.getResources().getConfiguration().fontScale);
         gutter = Ui.dp(c, 44 * Math.max(1, scale));
         hour = Ui.dp(c, 52 * Math.max(1, scale));
         names = new LinearLayout(c);
@@ -132,7 +132,11 @@ final class TimeView extends LinearLayout {
         cell.addView(weekday, new LayoutParams(-1, -2));
         TextView number = Ui.figure(c, "", 17);
         number.setGravity(Gravity.CENTER);
-        int size = Ui.dp(c, 32 * Math.max(1, c.getResources().getConfiguration().fontScale));
+        float large = Math.max(1, Math.min(1.3f, c.getResources().getConfiguration().fontScale));
+        number.setTextSize(TypedValue.COMPLEX_UNIT_PX, Fmt.gridSp(c, c.getResources().getConfiguration().screenWidthDp < 360 ? 14 : 17));
+        weekday.setTextSize(TypedValue.COMPLEX_UNIT_PX, Fmt.gridSp(c, c.getResources().getConfiguration().screenWidthDp < 360 ? 10 : 12));
+        weekday.setLetterSpacing(0);
+        int size = Ui.dp(c, 30 * large);
         cell.addView(number, new LayoutParams(size, size));
         return cell;
     }
@@ -167,6 +171,7 @@ final class TimeView extends LinearLayout {
             p.top = Integer.parseInt(row[i]);
             TextView chip = chip(e, Fmt.span(getContext(), e, Math.max(first, e.startDay)));
             chip.setGravity(Gravity.CENTER_VERTICAL);
+            ((Chip) chip).oneLine = true;
             chip.setText(e.title.isEmpty() ? getContext().getString(R.string.no_title) : e.title);
             chip.setSingleLine(true);
             p.event = e;
@@ -210,12 +215,13 @@ final class TimeView extends LinearLayout {
             t = new Chip(getContext());
             t.setOnClickListener(v -> onEvent.accept(((Place) v.getTag()).event));
         }
+        t.oneLine = false;
         t.setSingleLine(false);
         t.setGravity(Gravity.TOP);
         t.setMaxLines(Integer.MAX_VALUE);
         t.setText(e.location.isEmpty() ? title : title + "\n" + e.location);
         t.setContentDescription(title + ", " + time);
-        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, days == 1 ? 14 : 11);
+        t.setTextSize(TypedValue.COMPLEX_UNIT_PX, Fmt.gridSp(getContext(), days == 1 ? 14 : 11));
         boolean declined = e.selfStatus == Attendees.ATTENDEE_STATUS_DECLINED;
         t.setPaintFlags(declined ? t.getPaintFlags() | Paint.STRIKE_THRU_TEXT_FLAG
                 : t.getPaintFlags() & ~Paint.STRIKE_THRU_TEXT_FLAG);
@@ -230,6 +236,8 @@ final class TimeView extends LinearLayout {
     /** An event block: a soft fill with the calendar's color down its side. */
     private static final class Chip extends TextView {
         final GradientDrawable shape;
+        /** An all-day bar, however tall large text makes its row. */
+        boolean oneLine;
         final Paint mark = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final float width, radius;
 
@@ -247,7 +255,7 @@ final class TimeView extends LinearLayout {
 
         /** Only whole lines: a short event gets one line ending in an ellipsis, in smaller text if need be. */
         @Override protected void onMeasure(int w, int h) {
-            if (MeasureSpec.getMode(h) == MeasureSpec.EXACTLY) {
+            if (!oneLine && MeasureSpec.getMode(h) == MeasureSpec.EXACTLY) {
                 int room = MeasureSpec.getSize(h) - getPaddingTop() - getPaddingBottom();
                 if (room < getLineHeight()) {
                     setPadding(getPaddingLeft(), 0, getPaddingRight(), 0);
@@ -340,7 +348,7 @@ final class TimeView extends LinearLayout {
             for (int i = 0; i < days; i++) c.drawRect(gutter + i * column, 0, gutter + i * column + 1, getHeight(), paint);
             paint.setColor(getContext().getColor(R.color.dim));
             paint.setTypeface(Ui.mono(getContext()));
-            paint.setTextSize(TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 10, getResources().getDisplayMetrics()));
+            paint.setTextSize(Fmt.gridSp(getContext(), 10));
             for (int i = 1; i < 24; i++) c.drawText(labels[i], Ui.dp(getContext(), 4), i * hour + paint.getTextSize() / 3, paint);
         }
 

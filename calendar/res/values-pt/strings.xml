@@ -135,7 +135,8 @@
     <string name="refresh">Atualizar agora</string>
     <string name="syncing">Sincronizando…</string>
     <string name="nothing_to_sync">Não há nenhuma conta para sincronizar</string>
-    <string name="no_google_sync">A sincronização do Google Agenda não está instalada ou está desativada, então as agendas do Google não são atualizadas</string>
+    <string name="no_google_sync">Falta a sincronização do Google</string>
+    <string name="no_google_sync_why">A “Sincronização do Google Agenda” não está instalada ou está desativada. É um pacote separado do app Google Agenda. Sem ele, as agendas do Google não são atualizadas.</string>
     <string name="sync_off">A sincronização automática está desativada</string>
     <string name="open_settings">Abrir configurações</string>
     <string name="open_settings_by_hand">Adicione pelas configurações do telefone, em Contas</string>

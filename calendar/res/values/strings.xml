@@ -135,7 +135,8 @@
     <string name="refresh">Refresh now</string>
     <string name="syncing">Syncing…</string>
     <string name="nothing_to_sync">There is no account to sync</string>
-    <string name="no_google_sync">Google Calendar sync is missing or disabled on this phone, so Google calendars don\'t update</string>
+    <string name="no_google_sync">Google Calendar sync is missing</string>
+    <string name="no_google_sync_why">“Google Calendar Sync” is not installed or is disabled. It is a separate package from the Google Calendar app. Without it, Google calendars don\'t update.</string>
     <string name="sync_off">Automatic sync is off</string>
     <string name="open_settings">Open settings</string>
     <string name="open_settings_by_hand">Add it from the phone\'s settings, under Accounts</string>

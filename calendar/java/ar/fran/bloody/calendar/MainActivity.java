@@ -24,6 +24,7 @@ import android.widget.LinearLayout;
 import android.widget.ListView;
 import android.widget.TextView;
 import ar.fran.bloody.BloodyActivity;
+import ar.fran.bloody.Look;
 import ar.fran.bloody.Ui;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -45,6 +46,7 @@ public final class MainActivity extends BloodyActivity {
     private LinearLayout tabs;
     private FrameLayout notice;
     private boolean noCalendars;
+    private int theme;
     private SwipeFrame body;
     private View add;
     private ListView list;
@@ -84,6 +86,7 @@ public final class MainActivity extends BloodyActivity {
 
     @Override protected void onCreate(Bundle saved) {
         super.onCreate(saved);
+        theme = Look.get(this);
         mode = Store.prefs(this).getInt("mode", AGENDA);
         day = lastToday = Fmt.today();
         if (saved != null) {
@@ -135,6 +138,10 @@ public final class MainActivity extends BloodyActivity {
         tabs = Ui.tabs(this, new int[] {R.drawable.ic_agenda, R.drawable.ic_day, R.drawable.ic_week, R.drawable.ic_month},
                 new CharSequence[] {getString(R.string.agenda), getString(R.string.day), getString(R.string.week),
                         getString(R.string.month)}, mode, this::setMode);
+        for (int i = 0; i < 4; i++) {
+            TextView t = (TextView) tabs.getChildAt(i);
+            if (getResources().getConfiguration().fontScale > 1.3f) t.setTextSize(14 * 1.3f / getResources().getConfiguration().fontScale);
+        }
         root.addView(tabs, new LinearLayout.LayoutParams(-1, -2));
         setScreen(root);
         build();
@@ -159,6 +166,12 @@ public final class MainActivity extends BloodyActivity {
         open(i);
         build();
         load();
+    }
+
+    /** The theme may have been changed in settings, over this screen; before Android 12 only that screen was redone. */
+    @Override protected void onRestart() {
+        super.onRestart();
+        if (Look.get(this) != theme) recreate();
     }
 
     @Override protected void onStart() {
@@ -335,8 +348,10 @@ public final class MainActivity extends BloodyActivity {
                 both.addView(swipe, new LinearLayout.LayoutParams(0, -1, 3));
                 both.addView(list, new LinearLayout.LayoutParams(0, -1, 2));
             } else {
-                both.addView(swipe, new LinearLayout.LayoutParams(-1, 0, 3));
-                both.addView(list, new LinearLayout.LayoutParams(-1, 0, 2));
+                // With very large text the list would squeeze the month flat: it gets less of the height.
+                boolean large = size.fontScale > 1.3f;
+                both.addView(swipe, new LinearLayout.LayoutParams(-1, 0, large ? 4 : 3));
+                both.addView(list, new LinearLayout.LayoutParams(-1, 0, large ? 1 : 2));
             }
             body.addView(both);
         } else {
@@ -379,7 +394,7 @@ public final class MainActivity extends BloodyActivity {
 
     /** Nothing to show and nowhere to write: the way out is an account, and the sync that fills it. */
     private void noAccount() {
-        String why = getString(Accounts.googleSyncMissing(this) ? R.string.no_google_sync : R.string.no_calendars);
+        String why = getString(Accounts.googleSyncMissing(this) ? R.string.no_google_sync_why : R.string.no_calendars);
         body.addView(Ui.empty(this, R.drawable.ic_today, why,
                 Ui.primary(this, getString(R.string.add_account), v -> Accounts.add(this))));
         title.setText(R.string.app_name);

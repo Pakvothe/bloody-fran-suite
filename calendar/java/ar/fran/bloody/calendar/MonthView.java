@@ -44,8 +44,9 @@ final class MonthView extends ViewGroup {
         }
     }
 
+    /** Grid text grows with the phone's font size only as far as seven columns allow. */
     private float sp(float v) {
-        return TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, v, getResources().getDisplayMetrics());
+        return Fmt.gridSp(getContext(), v);
     }
 
     static int[] grid(LocalDate d, int firstDayOfWeek) {

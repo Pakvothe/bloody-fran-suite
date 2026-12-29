@@ -52,6 +52,11 @@ final class Fmt {
         return name + " · " + format(d.getYear() == now.getYear() ? "LLLL" : "LLLLy", d);
     }
 
+    /** Pixels for a size in the calendar grids, where large system fonts are followed up to 130%. */
+    static float gridSp(Context c, float sp) {
+        return sp * Math.min(1.3f, c.getResources().getConfiguration().fontScale) * c.getResources().getDisplayMetrics().density;
+    }
+
     static String shortDate(long day) {
         return capital(format("EEEdMMMy", LocalDate.ofEpochDay(day)));
     }

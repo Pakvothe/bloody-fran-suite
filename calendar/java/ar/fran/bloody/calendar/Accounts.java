@@ -10,9 +10,14 @@ import android.content.pm.PackageManager;
 import android.os.Bundle;
 import android.provider.CalendarContract;
 import android.provider.Settings;
+import android.text.TextUtils;
 import android.view.View;
+import android.view.ViewGroup;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.TextView;
 import android.widget.Toast;
+import ar.fran.bloody.Sheet;
 import ar.fran.bloody.Ui;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -84,9 +89,24 @@ final class Accounts {
         return off ? line(a, R.string.sync_off, v -> open(a, new Intent(Settings.ACTION_SYNC_SETTINGS))) : null;
     }
 
+    /** One short line that stays small with large text; tapping it opens the settings, or says the rest. */
     private static View line(Activity a, int text, View.OnClickListener fix) {
         LinearLayout card = Form.card(a);
-        LinearLayout row = Ui.row(a, R.drawable.b_info, a.getString(text), fix == null ? null : a.getString(R.string.open_settings), fix);
+        LinearLayout row = Ui.row(a, R.drawable.b_info, a.getString(text), null,
+                fix != null ? fix : v -> new Sheet(a, a.getString(text)).text(a.getString(R.string.no_google_sync_why)).show());
+        TextView t = (TextView) ((ViewGroup) row.getChildAt(1)).getChildAt(0);
+        t.setTextSize(14 * Math.min(1.3f, a.getResources().getConfiguration().fontScale)
+                / a.getResources().getConfiguration().fontScale);
+        t.setMaxLines(2);
+        t.setEllipsize(TextUtils.TruncateAt.END);
+        row.setMinimumHeight(Ui.dp(a, 48));
+        row.setPadding(Ui.dp(a, 16), Ui.dp(a, 6), Ui.dp(a, 12), Ui.dp(a, 6));
+        if (fix != null) {
+            ImageView go = new ImageView(a);
+            go.setImageDrawable(Ui.icon(a, R.drawable.b_next, R.color.dim, 24));
+            row.addView(go);
+            row.setContentDescription(a.getString(text) + ". " + a.getString(R.string.open_settings));
+        }
         card.addView(row);
         return card;
     }

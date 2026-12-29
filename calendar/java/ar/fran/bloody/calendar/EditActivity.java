@@ -6,6 +6,7 @@ import android.app.TimePickerDialog;
 import android.content.ContentUris;
 import android.content.Context;
 import android.content.Intent;
+import android.content.res.Configuration;
 import android.content.pm.PackageManager;
 import android.os.Bundle;
 import android.provider.CalendarContract;
@@ -348,19 +349,24 @@ public final class EditActivity extends BloodyActivity {
         row.setPadding(0, Ui.dp(this, 4), 0, 0);
         // Aligning by baseline would push the mono time out of the row.
         row.setBaselineAligned(false);
+        // Date over time when they do not fit side by side.
+        Configuration screen = getResources().getConfiguration();
+        boolean stacked = screen.fontScale > 1.15f && screen.screenWidthDp < 600;
+        if (stacked) row.setOrientation(LinearLayout.VERTICAL);
         TextView date = Ui.secondary(this, Fmt.shortDate(t.toLocalDate().toEpochDay()),
                 v -> new DatePickerDialog(this, (p, y, m, d) -> set(first, t.withDayOfMonth(1).withYear(y)
                         .withMonth(m + 1).withDayOfMonth(d)), t.getYear(), t.getMonthValue() - 1, t.getDayOfMonth()).show());
         date.setContentDescription(getString(label) + ": " + date.getText());
-        row.addView(date, new LinearLayout.LayoutParams(0, -2, 1));
+        row.addView(date, stacked ? new LinearLayout.LayoutParams(-1, -2) : new LinearLayout.LayoutParams(0, -2, 1));
         if (!draft.allDay) {
             TextView time = Ui.secondary(this, Fmt.time(this, t),
                     v -> new TimePickerDialog(this, (p, h, m) -> set(first, t.withHour(h).withMinute(m)), t.getHour(),
                             t.getMinute(), DateFormat.is24HourFormat(this)).show());
             time.setTypeface(Ui.mono(this));
             time.setContentDescription(getString(label) + ": " + time.getText());
-            LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-2, -2);
-            p.setMarginStart(Ui.dp(this, 8));
+            LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(stacked ? -1 : -2, -2);
+            if (stacked) p.topMargin = Ui.dp(this, 8);
+            else p.setMarginStart(Ui.dp(this, 8));
             row.addView(time, p);
         }
         box.addView(row);

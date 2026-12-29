@@ -123,7 +123,7 @@ final class Repeat {
             update.run();
         });
         endPills[0] = Pills.grid(endings, new CharSequence[] {c.getString(R.string.ends_never), c.getString(R.string.ends_on),
-                c.getString(R.string.ends_after)}, 3, i -> {
+                c.getString(R.string.ends_after)}, 1, i -> {
             ending[0] = i;
             update.run();
         });
