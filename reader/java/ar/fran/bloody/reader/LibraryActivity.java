@@ -335,7 +335,7 @@ public final class LibraryActivity extends BloodyActivity {
             label.setTextColor(c.getColor(R.color.accent));
             column.addView(label);
             title = Ui.title(c, "");
-            title.setMaxLines(3);
+            title.setMaxLines(2);
             title.setEllipsize(TextUtils.TruncateAt.END);
             title.setPadding(0, Ui.dp(c, 4), 0, 0);
             column.addView(title);

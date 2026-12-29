@@ -143,7 +143,7 @@ final class Importer {
     private static File copy(Context c, ContentResolver r, Uri uri) throws IOException {
         File folder = books(c);
         folder.mkdirs();
-        File out = File.createTempFile("in", ".tmp", folder);
+        File out = File.createTempFile("new-", ".tmp", folder);
         boolean done = false;
         try (InputStream in = r.openInputStream(uri); OutputStream to = new FileOutputStream(out)) {
             if (in == null) throw new Problem(R.string.error_gone);
