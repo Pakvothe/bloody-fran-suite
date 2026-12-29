@@ -13,7 +13,14 @@ public final class Look {
 
     private Look() {}
 
-    public static int get(Context c) { return c.getSharedPreferences("look", 0).getInt("theme", AUTO); }
+    public static int get(Context c) {
+        try {
+            return c.getSharedPreferences("look", 0).getInt("theme", AUTO);
+        } catch (IllegalStateException locked) {
+            // Before the first unlock after a reboot (an alarm ringing) there are no preferences yet.
+            return AUTO;
+        }
+    }
 
     /**
      * In attachBaseContext, before anything reads a color. {@link BloodyActivity} already does it.

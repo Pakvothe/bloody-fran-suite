@@ -1,0 +1,377 @@
+/// Clock logic: saved state, alarm dates, countdowns, laps and city search. Text in, text out.
+///
+/// One door, `bloody_call(op, input, output)`. Numbers are decimal, separated by spaces; times are milliseconds.
+///  1 load   saved file -> `dropped\n` + the lines that are valid, with their values clamped
+///  2 next   `y m d now_minute alarm_minute mask skip_day` -> `y m d day` of the next ring
+///  3 until  `ms` -> `days hours minutes`, rounded up to the minute
+///  4 left   `end_elapsed end_wall boot now_elapsed now_wall now_boot` -> ms until the end, may be negative
+///  5 run    `acc start_elapsed start_wall boot now_elapsed now_wall now_boot` -> stopwatch ms
+///  6 show   `kind ms`: kind 0 countdown `1:05:00`, kind 1 stopwatch `05:00.42`
+///  7 laps   `total total ...` -> `best worst` (-1 with fewer than two laps), then one lap duration per line
+///  8 search `query\nname\nname...` -> indices of the matching names, best first, one per line
+/// Errors: -1 bad input, -5 output too small.
+namespace alarm
+
+pub enum Error { Bad }
+
+priv const DAY_MS: i64 = 86400000
+/// Longer than any countdown or stopwatch that makes sense; keeps sums far from overflow.
+priv const LIMIT: i64 = 100000000000000
+priv const MAX_LAPS: u64 = 999
+priv const MAX_ROWS: u64 = 200
+priv const MAX_TEXT: u64 = 1000
+
+@derive(Copy) pub struct Date { year: i64, month: i64, day: i64 }
+
+/// Days since 1970-01-01 (Howard Hinnant's civil calendar algorithm).
+pub fn epoch_day(d: Date) -> i64 {
+    let y: i64 = if d.month <= 2 { d.year - 1 } else { d.year }
+    let era: i64 = y / 400
+    let yoe: i64 = y - era * 400
+    let shifted: i64 = if d.month > 2 { d.month - 3 } else { d.month + 9 }
+    let doy: i64 = (153 * shifted + 2) / 5 + d.day - 1
+    let doe: i64 = yoe * 365 + yoe / 4 - yoe / 100 + doy
+    era * 146097 + doe - 719468
+}
+
+pub fn date_of(day: i64) -> Date {
+    let z: i64 = day + 719468
+    let era: i64 = z / 146097
+    let doe: i64 = z - era * 146097
+    let yoe: i64 = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365
+    let doy: i64 = doe - (365 * yoe + yoe / 4 - yoe / 100)
+    let mp: i64 = (5 * doy + 2) / 153
+    let month: i64 = if mp < 10 { mp + 3 } else { mp - 9 }
+    let year: i64 = yoe + era * 400 + (if month <= 2 { 1 } else { 0 })
+    Date { year, month, day: doy - (153 * mp + 2) / 5 + 1 }
+}
+
+/// Monday is 0. 1970-01-01 was a Thursday.
+pub fn weekday(day: i64) -> i64 { ((day + 3) % 7 + 7) % 7 }
+
+pub fn on_weekday(mask: i64, weekday: i64) -> bool {
+    let bit: i64 = 1
+    for _ in 0..std.num.clamp(weekday, 0, 6).to_u64() { bit *= 2 }
+    (mask / bit) % 2 == 1
+}
+
+/// First day, counting from `today`, on which the alarm rings strictly after `now_minute`. A mask of 0 is a one-off
+/// alarm. `skip` is an epoch day that is passed over, or 0. `now_minute` of -1 includes today, 1440 excludes it.
+pub fn next_day(today: i64, now_minute: i64, minute: i64, mask: i64, skip: i64) -> i64 {
+    let days: i64 = mask % 128
+    let day: i64 = if minute > now_minute { today } else { today + 1 }
+    // Two weeks: a weekly alarm with its next day skipped.
+    for _ in 0..15 {
+        if day != skip && (days == 0 || on_weekday(days, weekday(day))) { return day }
+        day += 1
+    }
+    day
+}
+
+priv fn number(text: str) -> i64 fails { Error } {
+    let n: i64 = std.num.parse_i64(text) catch { _ => fail .Bad }
+    if n > LIMIT || n < 0 - LIMIT { fail .Bad }
+    n
+}
+
+priv fn numbers(text: str, count: u64) -> Vec<i64> fails { Error } {
+    let out: Vec<i64> = []
+    for part in text.split(" ") {
+        if part.is_empty() { continue }
+        if out.len() > MAX_LAPS { fail .Bad }
+        out.push(number(part)?)
+    }
+    if count > 0 && out.len() != count { fail .Bad }
+    out
+}
+
+/// Time to `end`, preferring the clock that does not move when the user changes the time; after a reboot only the
+/// wall clock is left.
+pub fn left(end_elapsed: i64, end_wall: i64, boot: i64, now_elapsed: i64, now_wall: i64, now_boot: i64) -> i64 {
+    if boot == now_boot { end_elapsed - now_elapsed } else { end_wall - now_wall }
+}
+
+pub fn stopwatch(acc: i64, start_elapsed: i64, start_wall: i64, boot: i64, now_elapsed: i64, now_wall: i64, now_boot: i64) -> i64 {
+    let run: i64 = 0 - left(start_elapsed, start_wall, boot, now_elapsed, now_wall, now_boot)
+    std.num.max(acc, 0) + std.num.max(run, 0)
+}
+
+pub fn until(ms: i64) -> (i64, i64, i64) {
+    let minutes: i64 = (std.num.clamp(ms, 0, LIMIT) + 59999) / 60000
+    (minutes / 1440, minutes / 60 % 24, minutes % 60)
+}
+
+priv fn two(mut out: std.bytes.Bytes, n: i64) {
+    if n < 10 { out.push_byte('0') }
+    out.push_i64(n)
+}
+
+/// A countdown rounds up, so it shows 0 only when it has ended; a stopwatch rounds down.
+pub fn show(kind: i64, ms: i64) -> str {
+    let t: i64 = std.num.clamp(ms, 0, LIMIT)
+    let seconds: i64 = if kind == 0 { (t + 999) / 1000 } else { t / 1000 }
+    let out = std.bytes.Bytes.new()
+    if seconds >= 3600 {
+        out.push_i64(seconds / 3600)
+        out.push_byte(':')
+    }
+    two(mut out, seconds / 60 % 60)
+    out.push_byte(':')
+    two(mut out, seconds % 60)
+    if kind != 0 {
+        out.push_byte('.')
+        two(mut out, t / 10 % 100)
+    }
+    out.to_str() catch { _ => "" }
+}
+
+/// Durations of the laps from the running totals, and which was fastest and slowest.
+pub fn laps(totals: Vec<i64>) -> str {
+    let durations: Vec<i64> = []
+    let before: i64 = 0
+    for t in totals {
+        durations.push(std.num.max(t - before, 0))
+        before = t
+    }
+    let best: i64 = -1
+    let worst: i64 = -1
+    if durations.len() > 1 {
+        let low: u64 = 0
+        let high: u64 = 0
+        for i in 1..durations.len() {
+            if durations[i] < durations[low] { low = i }
+            if durations[i] > durations[high] { high = i }
+        }
+        // Equal laps have no best nor worst.
+        if durations[low] != durations[high] {
+            best = low.to_i64()
+            worst = high.to_i64()
+        }
+    }
+    let out: str = "$best $worst"
+    for d in durations {
+        out.push("\n")
+        std.text.push_i64(mut out, d)
+    }
+    out
+}
+
+/// Lower case without accents, so `bogota` finds `Bogotá` and `sao` finds `São Paulo`.
+pub fn fold(text: str) -> str {
+    let out = std.bytes.Bytes.with_capacity(text.len())
+    for c in text.chars() {
+        if c < 128 {
+            let b: u8 = c.to_u8()
+            if b >= 'A' && b <= 'Z' { out.push_byte(b + 32) }
+            else if b == '_' || b == '-' || b == '/' { out.push_byte(' ') }
+            else { out.push_byte(b) }
+            continue
+        }
+        // Capitals of Latin-1 and Greek sit 32 below their small letters.
+        let k: u32 = if c >= 0xC0 && c <= 0xDE && c != 0xD7 { c + 32 } else { c }
+        let plain: str = match k {
+            0xE0 | 0xE1 | 0xE2 | 0xE3 | 0xE4 | 0xE5 | 0x101 | 0x103 | 0x105 => "a"
+            0xE7 | 0x107 | 0x10C | 0x10D => "c"
+            0xE8 | 0xE9 | 0xEA | 0xEB | 0x113 | 0x117 | 0x119 | 0x11B => "e"
+            0xEC | 0xED | 0xEE | 0xEF | 0x12B | 0x130 | 0x131 => "i"
+            0xF1 | 0x144 | 0x148 => "n"
+            0xF2 | 0xF3 | 0xF4 | 0xF5 | 0xF6 | 0xF8 | 0x14D | 0x151 => "o"
+            0xF9 | 0xFA | 0xFB | 0xFC | 0x16B | 0x16F | 0x171 => "u"
+            0xFD | 0xFF => "y"
+            0x15A | 0x15B | 0x15E | 0x15F | 0x160 | 0x161 => "s"
+            0x179 | 0x17A | 0x17B | 0x17C | 0x17D | 0x17E => "z"
+            0x141 | 0x142 => "l"
+            0x11E | 0x11F => "g"
+            0x2018 | 0x2019 => "'"
+            _ => ""
+        }
+        if !plain.is_empty() {
+            out.push_str(plain)
+        } else if k >= 0x410 && k <= 0x42F {
+            // Cyrillic capitals, for names in the phone's own language.
+            push_two(mut out, k + 32)
+        } else if c >= 0x300 && c <= 0x36F {
+            continue
+        } else if k < 0x800 {
+            push_two(mut out, k)
+        } else {
+            push_wide(mut out, k)
+        }
+    }
+    out.to_str() catch { _ => "" }
+}
+
+priv fn push_two(mut out: std.bytes.Bytes, c: u32) {
+    out.push_byte((192 + c / 64).to_u8())
+    out.push_byte((128 + c % 64).to_u8())
+}
+
+priv fn push_wide(mut out: std.bytes.Bytes, c: u32) {
+    if c < 65536 {
+        out.push_byte((224 + c / 4096).to_u8())
+    } else {
+        out.push_byte((240 + c / 262144).to_u8())
+        out.push_byte((128 + c / 4096 % 64).to_u8())
+    }
+    out.push_byte((128 + c / 64 % 64).to_u8())
+    out.push_byte((128 + c % 64).to_u8())
+}
+
+/// Names that start with the query, then words that start with it, then the rest.
+pub fn search(query: str, names: Vec<str>) -> str {
+    let want: str = fold(query.trim())
+    let inside: str = " $want"
+    let first: Vec<u64> = []
+    let word: Vec<u64> = []
+    let other: Vec<u64> = []
+    for i in 0..names.len() {
+        let name: str = fold(names[i])
+        if name.starts_with(want) { first.push(i) }
+        else if name.contains(inside) { word.push(i) }
+        else if name.contains(want) { other.push(i) }
+    }
+    let out: str = ""
+    for group in [first, word, other] {
+        for i in group {
+            if !out.is_empty() { out.push("\n") }
+            std.text.push_u64(mut out, i)
+        }
+    }
+    out
+}
+
+// Saved state. Tab-separated lines:
+//   A id minute mask enabled skip_day vibrate gradual snooze at snooze_at ringtone label
+//   T id total left end_elapsed end_wall boot running label
+//   S running acc start_elapsed start_wall boot laps(space separated)
+//   C time_zone
+
+/// Rebuilds a numeric field between `low` and `high`.
+priv fn field(mut out: str, text: str, low: i64, high: i64) -> bool {
+    let n: i64 = number(text) catch { _ => return false }
+    out.push("\t")
+    std.text.push_i64(mut out, std.num.clamp(n, low, high))
+    true
+}
+
+priv fn text_field(mut out: str, text: str) {
+    out.push("\t")
+    if text.len() <= MAX_TEXT { out.push(text) }
+    else { out.push(text[0..text.floor_char_boundary(MAX_TEXT)].clone()) }
+}
+
+/// One line with its values checked, or nothing when it cannot be trusted.
+priv fn checked(line: str) -> Option<str> {
+    let f: Vec<str> = line.split("\t")
+    let kind: str = f[0].clone()
+    let out: str = kind.clone()
+    let lows: Vec<i64> = []
+    let highs: Vec<i64> = []
+    let texts: u64 = 0
+    if kind == "A" {
+        lows = [1, 0, 0, 0, 0, 0, 0, 1, 0, 0]
+        highs = [1000000, 1439, 127, 1, 1000000, 1, 1, 60, LIMIT, LIMIT]
+        texts = 2
+    } else if kind == "T" {
+        lows = [1, 1000, 0, 0, 0, 0, 0]
+        highs = [1000000, 360000000, 360000000, LIMIT, LIMIT, LIMIT, 1]
+        texts = 1
+    } else if kind == "S" {
+        lows = [0, 0, 0, 0, 0]
+        highs = [1, LIMIT, LIMIT, LIMIT, LIMIT]
+        texts = 1
+    } else if kind == "C" {
+        texts = 1
+    } else {
+        return .None
+    }
+    if f.len() != 1 + lows.len() + texts { return .None }
+    for i in 0..lows.len() {
+        if !field(mut out, f[i + 1], lows[i], highs[i]) { return .None }
+    }
+    if kind == "S" {
+        let all = numbers(f[6], 0) catch { _ => return .None }
+        out.push("\t")
+        for i in 0..all.len() {
+            if i > 0 { out.push(" ") }
+            std.text.push_i64(mut out, all[i])
+        }
+    } else {
+        for i in 1 + lows.len()..f.len() { text_field(mut out, f[i]) }
+    }
+    .Some(out)
+}
+
+/// The valid lines of a saved file, after a first line with how many were thrown away.
+pub fn load(text: str) -> str {
+    let kept: str = ""
+    let rows: u64 = 0
+    let dropped: u64 = 0
+    for line in text.split("\n") {
+        if line.is_empty() { continue }
+        if rows >= MAX_ROWS {
+            dropped += 1
+            continue
+        }
+        if checked(line) is .Some(good) {
+            kept.push("\n")
+            kept.push(good)
+            rows += 1
+        } else {
+            dropped += 1
+        }
+    }
+    "$dropped$kept"
+}
+
+priv fn next(text: str) -> str fails { Error } {
+    let n = numbers(text, 7)?
+    if n[0] < 1 || n[0] > 9999 || n[1] < 1 || n[1] > 12 || n[2] < 1 || n[2] > 31 { fail .Bad }
+    if n[4] < 0 || n[4] > 1439 || n[5] < 0 || n[5] > 127 { fail .Bad }
+    let today: i64 = epoch_day(Date { year: n[0], month: n[1], day: n[2] })
+    let day: i64 = next_day(today, n[3], n[4], n[5], n[6])
+    let d: Date = date_of(day)
+    "${d.year} ${d.month} ${d.day} $day"
+}
+
+priv fn answer(op: u32, text: str) -> str fails { Error } {
+    match op {
+        1 => load(text)
+        2 => next(text)?
+        3 => {
+            let n = numbers(text, 1)?
+            let parts = until(n[0])
+            "${parts.0} ${parts.1} ${parts.2}"
+        }
+        4 => {
+            let n = numbers(text, 6)?
+            "${left(n[0], n[1], n[2], n[3], n[4], n[5])}"
+        }
+        5 => {
+            let n = numbers(text, 7)?
+            "${stopwatch(n[0], n[1], n[2], n[3], n[4], n[5], n[6])}"
+        }
+        6 => {
+            let n = numbers(text, 2)?
+            show(n[0], n[1])
+        }
+        7 => laps(numbers(text, 0)?)
+        8 => {
+            let lines: Vec<str> = text.split("\n")
+            let query: str = lines[0].clone()
+            let names: Vec<str> = []
+            for i in 1..lines.len() { names.push(lines[i].clone()) }
+            search(query, names)
+        }
+        _ => fail .Bad
+    }
+}
+
+@export("bloody_call")
+pub fn bloody_call(op: u32, input: [u8], mut output: [u8]) -> i32 {
+    let text = std.text.from_utf8_slice(input) catch { _ => return -1 }
+    let all = answer(op, text) catch { Error.Bad => return -1 }
+    if all.len() > output.len() { return -5 }
+    for i in 0..all.len() { output[i] = all.byte(i) }
+    all.len().to_i32()
+}

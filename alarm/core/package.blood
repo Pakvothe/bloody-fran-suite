@@ -1,0 +1,6 @@
+Package {
+    name: "alarm"
+    toolchain: "0.0.26"
+    caps: []
+    ffi: Ffi { symbols: ["bloody_call"] }
+}
