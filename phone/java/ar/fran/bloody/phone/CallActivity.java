@@ -120,6 +120,8 @@ public final class CallActivity extends BloodyActivity {
 
     private int dp(float v) { return Ui.dp(this, v); }
 
+    private boolean compact() { return getResources().getConfiguration().screenHeightDp < 640; }
+
     private LinearLayout column() {
         LinearLayout l = new LinearLayout(this);
         l.setOrientation(LinearLayout.VERTICAL);
@@ -189,9 +191,10 @@ public final class CallActivity extends BloodyActivity {
         label.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         middle.addView(label);
 
-        // Small screens keep the name and the buttons, and give up the picture first.
+        // Small screens keep the name, the timer and the buttons, and give up the picture first.
         int height = getResources().getConfiguration().screenHeightDp;
-        if (height >= 520) {
+        if (compact()) middle.setPadding(dp(24), dp(4), dp(24), dp(4));
+        if (height >= 600) {
             int size = dp(height >= 700 ? 144 : 104);
             Avatar face = new Avatar(this);
             face.set(main.who == null ? null : main.who.name, main.who == null ? null : main.who.photo, size);
@@ -227,7 +230,7 @@ public final class CallActivity extends BloodyActivity {
             time.setLetterSpacing(-0.04f);
             time.setGravity(Gravity.CENTER);
             time.start();
-            middle.addView(time, margins(0, 16, 0, 0));
+            middle.addView(time, margins(0, compact() ? 4 : 16, 0, 0));
         }
         info.addView(middle, new LinearLayout.LayoutParams(-1, 0, 1));
     }
@@ -321,10 +324,10 @@ public final class CallActivity extends BloodyActivity {
         TextView t = Ui.text(this, word, 13, on ? R.color.accent : R.color.text);
         t.setTypeface(Ui.strong(this));
         t.setGravity(Gravity.CENTER);
-        t.setMinHeight(dp(wide ? 64 : 76));
-        t.setPadding(dp(4), dp(10), dp(4), dp(10));
+        t.setMinHeight(dp(wide || compact() ? 64 : 76));
+        t.setPadding(dp(4), dp(10), dp(4), dp(8));
         t.setCompoundDrawablesRelative(null, Ui.icon(this, icon, on ? R.color.accent : R.color.text, 24), null, null);
-        t.setCompoundDrawablePadding(dp(8));
+        t.setCompoundDrawablePadding(dp(compact() ? 4 : 8));
         t.setBackground(on ? Ui.chosen(this, 14) : Ui.control(this, 14));
         t.setSelected(on);
         t.setClickable(true);

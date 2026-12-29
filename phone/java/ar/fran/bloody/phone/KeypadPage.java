@@ -108,21 +108,19 @@ final class KeypadPage extends MainActivity.Page {
             menu();
             return true;
         });
-        // Fixed, so that the keys do not move as the number shrinks to fit.
-        pad.addView(shown, -1, Ui.dp(a, wide ? 40 : 56));
-
-        // As large as the screen gives room for, between the smallest comfortable touch and a thumb.
-        int key = Ui.dp(a, Math.max(48, Math.min(68, wide ? (screen.screenHeightDp - 232) / 4 : screen.screenHeightDp / 12)));
-        pad.addView(new Pad(a, key, new Pad.Keys() {
+        // As large as the screen gives room for, between the smallest comfortable touch and a thumb. Lying down, the
+        // pad has the whole height to itself: the number and the call key go beside it.
+        int key = Ui.dp(a, Math.max(40, Math.min(68, wide ? (screen.screenHeightDp - 136) / 4 : screen.screenHeightDp / 12)));
+        Pad keys = new Pad(a, key, new Pad.Keys() {
             @Override public void down(char k) { type(k); }
             @Override public void up() {}
             @Override public void held(char k) { longPress(k); }
-        }));
+        });
 
         LinearLayout last = new LinearLayout(a);
         last.setGravity(Gravity.CENTER_VERTICAL);
         add = Ui.iconButton(a, R.drawable.ic_person_add, a.getString(R.string.add_contact), false, v -> a.newContact(number()));
-        paste = Ui.iconButton(a, R.drawable.ic_copy, a.getString(R.string.key_paste), false, v -> fromClipboard());
+        paste = Ui.iconButton(a, R.drawable.ic_paste, a.getString(R.string.key_paste), false, v -> fromClipboard());
         erase = Ui.iconButton(a, R.drawable.ic_erase, a.getString(R.string.key_delete), false, v -> erase());
         erase.setOnLongClickListener(v -> {
             number.setLength(0);
@@ -145,16 +143,26 @@ final class KeypadPage extends MainActivity.Page {
         last.addView(left, new LinearLayout.LayoutParams(0, -2, 1));
         last.addView(call, new LinearLayout.LayoutParams(Ui.dp(a, wide ? 96 : 120), Ui.dp(a, wide ? 56 : 64)));
         last.addView(right, new LinearLayout.LayoutParams(0, -2, 1));
-        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, -2);
-        p.topMargin = Ui.dp(a, 12);
-        pad.addView(last, p);
 
         int width = a.getResources().getDisplayMetrics().widthPixels;
+        // Fixed height for the number, so that the keys do not move as it shrinks to fit.
         if (wide) {
-            root.addView(list, new LinearLayout.LayoutParams(0, -1, 1));
+            LinearLayout side = new LinearLayout(a);
+            side.setOrientation(LinearLayout.VERTICAL);
+            side.setPadding(Ui.dp(a, 16), 0, 0, Ui.dp(a, 8));
+            side.addView(list, new LinearLayout.LayoutParams(-1, 0, 1));
+            side.addView(shown, -1, Ui.dp(a, 48));
+            side.addView(last, -1, -2);
+            root.addView(side, new LinearLayout.LayoutParams(0, -1, 1));
+            pad.addView(keys);
             root.addView(pad, new LinearLayout.LayoutParams(Math.min(width / 2, Ui.dp(a, 400)), -2));
             ((LinearLayout.LayoutParams) pad.getLayoutParams()).gravity = Gravity.CENTER_VERTICAL;
         } else {
+            pad.addView(shown, -1, Ui.dp(a, 56));
+            pad.addView(keys);
+            LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, -2);
+            p.topMargin = Ui.dp(a, 12);
+            pad.addView(last, p);
             root.addView(list, new LinearLayout.LayoutParams(Math.min(width, Ui.dp(a, 640)), 0, 1));
             root.addView(pad, new LinearLayout.LayoutParams(Math.min(width, Ui.dp(a, 400)), -2));
         }
@@ -211,7 +219,7 @@ final class KeypadPage extends MainActivity.Page {
 
     private void menu() {
         Sheet s = new Sheet(a, number.length() == 0 ? a.getString(R.string.tab_keypad) : number());
-        s.row(R.drawable.ic_copy, a.getString(R.string.paste), null, this::fromClipboard);
+        s.row(R.drawable.ic_paste, a.getString(R.string.paste), null, this::fromClipboard);
         if (number.length() > 0) {
             s.row(R.drawable.ic_copy, a.getString(R.string.copy_number), null, () -> Ui.copy(a, number()));
             s.row(R.drawable.ic_message, a.getString(R.string.send_message), null, () -> Dial.message(a, number()));

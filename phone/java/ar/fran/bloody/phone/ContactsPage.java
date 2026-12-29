@@ -139,7 +139,7 @@ final class ContactsPage extends MainActivity.Page {
         favorites.addView(label);
         int screen = Math.min(a.getResources().getConfiguration().screenWidthDp, 640);
         float scale = a.getResources().getConfiguration().fontScale;
-        int columns = Math.max(2, (int) ((screen - 32) / (104 * Math.max(1, scale))));
+        int columns = Math.max(2, (int) ((screen - 32) / (92 * Math.max(1, scale))));
         for (int i = 0; i < starred.size(); i += columns) {
             LinearLayout line = new LinearLayout(a);
             line.setBaselineAligned(false);
