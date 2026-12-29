@@ -273,8 +273,9 @@ public abstract class Reading extends BloodyActivity {
         t.setGravity(Gravity.CENTER);
         // The drawable stays beside the words, not at the edge of the button.
         t.addOnLayoutChangeListener((v, a, b, c, d, e, f, g, h) -> {
-            float words = t.getLayout() == null ? 0 : t.getLayout().getLineWidth(0);
-            int side = Math.max(dp(8), Math.round((t.getWidth() - words - dp(30)) / 2));
+            // Measured from the words, not from the layout: a layout already squeezed would keep itself squeezed.
+            float words = t.getPaint().measureText(t.getText().toString());
+            int side = Math.max(dp(8), (int) ((t.getWidth() - words - dp(34)) / 2));
             if (t.getPaddingLeft() != side) t.post(() -> t.setPadding(side, dp(10), side, dp(10)));
         });
         return t;

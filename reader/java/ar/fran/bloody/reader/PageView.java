@@ -108,6 +108,8 @@ final class PageView extends View implements Pages.Painter {
     @Override public void picture(Canvas canvas, String path, RectF into) {
         Bitmap image = book.bitmap(path, (int) into.width());
         if (image != null) {
+            // Opaque again: the colour used last may have been a see-through one.
+            paint.setColor(0xFF000000);
             canvas.drawBitmap(image, null, into, paint);
         } else {
             paint.setColor(colors.faint);

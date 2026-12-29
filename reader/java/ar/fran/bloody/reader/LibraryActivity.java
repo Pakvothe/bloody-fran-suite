@@ -79,7 +79,7 @@ public final class LibraryActivity extends BloodyActivity {
             @Override protected void onMeasure(int w, int h) {
                 int width = MeasureSpec.getSize(w), most = Ui.dp(getContext(), 960);
                 int inner = Math.min(width, most);
-                int fit = Math.max(2, Math.min(7, (inner - Ui.dp(getContext(), 20)) / Ui.dp(getContext(), 132)));
+                int fit = Math.max(2, Math.min(7, (inner - Ui.dp(getContext(), 20)) / Ui.dp(getContext(), 112)));
                 if (fit != columns) {
                     columns = fit;
                     adapter.notifyDataSetChanged();
