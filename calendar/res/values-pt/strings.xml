@@ -1,0 +1,144 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Bloody Calendar</string>
+    <string name="agenda">Agenda</string>
+    <string name="day">Dia</string>
+    <string name="week">Semana</string>
+    <string name="month">Mês</string>
+    <string name="today">Hoje</string>
+    <string name="tomorrow">Amanhã</string>
+    <string name="new_event">Novo evento</string>
+    <string name="edit_event">Editar evento</string>
+    <string name="edit">Editar</string>
+    <string name="save">Salvar</string>
+    <string name="allow">Permitir acesso</string>
+    <string name="need_access">Para mostrar seus eventos o app precisa ler o calendário do telefone. Nada sai do telefone.</string>
+    <string name="need_write">Sem permissão para escrever, os eventos só podem ser vistos</string>
+    <string name="need_notifications">Sem permissão de notificações não há lembretes</string>
+    <string name="earlier">Ver eventos anteriores</string>
+    <string name="later">Ver mais depois de %s</string>
+    <string name="no_events">Sem eventos</string>
+    <string name="no_upcoming">Nada a seguir</string>
+    <string name="no_title">(Sem título)</string>
+    <string name="all_day">O dia todo</string>
+    <string name="from_time">A partir das %s</string>
+    <string name="until_time">Até %s</string>
+    <string name="hour_grid">Horas. Toque para adicionar um evento</string>
+    <string name="failed">O calendário não respondeu. Tente de novo</string>
+    <string name="gone">Esse evento não existe mais</string>
+    <string name="not_saved">Não foi possível salvar o evento</string>
+    <string name="join">Participar</string>
+    <string name="place">Local</string>
+    <string name="description">Descrição</string>
+    <string name="title">Título</string>
+    <string name="reminders">Lembretes</string>
+    <string name="calendar">Agenda</string>
+    <string name="guests">Convidados</string>
+    <string name="organizer">organizador</string>
+    <string name="going">Você vai?</string>
+    <string name="yes">Sim</string>
+    <string name="maybe">Talvez</string>
+    <string name="no">Não</string>
+    <string name="accepted">Vai</string>
+    <string name="declined">Não vai</string>
+    <string name="tentative">Talvez</string>
+    <string name="no_answer">Sem resposta</string>
+    <string name="in_zone">Criado em %s</string>
+    <string name="delete_ask">Excluir este evento?</string>
+    <string name="delete_ask_repeat">Excluir um evento recorrente</string>
+    <string name="save_ask_repeat">Salvar um evento recorrente</string>
+    <string name="only_this">Somente este</string>
+    <string name="this_and_following">Este e os seguintes</string>
+    <string name="all_events">Todos</string>
+    <string name="discard_ask">Descartar as alterações?</string>
+    <string name="discard">Descartar</string>
+    <string name="keep_editing">Continuar editando</string>
+    <string name="starts">Começa</string>
+    <string name="ends_at">Termina</string>
+    <string name="time_zone">Fuso horário</string>
+    <string name="repetition">Repetição</string>
+    <string name="never_repeats">Não se repete</string>
+    <string name="daily">Diariamente</string>
+    <string name="weekly">Semanalmente</string>
+    <string name="monthly">Mensalmente</string>
+    <string name="yearly">Anualmente</string>
+    <string name="interval">A cada quantos</string>
+    <string name="ends">Termina</string>
+    <string name="ends_never">Nunca</string>
+    <string name="ends_on">Em uma data</string>
+    <string name="ends_after">Depois de um número de vezes</string>
+    <string name="until_date">até %s</string>
+    <string name="custom_repeat">Repetição personalizada</string>
+    <string name="custom_kept">Esta repetição foi criada em outro lugar e é mantida como está</string>
+    <string name="add_reminder">Adicionar lembrete</string>
+    <string name="remove_reminder">Remover lembrete: %s</string>
+    <string name="default_reminder">O padrão da agenda</string>
+    <string name="at_start">Quando começar</string>
+    <string name="no_writable">Não há nenhuma agenda onde escrever. Adicione uma conta nas configurações do telefone</string>
+    <string name="search_hint">Buscar eventos</string>
+    <string name="past">Anteriores</string>
+    <string name="no_results">Nada encontrado</string>
+    <string name="shown_calendars">Agendas</string>
+    <string name="no_calendars">Ainda não há agendas neste telefone. Adicione uma conta para ver as suas</string>
+    <string name="first_day">Primeiro dia da semana</string>
+    <string name="automatic">Automático</string>
+    <string name="notify_reminders">Avisar lembretes</string>
+    <string name="notify_note">Desativado por padrão. Se ativar, desligue as notificações do outro app de agenda, ou cada lembrete chega duas vezes.</string>
+    <string name="snooze">Adiar %d min</string>
+    <string name="widget_description">Hoje e o que vem depois</string>
+    <string name="widget_no_access">Toque para permitir o acesso ao calendário</string>
+    <plurals name="events">
+        <item quantity="one">%d evento</item>
+        <item quantity="other">%d eventos</item>
+    </plurals>
+    <plurals name="times">
+        <item quantity="one">%d vez</item>
+        <item quantity="other">%d vezes</item>
+    </plurals>
+    <plurals name="every_day">
+        <item quantity="one">Todos os dias</item>
+        <item quantity="other">A cada %d dias</item>
+    </plurals>
+    <plurals name="every_week">
+        <item quantity="one">Toda semana</item>
+        <item quantity="other">A cada %d semanas</item>
+    </plurals>
+    <plurals name="every_month">
+        <item quantity="one">Todo mês</item>
+        <item quantity="other">A cada %d meses</item>
+    </plurals>
+    <plurals name="every_year">
+        <item quantity="one">Todo ano</item>
+        <item quantity="other">A cada %d anos</item>
+    </plurals>
+    <plurals name="minutes_before">
+        <item quantity="one">%d minuto antes</item>
+        <item quantity="other">%d minutos antes</item>
+    </plurals>
+    <plurals name="hours_before">
+        <item quantity="one">%d hora antes</item>
+        <item quantity="other">%d horas antes</item>
+    </plurals>
+    <plurals name="days_before">
+        <item quantity="one">%d dia antes</item>
+        <item quantity="other">%d dias antes</item>
+    </plurals>
+    <plurals name="weeks_before">
+        <item quantity="one">%d semana antes</item>
+        <item quantity="other">%d semanas antes</item>
+    </plurals>
+    <plurals name="days_before_at">
+        <item quantity="one">%1$d dia antes às %2$s</item>
+        <item quantity="other">%1$d dias antes às %2$s</item>
+    </plurals>
+    <string name="add_account">Adicionar conta do Google</string>
+    <string name="refresh">Atualizar agora</string>
+    <string name="syncing">Sincronizando…</string>
+    <string name="nothing_to_sync">Não há nenhuma conta para sincronizar</string>
+    <string name="no_google_sync">Falta a sincronização do Google</string>
+    <string name="no_google_sync_why">A “Sincronização do Google Agenda” não está instalada ou está desativada. É um pacote separado do app Google Agenda. Sem ele, as agendas do Google não são atualizadas.</string>
+    <string name="sync_off">A sincronização automática está desativada</string>
+    <string name="open_settings">Abrir configurações</string>
+    <string name="open_settings_by_hand">Adicione pelas configurações do telefone, em Contas</string>
+    <string name="need_write_calendars">Sem permissão de escrita não dá para ativar nem ocultar agendas</string>
+</resources>

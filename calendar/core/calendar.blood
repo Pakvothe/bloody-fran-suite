@@ -1,0 +1,237 @@
+/// Calendar logic: layouts, repetition rules, video links and search. Dates are epoch days (1970-01-01 is 0) and
+/// weekdays 0 (Monday) to 6; time zones are Java's job. One door, `bloody_call`, text in and text out:
+///
+/// op 0  month grid: `year,month,first` (first weekday 1 Monday to 7 Sunday) -> `firstDay,weeks`
+/// op 1  columns of overlapping events: `start,end;...` in minutes -> `column,columns,span;...`, same order
+/// op 2  rows for bars over days: `first,last;...` inclusive -> `row;...`, same order
+/// op 3  group by day: `from,to;first,last,allDay,minute;...` -> `day:index,index;...`, only days with events
+/// op 4  read a rule: `FREQ=...` -> `freq,interval,weekdays,count,until,weekStart`; -3 if outside the subset
+///       (freq 0 daily, 1 weekly, 2 monthly, 3 yearly; weekdays is a bit mask; until is kept as written)
+/// op 5  write a rule: the answer of op 4 -> `FREQ=...`
+/// op 6  split a rule: `rule TAB until TAB occurrencesBefore` -> `head TAB tail` (tail empty: nothing left)
+/// op 7  occurrences before a day: `rule TAB startDay TAB splitDay` -> count; -3 if outside the subset
+/// op 8  first video call link in a text, or empty
+/// op 9  search: `query RS text RS text...` (RS is byte 30) -> indexes of the texts with every word of the query
+namespace calendar
+
+pub enum Error { Syntax, Unsupported, TooBig }
+
+priv const MAX_ITEMS: u64 = 4000
+// The agenda groups three months at once, which in a busy calendar is thousands of events.
+priv const MAX_GROUPED: u64 = 20000
+priv const MAX_DAYS: i64 = 800
+priv const MAX_STEPS: u64 = 200000
+priv const RS: str = "\u{1e}"
+
+priv fn number(text: str) -> i64 fails { Error } {
+    let n: i64 = std.num.parse_i64(text) catch { _ => fail .Syntax }
+    // Far beyond any date, and far from overflowing the arithmetic on them.
+    if n > 1000000000 || n < -1000000000 { fail .TooBig }
+    n
+}
+
+priv fn numbers(text: str, count: u64) -> Vec<i64> fails { Error } {
+    let parts: Vec<str> = text.split(",")
+    if parts.len() != count { fail .Syntax }
+    let out: Vec<i64> = []
+    for p in parts { out.push(number(p)?) }
+    out
+}
+
+priv fn records(text: str, limit: u64) -> Vec<str> fails { Error } {
+    let out: Vec<str> = []
+    if text.is_empty() { return out }
+    for r in text.split(";") {
+        if out.len() > limit { fail .TooBig }
+        out.push(r.clone())
+    }
+    out
+}
+
+// Days and civil dates (Howard Hinnant's algorithms).
+pub fn days_from_civil(year: i64, month: i64, day: i64) -> i64 {
+    let y: i64 = if month <= 2 { year - 1 } else { year }
+    let era: i64 = (if y >= 0 { y } else { y - 399 }) / 400
+    let yoe: i64 = y - era * 400
+    let shifted: i64 = if month > 2 { month - 3 } else { month + 9 }
+    let doy: i64 = (153 * shifted + 2) / 5 + day - 1
+    let doe: i64 = yoe * 365 + yoe / 4 - yoe / 100 + doy
+    era * 146097 + doe - 719468
+}
+
+@derive(Copy) pub struct Date { year: i64, month: i64, day: i64 }
+
+pub fn civil_from_days(days: i64) -> Date {
+    let z: i64 = days + 719468
+    let era: i64 = (if z >= 0 { z } else { z - 146096 }) / 146097
+    let doe: i64 = z - era * 146097
+    let yoe: i64 = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365
+    let doy: i64 = doe - (365 * yoe + yoe / 4 - yoe / 100)
+    let mp: i64 = (5 * doy + 2) / 153
+    let day: i64 = doy - (153 * mp + 2) / 5 + 1
+    let month: i64 = if mp < 10 { mp + 3 } else { mp - 9 }
+    .{ year: yoe + era * 400 + (if month <= 2 { 1 } else { 0 }), month, day }
+}
+
+priv fn modulo(a: i64, b: i64) -> i64 {
+    let r: i64 = a % b
+    if r < 0 { r + b } else { r }
+}
+
+pub fn weekday(days: i64) -> i64 { modulo(days + 3, 7) }
+
+priv fn month_length(year: i64, month: i64) -> i64 {
+    let next_year: i64 = if month == 12 { year + 1 } else { year }
+    let next: i64 = if month == 12 { 1 } else { month + 1 }
+    days_from_civil(next_year, next, 1) - days_from_civil(year, month, 1)
+}
+
+priv fn month_grid(input: str) -> str fails { Error } {
+    let v = numbers(input, 3)?
+    let year: i64 = v[0]
+    let month: i64 = v[1]
+    let first: i64 = v[2]
+    if month < 1 || month > 12 || first < 1 || first > 7 || year < 1 || year > 9999 { fail .Syntax }
+    let one: i64 = days_from_civil(year, month, 1)
+    let lead: i64 = modulo(weekday(one) - (first - 1), 7)
+    let weeks: i64 = (lead + month_length(year, month) + 6) / 7
+    "${one - lead},$weeks"
+}
+
+@derive(Copy) priv struct Span { from: i64, to: i64, index: u64 }
+
+/// Sorted by start, the longest first among those that start together.
+priv fn sorted_spans(input: str, min_length: i64) -> Vec<Span> fails { Error } {
+    let out: Vec<Span> = []
+    for r in records(input, MAX_ITEMS)? {
+        let v = numbers(r, 2)?
+        let a: i64 = v[0]
+        let b: i64 = std.num.max(v[1], a + min_length)
+        out.push(.{ from: a, to: b, index: out.len() })
+    }
+    out.sort_by { x, y =>
+        if x.from != y.from { x.from.cmp(y.from) }
+        else if x.to != y.to { y.to.cmp(x.to) }
+        else { x.index.cmp(y.index) }
+    }
+    out
+}
+
+@derive(Copy) priv struct Slot { column: u64 = 0, columns: u64 = 1, width: u64 = 1 }
+
+/// Events that overlap share the width of their group; one with free columns at its right takes them.
+/// `end` is exclusive, and very short events still occupy half an hour so their title can be read.
+priv fn columns(input: str) -> str fails { Error } {
+    let spans = sorted_spans(input, 30)?
+    let n: u64 = spans.len()
+    let slots: Vec<Slot> = []
+    for _ in 0..n { slots.push(.{}) }
+    loop (start: u64 = 0) {
+        if start >= n { break }
+        let ends: Vec<i64> = []
+        let cluster_end: i64 = spans[start].to
+        let stop: u64 = loop (i: u64 = start) {
+            if i >= n || spans[i].from >= cluster_end { break i }
+            let s = spans[i]
+            let free: u64 = ends.len()
+            for c in 0..ends.len() {
+                if ends[c] <= s.from {
+                    free = c
+                    break
+                }
+            }
+            if free == ends.len() { ends.push(s.to) } else { ends[free] = s.to }
+            // A cluster of hundreds cannot be drawn anyway, and widening is quadratic.
+            if ends.len() > 500 { fail .TooBig }
+            slots[s.index].column = free
+            cluster_end = std.num.max(cluster_end, s.to)
+            continue(i + 1)
+        }
+        for i in start..stop {
+            let s = spans[i]
+            let column: u64 = slots[s.index].column
+            // The first taken column to the right is where it has to stop.
+            let limit: u64 = ends.len()
+            for j in start..stop {
+                let o = spans[j]
+                let other: u64 = slots[o.index].column
+                if other > column && other < limit && o.from < s.to && s.from < o.to { limit = other }
+            }
+            slots[s.index].columns = ends.len()
+            slots[s.index].width = limit - column
+        }
+        continue(stop)
+    }
+    let out: str = ""
+    for i in 0..n {
+        if i > 0 { out.push(";") }
+        out.push("${slots[i].column},${slots[i].columns},${slots[i].width}")
+    }
+    out
+}
+
+/// Bars over consecutive days (both ends included) go to the first row where they fit.
+priv fn rows(input: str) -> str fails { Error } {
+    let spans = sorted_spans(input, 0)?
+    let ends: Vec<i64> = []
+    let row: Vec<u64> = []
+    for _ in 0..spans.len() { row.push(0) }
+    for s in spans {
+        let free: u64 = ends.len()
+        for r in 0..ends.len() {
+            if ends[r] < s.from {
+                free = r
+                break
+            }
+        }
+        if free == ends.len() { ends.push(s.to) } else { ends[free] = s.to }
+        row[s.index] = free
+    }
+    let out: str = ""
+    for i in 0..row.len() {
+        if i > 0 { out.push(";") }
+        out.push("${row[i]}")
+    }
+    out
+}
+
+@derive(Copy) priv struct Entry { day: i64, rank: i64, index: u64 }
+
+/// Every day an event touches. Within a day: all-day ones, then those that started before, then by time.
+priv fn by_day(input: str) -> str fails { Error } {
+    let all = records(input, MAX_GROUPED)?
+    if all.len() == 0 { fail .Syntax }
+    let window = numbers(all[0], 2)?
+    let from: i64 = window[0]
+    let to: i64 = window[1]
+    if to - from > MAX_DAYS { fail .TooBig }
+    let entries: Vec<Entry> = []
+    for i in 1..all.len() {
+        let v = numbers(all[i], 4)?
+        let first: i64 = std.num.max(v[0], from)
+        let last: i64 = std.num.min(std.num.max(v[1], v[0]), to)
+        loop (day: i64 = first) {
+            if day > last { break }
+            let rank: i64 = if v[2] != 0 { -2 } else if day > v[0] { -1 } else { v[3] }
+            if entries.len() >= MAX_GROUPED * 4 { fail .TooBig }
+            entries.push(.{ day, rank, index: i - 1 })
+            continue(day + 1)
+        }
+    }
+    entries.sort_by { x, y =>
+        if x.day != y.day { x.day.cmp(y.day) }
+        else if x.rank != y.rank { x.rank.cmp(y.rank) }
+        else { x.index.cmp(y.index) }
+    }
+    let out: str = ""
+    for i in 0..entries.len() {
+        let e = entries[i]
+        if i == 0 || entries[i - 1].day != e.day {
+            if i > 0 { out.push(";") }
+            out.push("${e.day}:${e.index}")
+        } else {
+            out.push(",${e.index}")
+        }
+    }
+    out
+}

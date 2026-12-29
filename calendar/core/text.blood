@@ -1,0 +1,105 @@
+/// Video call links and accent-blind search.
+namespace calendar
+
+/// Where a link ends inside plain text or the HTML of a description.
+priv fn ends_link(c: u8) -> bool {
+    c <= ' ' || c == '"' || c == '\'' || c == '<' || c == '>' || c == ')' || c == ']' || c == '|' || c == '\\'
+}
+
+priv fn is_call(link: str) -> bool {
+    let rest: str = link[8..link.len()].clone()
+    let slash: u64 = rest.find("/") catch { _ => return false }
+    let host: str = rest[0..slash].clone()
+    let path: str = rest[slash..rest.len()].clone()
+    if host == "meet.google.com" { return path.len() > 1 }
+    if host == "zoom.us" || host.ends_with(".zoom.us") || host.ends_with(".zoom.com") {
+        return path.starts_with("/j/") || path.starts_with("/my/") || path.starts_with("/w/") || path.starts_with("/s/")
+    }
+    if host == "teams.microsoft.com" { return path.starts_with("/l/meetup-join/") || path.starts_with("/meet/") }
+    if host == "teams.live.com" { return path.starts_with("/meet/") }
+    false
+}
+
+pub fn video_link(text: str) -> str {
+    loop (from: u64 = 0) {
+        let at: u64 = text.find_from("https://", from) catch { _ => break "" }
+        let stop: u64 = loop (i: u64 = at + 8) {
+            if i >= text.len() || ends_link(text.byte(i)) { break i }
+            continue(i + 1)
+        }
+        let end: u64 = loop (i: u64 = stop) {
+            let last: u8 = text.byte(i - 1)
+            if last != '.' && last != ',' && last != ';' && last != ':' { break i }
+            continue(i - 1)
+        }
+        // Both ends are next to ASCII bytes, so the cut never splits a character.
+        let link: str = text[at..end].clone()
+        if is_call(link) { break link.replace("&amp;", "&") }
+        continue(stop)
+    }
+}
+
+/// Lower case without accents, enough for Spanish, Portuguese and English.
+pub fn fold(text: str) -> str {
+    let out: str = ""
+    for c in text.chars() {
+        let upper: bool = (c >= 65 && c <= 90) || (c >= 0xC0 && c <= 0xDE && c != 0xD7)
+        let low: u32 = if upper { c + 32 } else { c }
+        let plain: str = if low >= 0xE0 && low <= 0xE5 { "a" }
+            else if low == 0xE7 { "c" }
+            else if low >= 0xE8 && low <= 0xEB { "e" }
+            else if low >= 0xEC && low <= 0xEF { "i" }
+            else if low == 0xF1 { "n" }
+            else if low >= 0xF2 && low <= 0xF6 { "o" }
+            else if low >= 0xF9 && low <= 0xFC { "u" }
+            else { "" }
+        if !plain.is_empty() { out.push(plain) }
+        // Combining accents, as some servers send them.
+        else if low < 0x300 || low > 0x36F { push_char(mut out, low) }
+    }
+    out
+}
+
+priv fn push_char(mut out: str, c: u32) {
+    if c < 128 {
+        out.push_byte(c.to_u8())
+        return
+    }
+    let bytes: Vec<u8> = []
+    if c < 0x800 {
+        bytes.push((0xC0 | (c >> 6)).to_u8())
+    } else if c < 0x10000 {
+        bytes.push((0xE0 | (c >> 12)).to_u8())
+        bytes.push((0x80 | ((c >> 6) & 63)).to_u8())
+    } else {
+        bytes.push((0xF0 | (c >> 18)).to_u8())
+        bytes.push((0x80 | ((c >> 12) & 63)).to_u8())
+        bytes.push((0x80 | ((c >> 6) & 63)).to_u8())
+    }
+    bytes.push((0x80 | (c & 63)).to_u8())
+    out.push(std.text.from_utf8_slice(bytes.view_of()) catch { _ => "" })
+}
+
+priv fn matches(input: str) -> str fails { Error } {
+    let all: Vec<str> = input.split(RS)
+    let words: Vec<str> = []
+    for w in fold(all[0]).split(" ") { if !w.is_empty() { words.push(w.clone()) } }
+    let out: str = ""
+    if words.len() == 0 { return out }
+    if all.len() > MAX_ITEMS + 1 { fail .TooBig }
+    for i in 1..all.len() {
+        let text: str = fold(all[i])
+        let every: bool = true
+        for w in words {
+            if !text.contains(w) {
+                every = false
+                break
+            }
+        }
+        if every {
+            if !out.is_empty() { out.push(",") }
+            out.push("${i - 1}")
+        }
+    }
+    out
+}
