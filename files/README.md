@@ -36,3 +36,18 @@ Other apps get to read a file only when you open or share it, through a read-onl
 
 - `core/files.blood`: sorting, name matching, free names, sizes and dates, duplicate groups and rankings. The ops are listed at the top.
 - `java/`: `MainActivity` (the screens), `Home`, `RowAdapter` and `JobPanel`. `Ops.java` and `Trash.java`: everything that changes files, plain Java with no screen. `Scan.java`: search, space and duplicates. `OpenProvider.java`: how other apps read a file.
+
+## Measured
+
+Version 0.1.0 on a Galaxy S24 Ultra (Android 17), on its first screen, before files access is granted:
+
+| | |
+|---|---|
+| Cold start, median of 5 | 144 ms |
+| Memory of its own | 17 MB |
+| Screen buffers | 22 MB |
+| Frames drawn while idle | 0 |
+| Services at rest | 0 |
+| Download, 64 / 32 bits | 379 / 443 KB |
+
+The screen buffers depend on the phone, not on the app: this one has a 1440 x 3120 screen, and a small phone needs a fraction of that. Older and 32-bit phones have not been measured yet.

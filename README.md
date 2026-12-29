@@ -7,7 +7,7 @@ They run on Android 10 or newer, including 32-bit phones with 1 GB of memory.
 | App | What it does | Status |
 |---|---|---|
 | [Bloody Calculator](calculator/) | Classic and scientific, with history | [0.2.0](https://github.com/Pakvothe/bloody-fran-suite/releases/tag/calculator-v0.2.0) |
-| Bloody Files | Browse, search, copy, move, delete, find what takes space | In progress |
+| [Bloody Files](files/) | File manager, ZIP, trash, duplicates | [0.1.0](https://github.com/Pakvothe/bloody-fran-suite/releases/tag/files-v0.1.0) |
 | [Bloody Notes](notes/) | Notes, checklists and reminders | [0.1.0](https://github.com/Pakvothe/bloody-fran-suite/releases/tag/notes-v0.1.0) |
 | [Bloody Alarm](alarm/) | Alarms, timers, stopwatch, world clock | [0.1.0](https://github.com/Pakvothe/bloody-fran-suite/releases/tag/alarm-v0.1.0) |
 | Bloody Calendar | A light view of the phone's calendars | In progress |
