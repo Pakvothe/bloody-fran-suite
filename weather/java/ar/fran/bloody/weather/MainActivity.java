@@ -72,6 +72,8 @@ public final class MainActivity extends BloodyActivity {
     private boolean finding;
     private int generation;
     private Sheet locating;
+    /** The sheet last shown, so that none outlives the screen when the theme or the language redraws it. */
+    private android.app.Dialog sheet;
 
     private LinearLayout content;
     private TextView title;
@@ -129,6 +131,15 @@ public final class MainActivity extends BloodyActivity {
         if (finding) fetching = null;
         finding = false;
         if (locating != null) locating.dismiss();
+    }
+
+    @Override protected void onDestroy() {
+        if (sheet != null && sheet.isShowing()) sheet.dismiss();
+        super.onDestroy();
+    }
+
+    private void show(Sheet s) {
+        sheet = s.show();
     }
 
     @Override public void onConfigurationChanged(Configuration now) {
@@ -367,6 +378,10 @@ public final class MainActivity extends BloodyActivity {
                 Ui.iconButton(this, ar.fran.bloody.R.drawable.b_settings, getString(ar.fran.bloody.R.string.settings), false,
                         v -> settingsSheet()));
         title = (TextView) bar.getChildAt(0);
+        // A long city name shrinks before it loses its end.
+        title.setAutoSizeTextTypeUniformWithConfiguration(15, 22, 1, android.util.TypedValue.COMPLEX_UNIT_SP);
+        title.getLayoutParams().height = dp(48);
+        title.setGravity(Gravity.CENTER_VERTICAL);
         root.addView(bar);
 
         statusRow = new LinearLayout(this);
@@ -765,7 +780,7 @@ public final class MainActivity extends BloodyActivity {
         else if (d.sunrise != 0 && d.sunset != 0) {
             lines.add(getString(R.string.sunrise) + " " + clock(d.sunrise) + "  ·  " + getString(R.string.sunset) + " " + clock(d.sunset));
         }
-        s.text(String.join("\n", lines)).show();
+        show(s.text(String.join("\n", lines)));
     }
 
     private void placesSheet() {
@@ -803,7 +818,7 @@ public final class MainActivity extends BloodyActivity {
         for (Place p : places) hasGps |= p.gps;
         s.primary(getString(R.string.add_city), this::searchSheet);
         if (!hasGps) s.secondary(getString(R.string.use_location), this::useLocation);
-        s.show();
+        show(s);
     }
 
     private void move(int i) {
@@ -815,9 +830,7 @@ public final class MainActivity extends BloodyActivity {
     }
 
     private void confirmRemove(Place p) {
-        new Sheet(this, getString(R.string.remove_ask, name(p)))
-                .primary(getString(R.string.remove), () -> remove(p))
-                .show();
+        show(new Sheet(this, getString(R.string.remove_ask, name(p))).primary(getString(R.string.remove), () -> remove(p)));
     }
 
     private void remove(Place p) {
@@ -851,7 +864,7 @@ public final class MainActivity extends BloodyActivity {
         }
         if (at < 0) {
             if (places.size() >= 20) {
-                new Sheet(this, getString(R.string.places_full)).show();
+                show(new Sheet(this, getString(R.string.places_full)));
                 return;
             }
             places.add(p);
@@ -929,7 +942,7 @@ public final class MainActivity extends BloodyActivity {
         });
         field.requestFocus();
         TextView go = Ui.primary(this, getString(ar.fran.bloody.R.string.search), v -> search.run());
-        s.view(field).view(go).view(results).keyboard().onClose(() -> asked[0]++).show();
+        show(s.view(field).view(go).view(results).keyboard().onClose(() -> asked[0]++));
     }
 
     private boolean allowed() {
@@ -954,7 +967,7 @@ public final class MainActivity extends BloodyActivity {
                 s.secondary(getString(R.string.open_settings), () -> startActivity(new Intent(
                         android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName()))));
             }
-            s.show();
+            show(s);
         }
     }
 
@@ -972,7 +985,7 @@ public final class MainActivity extends BloodyActivity {
             if (!answered[0]) locator.stop();
             locating = null;
         });
-        locating.show();
+        show(locating);
         locator.find(where -> {
             answered[0] = true;
             if (locating != null) locating.dismiss();
@@ -982,7 +995,7 @@ public final class MainActivity extends BloodyActivity {
     }
 
     private void locationFailed(int why) {
-        new Sheet(this, getString(why)).primary(getString(R.string.search_city), this::searchSheet).show();
+        show(new Sheet(this, getString(why)).primary(getString(R.string.search_city), this::searchSheet));
     }
 
     private void settingsSheet() {
@@ -990,7 +1003,7 @@ public final class MainActivity extends BloodyActivity {
         try {
             version = " " + getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
         } catch (PackageManager.NameNotFoundException ignored) { /* our own package always exists */ }
-        new Sheet(this, getString(R.string.app_name) + version)
+        show(new Sheet(this, getString(R.string.app_name) + version)
                 .view(Ui.label(this, getString(R.string.temperature)))
                 .view(Ui.segments(this, new CharSequence[] {"°C", "°F"}, unit(0), i -> setUnit(0, i)))
                 .view(Ui.label(this, getString(R.string.wind_speed)))
@@ -1006,9 +1019,9 @@ public final class MainActivity extends BloodyActivity {
                 .view(Ui.label(this, getString(ar.fran.bloody.R.string.about)))
                 .text(getString(ar.fran.bloody.R.string.about_by) + "\n\n" + getString(ar.fran.bloody.R.string.about_suite)
                         + "\n\n" + getString(R.string.credit_long))
-                .secondary(getString(R.string.credit), () -> open("https://open-meteo.com/"))
-                .secondary(getString(ar.fran.bloody.R.string.about_github),
-                        () -> open("https://github.com/Pakvothe/bloody-fran-suite"))
-                .show();
+                // In the scrolling part: on a small screen, buttons fixed below would leave no room for the settings.
+                .view(Ui.secondary(this, getString(R.string.credit), v -> open("https://open-meteo.com/")))
+                .view(Ui.secondary(this, getString(ar.fran.bloody.R.string.about_github),
+                        v -> open("https://github.com/Pakvothe/bloody-fran-suite"))));
     }
 }

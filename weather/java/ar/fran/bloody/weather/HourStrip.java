@@ -146,11 +146,8 @@ final class HourStrip extends View {
             c.drawText(names[3], left, yGust, name);
             return;
         }
-        // Only the columns on screen.
-        android.graphics.Rect seen = c.getClipBounds();
-        int first = Math.max(0, (int) (seen.left / column) - 1);
-        int last = Math.min(hours.size(), (int) (seen.right / column) + 2);
-        for (int i = first; i < last; i++) {
+        // At most a day of columns, recorded once: scrolling moves them without drawing again.
+        for (int i = 0; i < hours.size(); i++) {
             Forecast.Hour h = hours.get(i);
             float x = column * i + column / 2;
             c.drawText(times[i], x, yTime, time);
