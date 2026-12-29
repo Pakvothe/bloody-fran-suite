@@ -295,6 +295,11 @@ public final class HomeLayer extends Layer {
             float fs = SIZES[Math.min(i, SIZES.length - 1)] * s * narrow * k;
             boolean sub = i < todayText.length && todayText[i] != null;
             float rh = rowHeight(fs, sub);
+            // Before anything else: a row that does not fit is still faded and drawn, even if it never fitted.
+            if (rows[i] == null) {
+                rows[i] = new RenderNode("home.row");
+                rows[i].setHasOverlappingRendering(false);
+            }
             if (!expanded && (hidden > 0 || y - rh < top)) {
                 hidden++;
                 hit[i].setEmpty();
@@ -306,10 +311,6 @@ public final class HomeLayer extends Layer {
             baseY[i] = y;
             hit[i].set(x0, y, x0 + colW, y + rh);
             int rw = (int) colW, rhi = (int) rh;
-            if (rows[i] == null) {
-                rows[i] = new RenderNode("home.row");
-                rows[i].setHasOverlappingRendering(false);
-            }
             rows[i].setPosition(0, 0, rw, rhi);
             rows[i].setTranslationX(x0);
             rows[i].setTranslationY(y + (expanded ? scroll : 0));
