@@ -18,7 +18,8 @@ Red means what is active, chosen, or the next step. It is not decoration.
 |---|---|---|---|
 | `bg` | `#09090B` | `#E7E6E3` | Behind everything |
 | `surface` | `#111113` | `#F1F0EE` | Sheets, bottom tabs, quiet keys |
-| `surface_high` | `#1C1C1F` | `#FCFCFB` | Cards and what is touched |
+| `card` | `#141417` | `#FCFCFB` | Cards that hold controls |
+| `surface_high` | `#1C1C1F` | `#FCFCFB` | What is touched |
 | `hairline` | `#2A2A2F` | `#D3D1CD` | Lines between rows |
 | `stroke` | none | `#8A8680` | Border of what is touched, only when light |
 | `text` | `#FAFAFA` | `#1A1918` | What leads |

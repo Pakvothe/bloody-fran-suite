@@ -1,0 +1,169 @@
+namespace alarm
+
+priv fn run(op: u32, input: str) -> str {
+    answer(op, input) catch { Error.Bad => return "bad" }
+}
+
+priv fn table(op: u32, rows: [(str, str)]) {
+    for r in rows {
+        let got = run(op, r.0)
+        if got != r.1 { let _ = dbg("${r.0} -> $got, want ${r.1}") }
+        assert got == r.1
+    }
+}
+
+test "civil dates go both ways for centuries" {
+    assert epoch_day(Date { year: 1970, month: 1, day: 1 }) == 0
+    assert epoch_day(Date { year: 2000, month: 3, day: 1 }) == 11017
+    let y: i64 = 1970
+    let m: i64 = 1
+    let d: i64 = 1
+    for day in 0..60000 {
+        let at = date_of(day.to_i64())
+        assert at.year == y && at.month == m && at.day == d
+        assert epoch_day(at) == day.to_i64()
+        let leap: bool = y % 4 == 0 && (y % 100 != 0 || y % 400 == 0)
+        let length: i64 = if m == 2 { if leap { 29 } else { 28 } } else if m == 4 || m == 6 || m == 9 || m == 11 { 30 } else { 31 }
+        d += 1
+        if d > length {
+            d = 1
+            m += 1
+        }
+        if m > 12 {
+            m = 1
+            y += 1
+        }
+    }
+}
+
+test "weekdays" {
+    assert weekday(epoch_day(Date { year: 2026, month: 12, day: 29 })) == 1
+    assert weekday(epoch_day(Date { year: 2024, month: 2, day: 29 })) == 3
+    assert weekday(-1) == 2
+}
+
+// 2026-12-29 is a Tuesday; minute 420 is 7:00.
+test "one-off alarms and the current minute" {
+    table(2, [
+        ("2026 12 29 419 420 0 0", "2026 12 29 20816")
+        ("2026 12 29 420 420 0 0", "2026 12 30 20817")
+        ("2026 12 29 421 420 0 0", "2026 12 30 20817")
+        ("2026 12 29 -1 0 0 0", "2026 12 29 20816")
+        ("2026 12 29 1440 1439 0 0", "2026 12 30 20817")
+        ("2026 12 31 1000 420 0 0", "2027 1 1 20819")
+        ("2027 1 31 1000 420 0 0", "2027 2 1 20850")
+        ("2027 2 28 1000 420 0 0", "2027 3 1 20878")
+        ("2028 2 28 1000 420 0 0", "2028 2 29 21243")
+        ("2100 2 28 1000 420 0 0", "2100 3 1 47541")
+        ("2000 2 28 1000 420 0 0", "2000 2 29 11016")
+    ])
+}
+
+test "repeating and skipped alarms" {
+    table(2, [
+        // Mondays only, asked on a Tuesday.
+        ("2026 12 29 0 420 1 0", "2027 1 4 20822")
+        // Tuesdays, later today.
+        ("2026 12 29 0 420 2 0", "2026 12 29 20816")
+        // Tuesdays, just passed: a week later.
+        ("2026 12 29 420 420 2 0", "2027 1 5 20823")
+        // Skipping today's ring.
+        ("2026 12 29 0 420 2 20816", "2027 1 5 20823")
+        // Every day, with tomorrow skipped after today's ring.
+        ("2026 12 29 500 420 127 20817", "2026 12 31 20818")
+        // A skip in the past does nothing.
+        ("2026 12 29 0 420 127 20000", "2026 12 29 20816")
+        // A skipped one-off moves a day.
+        ("2026 12 29 0 420 0 20816", "2026 12 30 20817")
+    ])
+}
+
+test "every mask and weekday rings on a chosen day within two weeks" {
+    for mask in 0..128 {
+        for start in 0..7 {
+            let today: i64 = 20816 + start.to_i64()
+            let day: i64 = next_day(today, 500, 420, mask.to_i64(), 0)
+            assert day > today && day <= today + 7
+            if mask > 0 {
+                assert on_weekday(mask.to_i64(), weekday(day))
+                for d in today + 1..day { assert !on_weekday(mask.to_i64(), weekday(d)) }
+            }
+            let again: i64 = next_day(today, 500, 420, mask.to_i64(), day)
+            assert again > day && again <= day + 7
+        }
+    }
+}
+
+test "bad next requests" {
+    table(2, [("", "bad"), ("2026 13 1 0 0 0 0", "bad"), ("2026 1 1 0 1440 0 0", "bad"), ("2026 1 1 0 0 128 0", "bad"), ("a b c d e f g", "bad"), ("2026 1 1 0 0 0 999999999999999999", "bad")])
+}
+
+test "time until a ring" {
+    table(3, [("0", "0 0 0"), ("1", "0 0 1"), ("60000", "0 0 1"), ("60001", "0 0 2"), ("26400000", "0 7 20"), ("90000000", "1 1 0"), ("-5", "0 0 0"), ("x", "bad")])
+}
+
+test "countdown survives a reboot" {
+    // Same boot: the steady clock wins even if the user moved the wall clock.
+    table(4, [("5000 100000 3 1000 999999 3", "4000"), ("5000 100000 3 1000 90000 4", "10000"), ("5000 100000 3 1000 200000 4", "-100000"), ("1 2", "bad")])
+    table(5, [("500 1000 0 1 3000 0 1", "2500"), ("500 1000 10000 1 50 12000 2", "2500"), ("500 1000 10000 1 50 2000 2", "500")])
+}
+
+test "durations" {
+    table(6, [
+        ("0 0", "00:00"), ("0 1", "00:01"), ("0 1000", "00:01"), ("0 59001", "01:00"), ("0 3600000", "1:00:00"), ("0 3599999", "1:00:00")
+        ("0 -10", "00:00"), ("1 0", "00:00.00"), ("1 65439", "01:05.43"), ("1 3661009", "1:01:01.00"), ("1 999", "00:00.99")
+    ])
+}
+
+test "lap statistics" {
+    table(7, [
+        ("", "-1 -1"), ("1000", "-1 -1\n1000"), ("1000 1500 4000", "1 2\n1000\n500\n2500"), ("100 200", "-1 -1\n100\n100")
+        ("100 50", "1 0\n100\n0"), ("a", "bad")
+    ])
+}
+
+test "city search ignores accents and ranks the start first" {
+    assert fold("São Paulo") == "sao paulo"
+    assert fold("BOGOTÁ Zürich Łódź") == "bogota zurich lodz"
+    assert fold("America/Argentina/Buenos_Aires") == "america argentina buenos aires"
+    assert fold("Москва") == "москва"
+    let names: str = "\nNew York\nYork\nBogotá\nPortsyork"
+    assert run(8, "york$names") == "1\n0\n3"
+    assert run(8, "BOGOTA$names") == "2"
+    assert run(8, "zzz$names") == ""
+    assert run(8, "$names") == "0\n1\n2\n3"
+    assert run(8, "x") == ""
+}
+
+test "loading keeps good lines and drops damaged ones" {
+    let alarm: str = "A\t1\t420\t31\t1\t0\t1\t0\t10\t123\t0\t\tWork"
+    let timer: str = "T\t2\t60000\t60000\t0\t0\t0\t0\tEggs"
+    let watch: str = "S\t0\t500\t0\t0\t0\t100 300"
+    let city: str = "C\tEurope/Madrid"
+    let all: str = "$alarm\n$timer\n$watch\n$city"
+    assert run(1, all) == "0\n$all"
+    assert run(1, "$all\ngarbage\nA\t1\t420\nA\tx\t420\t31\t1\t0\t1\t0\t10\t1\t0\t\t\nS\t0\t500\t0\t0\t0\tq") == "4\n$all"
+    assert run(1, "") == "0"
+    assert run(1, "A\t1\t9999\t999\t7\t0\t1\t0\t0\t-5\t0\t\t") == "0\nA\t1\t1439\t127\t1\t0\t1\t0\t1\t0\t0\t\t"
+    let long: str = "C\t"
+    for _ in 0..3000 { long.push("é") }
+    assert run(1, long).len() <= 1004
+    let many: str = ""
+    for _ in 0..300 {
+        many.push(city)
+        many.push("\n")
+    }
+    assert run(1, many).starts_with("100\n")
+}
+
+test "random input never traps" (seed: u64) {
+    let out = std.bytes.Bytes.new()
+    let state: u64 = seed + 1
+    let pieces: [str; 16] = ["A", "T", "S", "C", "\t", "\t", "\t", "\n", " ", "1", "9", "-", "0", "é", "x", "99999999999999"]
+    for _ in 0..600 {
+        state = state * 48271 % 2147483647
+        out.push_str(pieces[state % 16])
+    }
+    let text = out.to_str() catch { _ => "" }
+    for op in 0..10 { let _ = run(op.to_u32(), text) }
+}
