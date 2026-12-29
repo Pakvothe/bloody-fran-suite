@@ -7,4 +7,8 @@
     <string name="share">Compartilhar</string>
     <string name="search">Buscar</string>
     <string name="settings">Configurações</string>
+    <string name="about">Sobre</string>
+    <string name="about_by">Desenvolvido por Fran (Pakvothe)</string>
+    <string name="about_suite">Faz parte da Bloody Fran Suite: apps pequenos e rápidos, sem anúncios nem rastreamento.</string>
+    <string name="about_github">Ver no GitHub</string>
 </resources>

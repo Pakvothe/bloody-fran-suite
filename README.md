@@ -6,7 +6,7 @@ They run on Android 10 or newer, including 32-bit phones with 1 GB of memory.
 
 | App | What it does | Status |
 |---|---|---|
-| [Bloody Calculator](calculator/) | Classic and scientific, with history | 0.1.0 |
+| [Bloody Calculator](calculator/) | Classic and scientific, with history | 0.1.2 |
 | Bloody Files | Browse, search, copy, move, delete, find what takes space | In progress |
 | Bloody Notes | Notes and checklists | In progress |
 | Bloody Alarm | Alarms, timer, stopwatch | In progress |

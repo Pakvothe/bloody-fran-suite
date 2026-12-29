@@ -1,6 +1,6 @@
 # Bloody Calculator
 
-Classic and scientific calculator. 332 KB on 64-bit phones, 508 KB on 32-bit ones. It asks for no permissions.
+Classic and scientific calculator. 332 KB on 64-bit phones, 512 KB on 32-bit ones. It asks for no permissions.
 
 - The answer appears while you type; the cursor moves anywhere in the expression.
 - Sums, products and whole powers are exact decimals of 28 digits: `0.1 + 0.2` is `0.3`, and `1 ÷ 3 =`, then `× 3 =`, is `1`.
@@ -9,6 +9,7 @@ Classic and scientific calculator. 332 KB on 64-bit phones, 508 KB on 32-bit one
 - History of the last 300 calculations. Tap one to use its result; hold it to edit it.
 - Hold the answer to copy it, and hold backspace to clear.
 - English, Spanish and Portuguese. Light and dark.
+- "ⓘ" says who made it and links to the code.
 
 `2π` and `2(3+4)` multiply. `-2^2` is `-4`. Results show up to 15 significant digits.
 

@@ -13,6 +13,7 @@ BLOOD=${BLOOD:-$HOME/.blood/toolchains/v$BLOOD_VERSION/blood}
 if [ -n "${BLOOD_ENV:-}" ]; then . "$BLOOD_ENV"; fi
 # Always the NDK compiler: system Clang 23.1.5 miscompiles some loops.
 export BLOOD_CC=$NDKBIN/clang
+export BLOOD_WASM_LD=${BLOOD_WASM_LD:-$NDKBIN/wasm-ld}
 
 # wasm2c, for the 32-bit builds.
 WABT_VERSION=1.0.42

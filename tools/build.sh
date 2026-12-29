@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # build.sh APP: signed APKs in out/, one for 64-bit phones (arm64) and one for 32-bit (armv7).
+# EMULATOR=1 adds one for x86_64 emulators, with the same core as the 32-bit one.
 # Signs with BLOODY_KEYSTORE and the password in BLOODY_KEY_FILE; without them, with a throwaway debug key.
 set -euo pipefail
 . "$(dirname "$0")/env.sh"; A=$1; D=$ROOT/$A; PKG=ar.fran.bloody.$A
@@ -12,12 +13,14 @@ CFLAGS="-shared -fPIC -O2 -Wall -Wno-unused-function -Wl,-z,max-page-size=16384 
   "$NDKBIN/aarch64-linux-android29-clang" $CFLAGS -I"$T/direct" -I"$J" "$J/bridge.c" "$J/core_direct.c" \
     -L"$T/arm64/lib/arm64-v8a" -lcore -o "$T/arm64/lib/arm64-v8a/libbridge.so" ) > "$T/arm64.log" 2>&1 & P1=$!
 ( set -e; mkdir "$T/wasm"; core_wasm "$A" "$T/wasm"
-  "$NDKBIN/armv7a-linux-androideabi29-clang" $CFLAGS -mthumb $WASM_FLAGS -I"$T/wasm" -I"$J" "$J/bridge.c" "$J/core_wasm.c" \
-    "$T/wasm/blood_core_wasm.c" $WASM_SOURCES -lm -o "$T/armv7/lib/armeabi-v7a/libbridge.so" ) > "$T/armv7.log" 2>&1 & P2=$!
+  wasm_lib() { "$NDKBIN/$1-clang" $CFLAGS ${3:-} $WASM_FLAGS -I"$T/wasm" -I"$J" "$J/bridge.c" "$J/core_wasm.c" \
+    "$T/wasm/blood_core_wasm.c" $WASM_SOURCES -lm -o "$2/libbridge.so"; }
+  wasm_lib armv7a-linux-androideabi29 "$T/armv7/lib/armeabi-v7a" -mthumb
+  if [ "${EMULATOR:-}" ]; then mkdir -p "$T/x86_64/lib/x86_64"; wasm_lib x86_64-linux-android29 "$T/x86_64/lib/x86_64"; fi ) > "$T/armv7.log" 2>&1 & P2=$!
 ( set -e
   "$TOOLS/aapt2" compile --dir "$ROOT/common/res" -o "$T/common.zip"
   "$TOOLS/aapt2" compile --dir "$D/res" -o "$T/app.zip"
-  for abi in arm64:2 armv7:1; do
+  for abi in arm64:2 armv7:1 ${EMULATOR:+x86_64:3}; do
     "$TOOLS/aapt2" link -I "$PLATFORM" --manifest "$D/AndroidManifest.xml" --min-sdk-version 29 --target-sdk-version 36 \
       --version-code $((VERSION_CODE * 10 + ${abi#*:})) --version-name "$VERSION_NAME" --auto-add-overlay --java "$T/gen" \
       --extra-packages ar.fran.bloody --proguard "$T/manifest.pro" -o "$T/${abi%:*}.apk" "$T/common.zip" "$T/app.zip"
@@ -36,7 +39,7 @@ if [ ! -f "$KEY" ] || [ ! -f "$PASS" ]; then
   KEY=$ROOT/.cache/debug.jks; PASS=$ROOT/.cache/debug.pass; echo "no release key: signing with a debug key"
   if [ ! -f "$KEY" ]; then echo debugdebug > "$PASS"; "$JDK/bin/keytool" -genkeypair -keystore "$KEY" -storepass:file "$PASS" -alias bloody -keyalg EC -groupname secp256r1 -validity 10000 -dname CN=debug 2>/dev/null; fi
 fi
-for abi in arm64 armv7; do
+for abi in arm64 armv7 ${EMULATOR:+x86_64}; do
   (cd "$T/dex" && zip -q "$T/$abi.apk" classes*.dex); (cd "$T/$abi" && zip -q -0 -r "$T/$abi.apk" lib)
   "$TOOLS/zipalign" -f -P 16 4 "$T/$abi.apk" "$T/$abi-aligned.apk"
   out=$O/bloody-$A-$VERSION_NAME-$abi.apk

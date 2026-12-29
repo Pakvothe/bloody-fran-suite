@@ -1,11 +1,17 @@
 package ar.fran.bloody;
 
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.ActivityNotFoundException;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
+import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.content.res.ColorStateList;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
+import android.net.Uri;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
@@ -15,6 +21,27 @@ import android.widget.Toast;
 /** Small pieces shared by the screens, built in code: no layout files to inflate. */
 public final class Ui {
     private Ui() {}
+
+    private static final String GITHUB = "https://github.com/Pakvothe/bloody-fran-suite";
+
+    /** Who made the app, its version and where the code is. Every app must offer it. */
+    public static void about(Activity a) {
+        String version = "";
+        try {
+            version = " " + a.getPackageManager().getPackageInfo(a.getPackageName(), 0).versionName;
+        } catch (PackageManager.NameNotFoundException ignored) { /* our own package always exists */ }
+        new AlertDialog.Builder(a)
+                .setTitle(a.getApplicationInfo().loadLabel(a.getPackageManager()) + version)
+                .setMessage(a.getString(R.string.about_by) + "\n\n" + a.getString(R.string.about_suite))
+                .setPositiveButton(R.string.ok, null)
+                .setNeutralButton(R.string.about_github, (d, w) -> {
+                    try {
+                        a.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(GITHUB)));
+                    } catch (ActivityNotFoundException e) {
+                        copy(a, GITHUB);
+                    }
+                }).show();
+    }
 
     public static int dp(Context c, float v) {
         return Math.round(v * c.getResources().getDisplayMetrics().density);
@@ -36,6 +63,12 @@ public final class Ui {
         t.setTextSize(TypedValue.COMPLEX_UNIT_SP, sp);
         t.setTextColor(c.getColor(colorRes));
         return t;
+    }
+
+    /** Shrinks the text to fit a view of fixed size, for small screens and large fonts. */
+    public static void fit(TextView t, int maxSp) {
+        t.setMaxLines(1);
+        t.setAutoSizeTextTypeUniformWithConfiguration(9, Math.max(10, maxSp), 1, TypedValue.COMPLEX_UNIT_SP);
     }
 
     /** A text button; at least 48dp tall, readable by TalkBack through {@code description}. */

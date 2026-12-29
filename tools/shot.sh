@@ -6,6 +6,11 @@
 set -euo pipefail
 . "$(dirname "$0")/env.sh"; S=${BLOODY_DEVICE:-$(adb devices | awk '$2=="device"{print $1; exit}')}
 SC=${SCRCPY:-$ROOT/.cache/scrcpy/scrcpy}; T=$(mktemp -d); trap 'rm -rf "$T"' EXIT; LIM=${LIMIT:-14}; export ADB=$(command -v adb)
+EMU=$(adb -s "$S" shell getprop ro.kernel.qemu < /dev/null | tr -d '\r')
+# A virtual display takes the keyboard away from whoever is typing on a real phone.
+if [ "$EMU" != 1 ] && [ -z "${PHONE_IS_FREE:-}" ] && adb -s "$S" shell dumpsys power < /dev/null | grep -q "mWakefulness=Awake"; then
+  echo "the phone is in use: try later"; exit 75
+fi
 exec 9> "$ROOT/.cache/phone.lock"; flock 9   # one app at a time on the phone
 timeout $((LIM + 20)) env -u LD_LIBRARY_PATH "$SC" -s "$S" --no-window --no-audio --no-clipboard-autosync \
   --new-display="${4:-1080x2340/420}" --no-vd-system-decorations --start-app="${PKG:-ar.fran.bloody.$1}" --record="$T/v.mp4" --time-limit="$LIM" > "$T/log" 2>&1 & P=$!

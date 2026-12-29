@@ -25,6 +25,8 @@ import java.text.DecimalFormatSymbols;
 
 public final class CalculatorActivity extends BloodyActivity {
     private static final int MAX_LENGTH = 400;
+    private static final java.util.List<String> NAMES = java.util.Arrays.asList("sin", "cos", "tan", "asin", "acos", "atan",
+            "sinh", "cosh", "tanh", "ln", "log", "abs", "exp", "sqrt", "e");
 
     private SharedPreferences prefs;
     private History history;
@@ -35,7 +37,7 @@ public final class CalculatorActivity extends BloodyActivity {
     private LinearLayout pad;
     private FrameLayout lower;
     private View historyPanel;
-    private boolean degrees, inverse, hyperbolic, landscape;
+    private boolean degrees, inverse, hyperbolic, landscape, compact;
     private TextView[] trig;
     private TextView inverseKey, hyperbolicKey, lnKey, logKey, rootKey;
     // The answer on screen and all its digits, to keep calculating without the rounding.
@@ -54,6 +56,8 @@ public final class CalculatorActivity extends BloodyActivity {
         precise = prefs.getString("precise", "");
         memory = prefs.getString("memory", "0");
         landscape = getResources().getConfiguration().orientation == Configuration.ORIENTATION_LANDSCAPE;
+        // A phone on its side; a tablet has room for full-size keys.
+        compact = landscape && getResources().getConfiguration().screenHeightDp < 500;
         setScreen(build());
         input.setText(prefs.getString("input", "").replace('.', decimal));
         input.setSelection(input.length());
@@ -82,14 +86,15 @@ public final class CalculatorActivity extends BloodyActivity {
                 | android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE);
         input.setTypeface(new TextView(this).getTypeface());
         input.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
-        input.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(MAX_LENGTH)});
+        input.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(MAX_LENGTH),
+                CalculatorActivity::onlyMath});
         input.setPadding(dp(20), dp(8), dp(20), 0);
         input.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
             @Override public void onTextChanged(CharSequence s, int a, int b, int c) {}
             @Override public void afterTextChanged(Editable s) { changed(); }
         });
-        root.addView(input, new LinearLayout.LayoutParams(-1, 0, landscape ? 2 : 3));
+        root.addView(input, new LinearLayout.LayoutParams(-1, 0, compact ? 2 : 3));
 
         preview = Ui.text(this, "", 26, R.color.text_dim);
         preview.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
@@ -101,11 +106,11 @@ public final class CalculatorActivity extends BloodyActivity {
             if (preview.length() > 0) Ui.copy(this, preview.getText());
             return true;
         });
-        root.addView(preview, new LinearLayout.LayoutParams(-1, dp(landscape ? 32 : 48)));
+        root.addView(preview, new LinearLayout.LayoutParams(-1, dp(compact ? 32 : 48)));
 
         LinearLayout bar = new LinearLayout(this);
         bar.setPadding(dp(8), 0, dp(8), 0);
-        bar.addView(tool("↺", R.string.history, v -> showHistory(historyPanel == null)));
+        bar.addView(tool("⟲", R.string.history, v -> showHistory(historyPanel == null)));
         if (!landscape) bar.addView(tool("ƒ(x)", R.string.scientific, v -> toggleScientific()));
         angle = tool("", R.string.scientific, v -> {
             degrees = !degrees;
@@ -114,14 +119,9 @@ public final class CalculatorActivity extends BloodyActivity {
         });
         bar.addView(angle);
         showAngle();
+        bar.addView(tool("ⓘ", R.string.about, v -> Ui.about(this)));
         bar.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1));
-        TextView back = tool("⌫", R.string.backspace, v -> backspace());
-        back.setOnLongClickListener(v -> {
-            input.setText("");
-            return true;
-        });
-        bar.addView(back);
-        root.addView(bar, new LinearLayout.LayoutParams(-1, dp(landscape ? 40 : 52)));
+        root.addView(bar, new LinearLayout.LayoutParams(-1, dp(compact ? 40 : 52)));
 
         lower = new FrameLayout(this);
         pad = new LinearLayout(this);
@@ -139,19 +139,20 @@ public final class CalculatorActivity extends BloodyActivity {
 
     private TextView tool(String label, int description, View.OnClickListener click) {
         TextView t = Ui.button(this, label, 18, R.color.text_dim, 0, getString(description), click);
-        t.setPadding(dp(14), 0, dp(14), 0);
+        t.setPadding(dp(10), 0, dp(10), 0);
         t.setLayoutParams(new LinearLayout.LayoutParams(-2, -1));
         return t;
     }
 
     private TextView key(ViewGroup to, String label, float sp, int textColor, int background, View.OnClickListener click) {
-        TextView t = Ui.button(this, label, landscape ? Math.min(sp, 18) : sp, textColor, background, null, v -> {
+        TextView t = Ui.button(this, label, compact ? Math.min(sp, 18) : sp, textColor, background, null, v -> {
             v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
             click.onClick(v);
         });
         t.setMinHeight(0);
         t.setMinWidth(0);
-        t.setSingleLine();
+        t.setPadding(dp(2), 0, dp(2), 0);
+        Ui.fit(t, (int) (compact ? Math.min(sp, 18) : sp));
         to.addView(t);
         return t;
     }
@@ -159,14 +160,19 @@ public final class CalculatorActivity extends BloodyActivity {
     private View buildBasic() {
         KeyGrid g = new KeyGrid(this, 4, dp(8));
         key(g, "C", 24, R.color.accent, R.color.surface_high, v -> input.setText("")).setContentDescription(getString(R.string.clear));
-        key(g, "( )", 24, R.color.text, R.color.surface_high, v -> parenthesis());
+        TextView back = key(g, "⌫", 26, R.color.accent, R.color.surface_high, v -> backspace());
+        back.setContentDescription(getString(R.string.backspace));
+        back.setOnLongClickListener(v -> {
+            input.setText("");
+            return true;
+        });
         key(g, "%", 24, R.color.text, R.color.surface_high, v -> insert("%"));
         operator(g, "÷");
         for (String row : new String[]{"789×", "456−", "123+"}) {
             for (int i = 0; i < 3; i++) digit(g, row.charAt(i));
             operator(g, row.substring(3));
         }
-        key(g, "±", 26, R.color.text, R.color.surface, v -> changeSign());
+        key(g, "( )", 24, R.color.text, R.color.surface, v -> parenthesis());
         digit(g, '0');
         key(g, String.valueOf(decimal), 28, R.color.text, R.color.surface, v -> point());
         key(g, "=", 30, R.color.on_accent, R.color.accent, v -> equals()).setContentDescription(getString(R.string.equals));
@@ -221,7 +227,7 @@ public final class CalculatorActivity extends BloodyActivity {
         small(g, "MR", v -> insert(memory.replace('-', '−').replace('.', decimal)));
         small(g, "M+", v -> remember("+"));
         small(g, "M−", v -> remember("-"));
-        small(g, "x³", v -> insert("^3"));
+        small(g, "±", v -> changeSign());
         small(g, "10ˣ", v -> insert("10^("));
         return g;
     }
@@ -249,6 +255,26 @@ public final class CalculatorActivity extends BloodyActivity {
     }
 
     // Typing
+
+    /** Keyboards and the clipboard can bring any text: keep what the calculator understands. */
+    private static CharSequence onlyMath(CharSequence s, int from, int to, android.text.Spanned d, int a, int b) {
+        StringBuilder out = new StringBuilder();
+        for (int i = from; i < to; i++) {
+            char c = s.charAt(i);
+            if (c == '*') c = '×';
+            else if (c == '/') c = '÷';
+            else if (c == '-') c = '−';
+            if (c >= '0' && c <= '9' || "+−×÷^!%().,πe√∛E".indexOf(c) >= 0) out.append(c);
+            else if (c >= 'a' && c <= 'z') {
+                int end = i;
+                while (end < to && s.charAt(end) >= 'a' && s.charAt(end) <= 'z') end++;
+                String name = s.subSequence(i, end).toString();
+                if (NAMES.contains(name)) out.append(name);
+                i = end - 1;
+            }
+        }
+        return out.toString().contentEquals(s.subSequence(from, to)) ? null : out;
+    }
 
     private void insert(String s) {
         int a = Math.max(0, Math.min(input.getSelectionStart(), input.getSelectionEnd()));
@@ -353,7 +379,7 @@ public final class CalculatorActivity extends BloodyActivity {
     private void changed() {
         if (preview == null) return;
         int n = input.length();
-        input.setTextSize(TypedValue.COMPLEX_UNIT_SP, landscape ? 28 : n < 12 ? 52 : n < 20 ? 40 : n < 40 ? 30 : 24);
+        input.setTextSize(TypedValue.COMPLEX_UNIT_SP, compact ? 28 : n < 12 ? 52 : n < 20 ? 40 : n < 40 ? 30 : 24);
         preview.setTextColor(getColor(R.color.text_dim));
         String text = canonical();
         String[] r = text.isEmpty() ? null : evaluate(text, new int[1]);
