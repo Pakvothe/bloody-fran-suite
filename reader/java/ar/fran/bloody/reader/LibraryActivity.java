@@ -276,6 +276,8 @@ public final class LibraryActivity extends BloodyActivity {
                 float k = Math.max(w / (float) image.getWidth(), h / (float) image.getHeight());
                 float iw = image.getWidth() * k, ih = image.getHeight() * k;
                 source.set((w - iw) / 2, (h - ih) / 2, (w + iw) / 2, (h + ih) / 2);
+                // Opaque: the colour used last is the see-through one of the edge.
+                paint.setColor(0xFF000000);
                 canvas.drawBitmap(image, null, source, paint);
             } else {
                 paint.setColor(getColor(R.color.surface_high));
@@ -355,7 +357,9 @@ public final class LibraryActivity extends BloodyActivity {
             bar.addView(done, new LinearLayout.LayoutParams(0, -1, 0));
             bar.addView(left, new LinearLayout.LayoutParams(0, -1, 1));
             column.addView(bar, new LinearLayout.LayoutParams(-1, Ui.dp(c, 4)));
-            card.addView(column, new LinearLayout.LayoutParams(0, -1, 1));
+            // As tall as the cover, and taller when large letters need it.
+            column.setMinimumHeight(Ui.dp(c, narrow ? 114 : 144));
+            card.addView(column, new LinearLayout.LayoutParams(0, -2, 1));
             card.setFocusable(true);
             int most = Ui.dp(c, 640);
             addView(card, new FrameLayout.LayoutParams(c.getResources().getConfiguration().screenWidthDp > 660 ? most : -1, -2,
