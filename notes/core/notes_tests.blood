@@ -1,0 +1,126 @@
+namespace notes
+
+priv fn check(got: str, want: str) {
+    if got != want { let _ = dbg("got [$got] want [$want]") }
+    assert got == want
+}
+
+priv fn ran(op: u32, text: str) -> str {
+    let r = run(op, text) catch {
+        Error.Bad => return "bad"
+        Error.Missing => return "none"
+    }
+    r
+}
+
+test "summaries" {
+    check(ran(0, "\n  Shopping  \nmilk\n\neggs"), "Shopping\nmilk\neggs")
+    check(ran(0, "- [ ] milk\n- [x] eggs\n- [ ] "), "milk\n☑ eggs")
+    check(ran(0, ""), "\n")
+    check(ran(0, "   \n\n"), "\n")
+    check(ran(0, "a\tb\r\nc\r\n"), "a b\nc")
+}
+
+test "search folds accents and case" {
+    check(ran(1, "0\ncancion\nMi CANCIÓN favorita"), "3 10\nMi CANCIÓN favorita")
+    check(ran(1, "0\nÑAN\nel ñandú"), "3 6\nel ñandú")
+    check(ran(1, "0\ncafe\ncafe\u{301}"), "0 4\ncafe\u{301}")
+    check(ran(1, "0\nfav mi\nmi favorita"), "0 2 3 6\nmi favorita")
+    check(ran(1, "0\nzzz\nhola"), "none")
+    check(ran(1, "0\nhola zzz\nhola"), "none")
+    check(ran(1, "0\n\nhola"), "none")
+    check(ran(1, "0\nx\n😀 x"), "3 4\n😀 x")
+    check(ran(1, "1\nmilk\n- [ ] milk"), "0 4\nmilk")
+    check(ran(1, "1\n[\n- [ ] milk"), "none")
+    check(ran(1, "nothing"), "bad")
+}
+
+test "snippet of a long body" {
+    let body: str = "uno dos tres cuatro cinco seis siete ocho nueve diez once doce trece catorce quince dieciseis diecisiete dieciocho diecinueve veinte veintiuno veintidos veintitres"
+    let r = ran(1, "0\ndiecisiete\n$body")
+    assert r.contains("…")
+    assert r.contains("diecisiete")
+}
+
+test "checklist format" {
+    check(ran(2, "- [x] a\n- [ ] b\nplain\n\n- [X] "), "\n0\tb\n0\tplain\n1\ta\n1\t\n")
+    check(ran(2, "Shop\n\n- [ ] milk"), "Shop\n0\tmilk\n")
+    check(ran(2, "Shop\n- [ ] milk"), "Shop\n0\tmilk\n")
+    check(ran(2, "Shop"), "Shop\n")
+    check(ran(2, ""), "\n")
+    check(ran(3, "Shop\n0\tmilk\n1\teggs\n"), "Shop\n\n- [ ] milk\n- [x] eggs")
+    check(ran(3, "\n0\t\n"), "- [ ] ")
+    check(ran(3, "\nbroken"), "bad")
+    check(ran(3, ran(2, "T\n\n- [ ] a\tb\n- [x] c")), "T\n\n- [ ] a\tb\n- [x] c")
+}
+
+test "list and text conversions" {
+    check(ran(5, "milk\n- eggs\n\n• bread\n✓ ham"), "- [ ] milk\n- [ ] eggs\n- [ ] bread\n- [x] ham")
+    check(ran(5, "Shop\n\nmilk"), "Shop\n\n- [ ] milk")
+    check(ran(4, "Shop\n\n- [ ] milk\n- [x] ham"), "Shop\n\nmilk\n✓ ham")
+    check(ran(5, ran(4, "Shop\n\n- [ ] milk\n- [x] ham")), "Shop\n\n- [ ] milk\n- [x] ham")
+    check(ran(5, ""), "")
+}
+
+test "next occurrence" {
+    check(ran(6, "0 2027 1 5 9 30 2027 1 5 9 29"), "2027 1 5 9 30")
+    check(ran(6, "0 2027 1 5 9 30 2027 1 5 9 30"), "none")
+    check(ran(6, "1 2027 1 5 9 30 2027 2 28 9 30"), "2027 3 1 9 30")
+    check(ran(6, "1 2027 1 5 9 30 2028 2 28 10 0"), "2028 2 29 9 30")
+    check(ran(6, "1 2027 1 5 9 30 2027 1 1 0 0"), "2027 1 5 9 30")
+    check(ran(6, "2 2027 1 5 9 30 2027 1 5 9 30"), "2027 1 12 9 30")
+    check(ran(6, "2 2027 1 5 9 30 2027 1 20 0 0"), "2027 1 26 9 30")
+    check(ran(6, "2 2026 12 29 23 59 2027 1 4 0 0"), "2027 1 5 23 59")
+    check(ran(6, "3 2027 1 5 9 30 2027 1 5 9 30"), "bad")
+    check(ran(6, "1 2027 13 5 9 30 2027 1 5 9 30"), "bad")
+    check(ran(6, "1 2027"), "bad")
+    check(ran(6, "a b c"), "bad")
+}
+
+test "file names" {
+    check(file_name("a/b: c?"), "a b c")
+    check(file_name("  ..hidden.. "), "hidden")
+    check(file_name("///"), "note")
+    check(file_name("Año nuevo 🎉"), "Año nuevo 🎉")
+    assert file_name(std.text.repeat("é", 100)).len() == 120
+}
+
+test "export and import round trip" {
+    let meta: str = "100\t200\t1\t0\t0\t3\t2\t2027 1 5 9 30\t1"
+    let body: str = "Shop\n\n- [ ] milk\n---\nbloody: 1\n"
+    let file = ran(8, "$meta\n$body")
+    assert file.starts_with("---\nbloody: 1\ncreated: 100\n")
+    check(ran(9, file), "$meta\n$body")
+    check(ran(9, ran(8, "0\t0\t0\t0\t0\t0\t0\t\t0\n")), "0\t0\t0\t0\t0\t0\t0\t\t0\n")
+    check(ran(8, "1\t2\nx"), "bad")
+}
+
+test "foreign files are kept whole" {
+    check(ran(9, "---\ntitle: x\n---\nhi"), "0\t0\t0\t0\t0\t0\t0\t\t0\n---\ntitle: x\n---\nhi")
+    check(ran(9, "\u{FEFF}a\r\nb"), "0\t0\t0\t0\t0\t0\t0\t\t0\na\nb")
+    check(ran(9, "- [ ] a\n- [x] b\n"), "0\t0\t0\t0\t0\t0\t0\t\t1\n- [ ] a\n- [x] b\n")
+    check(ran(9, "---\nbloody: 1\ncreated: oops\n"), "0\t0\t0\t0\t0\t0\t0\t\t0\n---\nbloody: 1\ncreated: oops\n")
+}
+
+priv fn next_random(seed: u64) -> u64 {
+    (seed % 1000003) * 48271 % 2147483647
+}
+
+test "random input never traps" {
+    let pieces: [str] = ["a", "É", "\n", "\t", " ", "- [ ] ", "- [x]", "✓ ", "---", "bloody: 1", "\r", "😀", "0", "1", "2027", ":", "|", ".", "created", "type"]
+    let seed: u64 = 7
+    let out = std.bytes.Bytes.new()
+    for round in 0..600 {
+        let text: str = ""
+        if round % 3 == 0 { text = "0\nÉ a\n" }
+        if round % 5 == 0 { text = "---\nbloody: 1\n" }
+        seed = next_random(seed + round)
+        for _ in 0..seed % 40 {
+            seed = next_random(seed + 1)
+            text.push(pieces[seed % pieces.len()])
+        }
+        for op in 0..11 {
+            let _ = ran(op.to_u32(), text)
+        }
+    }
+}

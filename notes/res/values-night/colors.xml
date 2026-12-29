@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="label_1">#EF5350</color>
+    <color name="label_2">#FF9800</color>
+    <color name="label_3">#FDD835</color>
+    <color name="label_4">#66BB6A</color>
+    <color name="label_5">#42A5F5</color>
+    <color name="label_6">#AB47BC</color>
+    <color name="mark">#80A07800</color>
+</resources>
