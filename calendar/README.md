@@ -38,6 +38,10 @@ The app signs in nowhere and has no `INTERNET` permission. Android keeps the acc
 
 Closed, the app does nothing. With the widget, the system wakes it when the calendar changes, and one alarm that does not wake the phone redraws it at the end of the next event or at midnight. Reminders wake it only if switched on.
 
+## Measured
+
+Not yet measured on a real phone.
+
 ## Code
 
 - `core/`: month grid, side-by-side layout of overlapping events, rows of all-day bars, events by day, repetition rules (read, write, split, count), video-call links, search. The operations are listed at the top of `core/calendar.blood`.
