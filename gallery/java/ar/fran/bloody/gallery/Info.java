@@ -2,7 +2,6 @@ package ar.fran.bloody.gallery;
 
 import android.Manifest;
 import android.app.Activity;
-import android.app.AlertDialog;
 import android.content.ActivityNotFoundException;
 import android.content.ContentResolver;
 import android.content.Intent;
@@ -14,13 +13,18 @@ import android.net.Uri;
 import android.provider.MediaStore;
 import android.text.format.DateUtils;
 import android.text.format.Formatter;
+import android.widget.LinearLayout;
+import android.widget.TextView;
 import android.widget.Toast;
 
 import java.io.InputStream;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Locale;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
+import ar.fran.bloody.Sheet;
 import ar.fran.bloody.Ui;
 
 /** The details of one photo or video. The place is only read when asked for. */
@@ -46,19 +50,25 @@ final class Info {
         }
     }
 
+    /** What the sheet shows: rows of label and value, and the two numbers that lead. */
+    private static final class Facts {
+        final List<String[]> rows = new ArrayList<>();
+        String size, resolution;
+    }
+
     /** The query and the camera data are read off the main thread. */
     void show(Media m) {
         new Thread(() -> {
-            String text = describe(m);
+            Facts facts = describe(m);
             activity.runOnUiThread(() -> {
-                if (!activity.isDestroyed()) dialog(m, text);
+                if (!activity.isDestroyed()) sheet(m, facts);
             });
         }).start();
     }
 
-    private String describe(Media m) {
+    private Facts describe(Media m) {
         ContentResolver r = activity.getContentResolver();
-        StringBuilder t = new StringBuilder();
+        Facts t = new Facts();
         String name = null, folder = null;
         long size = 0, width = 0, height = 0, taken = m.time, duration = 0;
         try (Cursor c = r.query(m.uri, null, null, null, null)) {
@@ -78,35 +88,56 @@ final class Info {
         line(t, R.string.name, name);
         if (taken > 0) line(t, R.string.date, DateUtils.formatDateTime(activity, taken, DateUtils.FORMAT_SHOW_DATE
                 | DateUtils.FORMAT_SHOW_TIME | DateUtils.FORMAT_SHOW_YEAR | DateUtils.FORMAT_SHOW_WEEKDAY));
-        if (size > 0) line(t, R.string.size, Formatter.formatShortFileSize(activity, size));
-        if (width > 0 && height > 0) {
-            String mp = m.video ? "" : String.format(Locale.getDefault(), " (%.1f MP)", width * height / 1e6);
-            line(t, R.string.resolution, width + " × " + height + mp);
-        }
+        if (size > 0) t.size = Formatter.formatShortFileSize(activity, size);
+        if (width > 0 && height > 0) t.resolution = width + "×" + height;
         if (duration > 0) line(t, R.string.duration, PhotoGrid.time((int) duration));
         if (!m.video) camera(t, m.uri);
         if (folder != null) line(t, R.string.path, folder + (name == null ? "" : name));
-        return t.toString().trim();
+        return t;
     }
 
-    private void dialog(Media m, String text) {
-        AlertDialog.Builder d = new AlertDialog.Builder(activity)
-                .setTitle(R.string.details)
-                .setMessage(text)
-                .setPositiveButton(R.string.ok, null);
-        if (m.owned) d.setNeutralButton(R.string.show_place, (x, w) -> place(m));
-        d.show();
+    private void sheet(Media m, Facts facts) {
+        Sheet s = new Sheet(activity, activity.getString(R.string.details));
+        if (facts.size != null || facts.resolution != null) {
+            LinearLayout figures = new LinearLayout(activity);
+            figure(figures, facts.resolution, R.string.resolution);
+            figure(figures, facts.size, R.string.size);
+            s.view(figures);
+        }
+        LinearLayout card = Ui.card(activity);
+        for (String[] f : facts.rows) card.addView(Ui.row(activity, 0, f[1], f[0], null));
+        s.view(card);
+        if (m.owned) s.secondary(activity.getString(R.string.show_place), () -> place(m));
+        s.show();
     }
 
-    private void line(StringBuilder t, int label, String value) {
-        if (value != null) t.append(activity.getString(label)).append(": ").append(value).append('\n');
+    private void figure(LinearLayout into, String value, int label) {
+        if (value == null) return;
+        LinearLayout l = new LinearLayout(activity);
+        l.setOrientation(LinearLayout.VERTICAL);
+        l.setPadding(0, 0, Ui.dp(activity, 12), 0);
+        TextView v = Ui.figure(activity, value, 24);
+        Ui.fit(v, 24);
+        l.addView(v, new LinearLayout.LayoutParams(-1, -2));
+        l.addView(Ui.label(activity, activity.getString(label)));
+        into.addView(l, new LinearLayout.LayoutParams(0, -2, 1));
     }
 
-    private void camera(StringBuilder t, Uri uri) {
+    private void line(Facts t, int label, String value) {
+        if (value != null) t.rows.add(new String[] {activity.getString(label), value});
+    }
+
+    private void camera(Facts t, Uri uri) {
         try (InputStream in = activity.getContentResolver().openInputStream(uri)) {
             ExifInterface e = new ExifInterface(in);
             String make = e.getAttribute(ExifInterface.TAG_MAKE), model = e.getAttribute(ExifInterface.TAG_MODEL);
             if (model != null) line(t, R.string.camera, make == null || model.startsWith(make) ? model : make + " " + model);
+            // The store counts pixels as stored; a turned photo is seen the other way round.
+            int turned = e.getAttributeInt(ExifInterface.TAG_ORIENTATION, 1);
+            if (turned >= 5 && turned <= 8 && t.resolution != null) {
+                int x = t.resolution.indexOf('×');
+                t.resolution = t.resolution.substring(x + 1) + "×" + t.resolution.substring(0, x);
+            }
             StringBuilder s = new StringBuilder();
             double f = e.getAttributeDouble(ExifInterface.TAG_F_NUMBER, 0);
             double exposure = e.getAttributeDouble(ExifInterface.TAG_EXPOSURE_TIME, 0);
@@ -135,11 +166,12 @@ final class Info {
             return;
         }
         String where = String.format(Locale.ROOT, "%.6f, %.6f", at[0], at[1]);
-        new AlertDialog.Builder(activity)
-                .setTitle(R.string.place)
-                .setMessage(where)
-                .setNegativeButton(R.string.ok, null)
-                .setPositiveButton(R.string.open_map, (d, w) -> {
+        TextView figure = Ui.figure(activity, where, 24);
+        figure.setTextIsSelectable(true);
+        Ui.fit(figure, 24);
+        new Sheet(activity, activity.getString(R.string.place))
+                .view(figure)
+                .primary(activity.getString(R.string.open_map), () -> {
                     String q = where.replace(" ", "");
                     try {
                         activity.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("geo:" + q + "?q=" + q)));

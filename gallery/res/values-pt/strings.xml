@@ -72,8 +72,15 @@
         <item quantity="one">%d selecionado</item>
         <item quantity="other">%d selecionados</item>
     </plurals>
+    <string name="move">Mover</string>
+    <string name="favourite_word">Favorito</string>
+    <string name="allow">Permitir acesso</string>
+    <string name="save">Salvar</string>
+    <string name="broken">não pode ser exibida</string>
+    <string name="ratio">Proporção</string>
+    <string name="permanent">Não dá para desfazer.</string>
     <plurals name="delete_forever">
-        <item quantity="one">Excluir %d arquivo para sempre? Não dá para desfazer.</item>
-        <item quantity="other">Excluir %d arquivos para sempre? Não dá para desfazer.</item>
+        <item quantity="one">Excluir %d arquivo?</item>
+        <item quantity="other">Excluir %d arquivos?</item>
     </plurals>
 </resources>

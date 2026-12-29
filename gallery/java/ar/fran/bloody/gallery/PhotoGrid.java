@@ -61,7 +61,8 @@ final class PhotoGrid extends View {
     private boolean selectable = true;
 
     private final float density;
-    private final int gap;
+    private final int gap, margin, between;
+    private final android.graphics.drawable.Drawable heart, brokenMark;
     private int columns = 3, cell = 1, rowHeight = 1, headerHeight;
     private float photoCellDp, albumCellDp = 160;
     private int scroll;
@@ -88,10 +89,15 @@ final class PhotoGrid extends View {
         thumbs = new Thumbs(c, this);
         density = getResources().getDisplayMetrics().density;
         gap = Math.max(1, Ui.dp(c, 2));
+        margin = Ui.dp(c, 16);
+        between = Ui.dp(c, 12);
+        heart = Ui.icon(c, R.drawable.ic_heart_on, R.color.on_accent, 16);
+        brokenMark = Ui.icon(c, R.drawable.ic_broken, R.color.dim, 28);
         photoCellDp = c.getSharedPreferences("grid", 0).getFloat("cell", 118);
-        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        title.setTypeface(Ui.strong(c));
         title.setTextSize(sp(15));
         title.setColor(c.getColor(R.color.text));
+        small.setTypeface(Ui.mono(c));
         small.setTextSize(sp(13));
         scroller = new OverScroller(c);
         gestures = new GestureDetector(c, new Gestures());
@@ -205,9 +211,9 @@ final class PhotoGrid extends View {
         float dp = width / density;
         if (albums != null) {
             columns = Math.max(2, Math.round(dp / albumCellDp));
-            cell = (width - (columns + 1) * gap * 4) / columns;
+            cell = (width - 2 * margin - (columns - 1) * between) / columns;
             headerHeight = 0;
-            rowHeight = cell + (int) (title.getFontSpacing() + small.getFontSpacing()) + gap * 8;
+            rowHeight = cell + (int) (title.getFontSpacing() + small.getFontSpacing()) + margin + between / 2;
             rows = Core.layout(columns, rowHeight, 0, null, albums.length);
         } else {
             columns = Math.max(2, Math.min(Math.round(dp / photoCellDp), maxColumns(dp)));
@@ -255,7 +261,7 @@ final class PhotoGrid extends View {
         int r = rows.rowAt(at);
         int v = rows.value[r];
         if (v < 0) return -2 - (v & ~Core.HEADER);
-        int column = (int) (x / (albums != null ? getWidth() / columns : cell + gap));
+        int column = albums != null ? Math.max(0, (int) ((x - margin) / (cell + between))) : (int) (x / (cell + gap));
         int p = v + Math.min(column, columns - 1);
         return p < rows.end(r) ? p : -1;
     }
@@ -268,7 +274,7 @@ final class PhotoGrid extends View {
     }
 
     private void place(int position, int column, int top, RectF into) {
-        float x = albums != null ? gap * 4 + column * (cell + gap * 4) : column * (cell + gap);
+        float x = albums != null ? margin + column * (cell + between) : column * (cell + gap);
         float y = top - scroll;
         into.set(x, y, x + cell, y + rowHeight - (albums != null ? 0 : gap));
     }
@@ -380,8 +386,9 @@ final class PhotoGrid extends View {
         boolean video = library.video(index);
         Bitmap b = thumbs.get(library.id[index], video, cell);
         if (b == null) {
-            paint.setColor(getContext().getColor(R.color.surface));
+            paint.setColor(getContext().getColor(R.color.surface_high));
             canvas.drawRoundRect(into, corner, corner, paint);
+            if (thumbs.broken(library.id[index])) mark(canvas, brokenMark, into.centerX(), into.centerY());
         } else if (corner == 0) {
             from.set(0, 0, b.getWidth(), b.getHeight());
             canvas.drawBitmap(b, from, into, paint);
@@ -394,6 +401,13 @@ final class PhotoGrid extends View {
             canvas.drawBitmap(b, from, into, paint);
             canvas.restore();
         }
+    }
+
+    private static void mark(Canvas canvas, android.graphics.drawable.Drawable d, float cx, float cy) {
+        canvas.save();
+        canvas.translate(cx - d.getBounds().width() / 2f, cy - d.getBounds().height() / 2f);
+        d.draw(canvas);
+        canvas.restore();
     }
 
     private void drawItem(Canvas canvas, int p) {
@@ -417,12 +431,7 @@ final class PhotoGrid extends View {
             triangle(canvas, x - 11 * density, to.bottom - pad - small.getTextSize() * 0.35f, 4.5f * density, 0xFFFFFFFF);
             small.clearShadowLayer();
         }
-        if ((library.flags[i] & Library.FAVOURITE) != 0) {
-            small.setColor(0xFFFFFFFF);
-            small.setShadowLayer(3 * density, 0, 0, 0xFF000000);
-            canvas.drawText("♥", to.left + pad, to.bottom - pad, small);
-            small.clearShadowLayer();
-        }
+        if ((library.flags[i] & Library.FAVOURITE) != 0) mark(canvas, heart, to.left + pad + 8 * density, to.bottom - pad - 8 * density);
         if (selected > 0) {
             float cx = to.left + 14 * density, cy = to.top + 14 * density;
             paint.setColor(chosen ? getContext().getColor(R.color.accent) : 0x66000000);
@@ -457,8 +466,8 @@ final class PhotoGrid extends View {
         Library.Album a = albums[p];
         float x = to.left, y = to.top;
         to.bottom = y + cell;
-        picture(canvas, a.first, to, 12 * density);
-        float line = y + cell + gap * 2 - title.ascent();
+        picture(canvas, a.first, to, 14 * density);
+        float line = y + cell + 8 * density - title.ascent();
         title.setColor(getContext().getColor(R.color.text));
         if (albumNames[p] == null) {
             albumNames[p] = TextUtils.ellipsize(a.name, title, cell, TextUtils.TruncateAt.END).toString();

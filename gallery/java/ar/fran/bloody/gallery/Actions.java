@@ -2,7 +2,6 @@ package ar.fran.bloody.gallery;
 
 import android.Manifest;
 import android.app.Activity;
-import android.app.AlertDialog;
 import android.app.PendingIntent;
 import android.app.WallpaperManager;
 import android.content.ActivityNotFoundException;
@@ -19,7 +18,6 @@ import android.provider.MediaStore;
 import android.provider.OpenableColumns;
 import android.text.InputType;
 import android.widget.EditText;
-import android.widget.FrameLayout;
 import android.widget.ProgressBar;
 import android.widget.Toast;
 
@@ -28,6 +26,7 @@ import java.io.OutputStream;
 import java.util.ArrayList;
 import java.util.List;
 
+import ar.fran.bloody.Sheet;
 import ar.fran.bloody.Ui;
 
 /** What can be done to photos and videos. Asks Android for whatever permission each step needs. */
@@ -118,10 +117,9 @@ final class Actions {
     }
 
     private void confirmForever(int count, Runnable yes) {
-        new AlertDialog.Builder(activity)
-                .setMessage(activity.getResources().getQuantityString(R.plurals.delete_forever, count, count))
-                .setNegativeButton(R.string.cancel, null)
-                .setPositiveButton(R.string.delete, (d, w) -> yes.run())
+        new Sheet(activity, activity.getResources().getQuantityString(R.plurals.delete_forever, count, count))
+                .text(activity.getString(R.string.permanent))
+                .danger(R.drawable.b_delete, activity.getString(R.string.delete), yes)
                 .show();
     }
 
@@ -189,27 +187,22 @@ final class Actions {
         return last == null ? "file" : last;
     }
 
-    private void ask(int title, String value, java.util.function.Consumer<String> answer) {
-        EditText field = new EditText(activity);
+    private void ask(int title, int action, String value, java.util.function.Consumer<String> answer) {
+        EditText field = Ui.field(new EditText(activity));
         field.setInputType(InputType.TYPE_CLASS_TEXT);
         field.setSingleLine();
         field.setText(value);
         field.selectAll();
-        FrameLayout pad = new FrameLayout(activity);
-        pad.setPadding(Ui.dp(activity, 20), Ui.dp(activity, 8), Ui.dp(activity, 20), 0);
-        pad.addView(field);
-        AlertDialog d = new AlertDialog.Builder(activity)
-                .setTitle(title)
-                .setView(pad)
-                .setNegativeButton(R.string.cancel, null)
-                .setPositiveButton(R.string.ok, (x, w) -> {
+        field.setContentDescription(activity.getString(title));
+        new Sheet(activity, activity.getString(title))
+                .view(field)
+                .primary(activity.getString(action), () -> {
                     // Nothing that would turn a name into a path.
                     String s = field.getText().toString().replaceAll("[\\\\/:*?\"<>|\\x00-\\x1f]", "").trim();
                     if (!s.isEmpty() && !s.equals(".") && !s.equals("..")) answer.accept(s);
                 })
-                .create();
-        d.getWindow().setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE);
-        d.show();
+                .keyboard()
+                .show();
         field.requestFocus();
     }
 
@@ -217,7 +210,7 @@ final class Actions {
         String old = name(m.uri);
         int dot = old.lastIndexOf('.');
         String stem = dot > 0 ? old.substring(0, dot) : old, extension = dot > 0 ? old.substring(dot) : "";
-        ask(R.string.rename, stem, next -> {
+        ask(R.string.rename, R.string.save, stem, next -> {
             ContentValues v = new ContentValues();
             v.put(MediaStore.MediaColumns.DISPLAY_NAME, next + extension);
             List<Media> one = List.of(m);
@@ -246,14 +239,14 @@ final class Actions {
                 names.add(a.name);
             }
         }
-        new AlertDialog.Builder(activity)
-                .setTitle(move ? R.string.move_to : R.string.copy_to)
-                .setItems(names.toArray(new String[0]), (d, which) -> {
-                    if (which == 0) ask(R.string.new_album, "", n -> send(items, "Pictures/" + n + "/", move, done));
-                    else send(items, paths.get(which - 1), move, done);
-                })
-                .setNegativeButton(R.string.cancel, null)
-                .show();
+        Sheet sheet = new Sheet(activity, activity.getString(move ? R.string.move_to : R.string.copy_to))
+                .row(R.drawable.ic_add, names.get(0), null,
+                        () -> ask(R.string.new_album, R.string.save, "", n -> send(items, "Pictures/" + n + "/", move, done)));
+        for (int i = 1; i < names.size(); i++) {
+            String path = paths.get(i - 1);
+            sheet.row(R.drawable.ic_albums, names.get(i), path, () -> send(items, path, move, done));
+        }
+        sheet.show();
     }
 
     private void send(List<Media> items, String path, boolean move, Runnable done) {
@@ -326,9 +319,7 @@ final class Actions {
 
     void background(Work work, Runnable done) {
         ProgressBar spinner = new ProgressBar(activity);
-        spinner.setPadding(0, Ui.dp(activity, 16), 0, Ui.dp(activity, 16));
-        AlertDialog wait = new AlertDialog.Builder(activity).setMessage(R.string.working).setView(spinner)
-                .setCancelable(false).create();
+        Sheet wait = new Sheet(activity, activity.getString(R.string.working)).view(spinner);
         wait.show();
         new Thread(() -> {
             boolean ok = true;

@@ -13,6 +13,7 @@ import android.util.Size;
 import android.view.View;
 
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Iterator;
 import java.util.concurrent.LinkedBlockingDeque;
 import java.util.concurrent.ThreadPoolExecutor;
@@ -34,6 +35,7 @@ final class Thumbs {
         }
     };
     private final ThreadPoolExecutor pool = new ThreadPoolExecutor(2, 2, 5, TimeUnit.SECONDS, queue);
+    private final HashSet<Long> broken = new HashSet<>();
     private int frame;
 
     private final class Task implements Runnable {
@@ -62,12 +64,10 @@ final class Thumbs {
             Bitmap done = result;
             view.post(() -> {
                 if (pending.get(id) != this) return;
-                if (done != null) {
-                    pending.remove(id);
-                    cache.put(id, done);
-                    view.invalidate();
-                }
-                // A failed one stays pending, so it is not asked again while on screen.
+                pending.remove(id);
+                if (done != null) cache.put(id, done);
+                else broken.add(id);
+                view.invalidate();
             });
         }
     }
@@ -103,7 +103,7 @@ final class Thumbs {
     Bitmap get(long id, boolean video, int size) {
         Bitmap b = cache.get(id);
         // After zooming in, the small one is shown until a sharper one arrives.
-        if (b != null && b.getWidth() >= size * 3 / 4) return b;
+        if (b != null && b.getWidth() >= size * 3 / 4 || broken.contains(id)) return b;
         Task t = pending.get(id);
         if (t == null || t.size < size * 3 / 4) {
             if (t != null) cancel(t);
@@ -113,6 +113,16 @@ final class Thumbs {
         }
         t.seen = frame;
         return b;
+    }
+
+    /** The file could not be read. */
+    boolean broken(long id) {
+        return broken.contains(id);
+    }
+
+    /** After the phone changed: what failed may be whole now. */
+    void forgive() {
+        broken.clear();
     }
 
     /** Drops the requests of cells that were not drawn in this frame. */

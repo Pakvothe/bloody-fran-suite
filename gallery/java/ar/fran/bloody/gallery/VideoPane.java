@@ -13,7 +13,7 @@ import android.view.Surface;
 import android.view.TextureView;
 import android.view.View;
 import android.widget.FrameLayout;
-import android.widget.ImageButton;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.SeekBar;
 import android.widget.TextView;
@@ -28,7 +28,7 @@ final class VideoPane extends FrameLayout implements TextureView.SurfaceTextureL
     private final Runnable tapped;
     private final TextureView texture;
     private final LinearLayout controls;
-    private final ImageButton play, mute;
+    private final ImageView play, mute;
     private final TextView now, total;
     private final SeekBar bar;
     private MediaPlayer player;
@@ -47,7 +47,7 @@ final class VideoPane extends FrameLayout implements TextureView.SurfaceTextureL
     };
 
     VideoPane(Activity a, Uri uri, int from, Runnable tapped) {
-        super(a);
+        super(Icons.dark(a));
         activity = a;
         this.uri = uri;
         resumeAt = from;
@@ -60,14 +60,14 @@ final class VideoPane extends FrameLayout implements TextureView.SurfaceTextureL
         texture.setSurfaceTextureListener(this);
         addView(texture, new LayoutParams(-1, -1, Gravity.CENTER));
 
-        controls = new LinearLayout(a);
+        controls = new LinearLayout(getContext());
         controls.setOrientation(LinearLayout.VERTICAL);
-        controls.setBackgroundColor(0x99000000);
+        controls.setBackgroundColor(0xB009090B);
         LinearLayout line = new LinearLayout(a);
         line.setGravity(Gravity.CENTER_VERTICAL);
         now = label();
         total = label();
-        bar = new SeekBar(a);
+        bar = new SeekBar(getContext());
         bar.setMinimumHeight(Ui.dp(a, 48));
         bar.setContentDescription(a.getString(R.string.position));
         line.addView(now);
@@ -76,9 +76,9 @@ final class VideoPane extends FrameLayout implements TextureView.SurfaceTextureL
         controls.addView(line);
         LinearLayout buttons = new LinearLayout(a);
         buttons.setGravity(Gravity.CENTER);
-        mute = Icons.button(a, R.drawable.ic_volume, R.string.mute, v -> mute());
-        play = Icons.button(a, R.drawable.ic_play, R.string.play, v -> toggle());
-        ImageButton full = Icons.button(a, R.drawable.ic_fullscreen, R.string.full_screen, v -> fullScreen());
+        mute = Icons.button(getContext(), R.drawable.ic_volume, R.string.mute, v -> mute());
+        play = Icons.button(getContext(), R.drawable.ic_play, R.string.play, v -> toggle());
+        ImageView full = Icons.button(getContext(), R.drawable.ic_fullscreen, R.string.full_screen, v -> fullScreen());
         buttons.addView(mute);
         buttons.addView(play);
         buttons.addView(full);
@@ -113,7 +113,7 @@ final class VideoPane extends FrameLayout implements TextureView.SurfaceTextureL
     }
 
     private TextView label() {
-        TextView t = Ui.text(activity, "0:00", 13, R.color.on_accent);
+        TextView t = Ui.figure(getContext(), "0:00", 14);
         t.setPadding(Ui.dp(activity, 12), 0, Ui.dp(activity, 12), 0);
         return t;
     }

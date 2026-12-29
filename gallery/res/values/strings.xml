@@ -72,8 +72,15 @@
         <item quantity="one">%d selected</item>
         <item quantity="other">%d selected</item>
     </plurals>
+    <string name="move">Move</string>
+    <string name="favourite_word">Favorite</string>
+    <string name="allow">Allow access</string>
+    <string name="save">Save</string>
+    <string name="broken">cannot be shown</string>
+    <string name="ratio">Shape</string>
+    <string name="permanent">This cannot be undone.</string>
     <plurals name="delete_forever">
-        <item quantity="one">Delete %d file for good? This cannot be undone.</item>
-        <item quantity="other">Delete %d files for good? This cannot be undone.</item>
+        <item quantity="one">Delete %d file?</item>
+        <item quantity="other">Delete %d files?</item>
     </plurals>
 </resources>

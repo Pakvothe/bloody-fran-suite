@@ -1,7 +1,6 @@
 package ar.fran.bloody.gallery;
 
 import android.app.Activity;
-import android.app.AlertDialog;
 import android.content.ContentResolver;
 import android.content.Context;
 import android.graphics.Bitmap;
@@ -29,6 +28,7 @@ import android.widget.Toast;
 import java.io.InputStream;
 import java.io.OutputStream;
 
+import ar.fran.bloody.Sheet;
 import ar.fran.bloody.Ui;
 
 /** Rotate and crop. The result is always a new file. */
@@ -41,32 +41,33 @@ final class Editor extends FrameLayout {
     private final Media media;
     private final Runnable close;
     private final CropView view;
-    private final LinearLayout bottom;
     private final TextView ratio;
     private int turns, chosen;
 
     Editor(Activity a, Actions actions, Media media, Runnable close) {
-        super(a);
+        super(Icons.dark(a));
         activity = a;
         this.actions = actions;
         this.media = media;
         this.close = close;
-        setBackgroundColor(0xFF000000);
+        Context dark = getContext();
+        setBackgroundColor(dark.getColor(R.color.bg));
         setClickable(true);
-        view = new CropView(a);
+        view = new CropView(dark);
         view.setContentDescription(a.getString(R.string.crop_area));
-        bottom = new LinearLayout(a);
-        bottom.setGravity(Gravity.CENTER_VERTICAL);
-        ratio = Ui.button(a, a.getString(R.string.free), 14, R.color.on_accent, 0, null, v -> chooseRatio());
-        ratio.setPadding(Ui.dp(a, 8), 0, Ui.dp(a, 8), 0);
-        bottom.addView(Icons.button(a, R.drawable.ic_close, R.string.cancel, v -> close.run()));
-        bottom.addView(ratio, new LinearLayout.LayoutParams(0, -2, 1));
-        bottom.addView(Icons.button(a, R.drawable.ic_rotate, R.string.rotate, v -> rotate()));
-        bottom.addView(Icons.button(a, R.drawable.ic_check, R.string.save_copy, v -> actions.saving(this::save)));
-        LinearLayout column = new LinearLayout(a);
+        LinearLayout top = Ui.bar(dark, a.getString(R.string.edit), v -> close.run());
+        ratio = Icons.action(dark, R.drawable.ic_crop, R.string.ratio, R.color.text, v -> chooseRatio());
+        TextView rotate = Icons.action(dark, R.drawable.ic_rotate, R.string.rotate, R.color.text, v -> rotate());
+        LinearLayout keys = Icons.bar(dark, ratio, rotate);
+        TextView save = Ui.primary(dark, a.getString(R.string.save_copy), v -> actions.saving(this::save));
+        LinearLayout column = new LinearLayout(dark);
         column.setOrientation(LinearLayout.VERTICAL);
+        column.addView(top);
         column.addView(view, new LinearLayout.LayoutParams(-1, 0, 1));
-        column.addView(bottom);
+        column.addView(keys);
+        LinearLayout.LayoutParams wide = new LinearLayout.LayoutParams(-1, -2);
+        wide.setMargins(Ui.dp(a, 16), Ui.dp(a, 4), Ui.dp(a, 16), Ui.dp(a, 8));
+        column.addView(save, wide);
         addView(column);
         WindowInsets in = a.getWindow().getDecorView().getRootWindowInsets();
         if (in != null) {
@@ -113,12 +114,16 @@ final class Editor extends FrameLayout {
         String[] names = RATIOS.clone();
         names[0] = activity.getString(R.string.free);
         names[1] = activity.getString(R.string.original);
-        new AlertDialog.Builder(activity).setSingleChoiceItems(names, chosen, (d, which) -> {
-            d.dismiss();
-            chosen = which;
-            ratio.setText(names[which]);
-            view.shape();
-        }).show();
+        Sheet sheet = new Sheet(activity, activity.getString(R.string.ratio));
+        for (int i = 0; i < names.length; i++) {
+            int which = i;
+            sheet.option(names[i], i == chosen, () -> {
+                chosen = which;
+                ratio.setText(names[which]);
+                view.shape();
+            });
+        }
+        sheet.show();
     }
 
     private float proportion() {

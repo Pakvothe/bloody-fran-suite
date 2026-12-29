@@ -1,6 +1,6 @@
 # Bloody Gallery
 
-The photos and videos on the phone. About 320 KB, on Android 10 or newer.
+The photos and videos on the phone. About 410 KB, on Android 10 or newer.
 
 - **Photos** by date, with a header per day. Pinch to change the number of columns; a wider screen gets more. The bar on the right jumps through months.
 - **Albums** (folders), with the camera first, sorted by newest, name or size.
@@ -11,7 +11,7 @@ The photos and videos on the phone. About 320 KB, on Android 10 or newer.
 - **Edit:** rotate and crop, always saved as a copy. Turning a JPEG only changes its orientation tag, so no quality is lost. Set as wallpaper.
 - **Search** by name, album or date (`beach`, `march 2026`, `2026-03-12`, in English, Spanish or Portuguese). Filter photos, videos, favorites or screenshots.
 - Opens pictures and videos from other apps, and lets other apps pick from it.
-- English, Spanish and Portuguese. Light and dark. "About" says who made it and links to the code.
+- English, Spanish and Portuguese. The settings button chooses the theme (Automatic, Light, Dark), says who made it and links to the code. The viewer and the editor are always dark.
 
 ## Permissions
 
@@ -32,4 +32,4 @@ No internet.
 ## Code
 
 - `core/gallery.blood`: order by date, rows of the grid, albums, search, zoom and crop limits, photo orientation. The ops are described at the top.
-- `java/`: `GalleryActivity` (grid screen), `PhotoGrid` and `Thumbs` (the grid and its small pictures), `Viewer`, `PhotoView` and `VideoPane`, `Editor`, `Actions` (changes to files), `Library` (MediaStore into plain arrays).
+- `java/`: `GalleryActivity` (grid screen), `PhotoGrid` and `Thumbs` (the grid and its small pictures), `Viewer`, `PhotoView` and `VideoPane`, `Info` (details), `Icons` (the action keys), `Editor`, `Actions` (changes to files), `Library` (MediaStore into plain arrays).
