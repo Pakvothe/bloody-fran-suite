@@ -2,6 +2,8 @@ package ar.fran.bloody.files;
 
 import android.content.Context;
 import android.content.res.ColorStateList;
+import android.graphics.drawable.Drawable;
+import android.graphics.drawable.InsetDrawable;
 import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.View;
@@ -23,13 +25,15 @@ final class RowAdapter extends BaseAdapter {
     final ArrayList<Row> rows = new ArrayList<>();
 
     // Made once: binding happens on every frame of a scroll.
-    private final ColorStateList accent, dim;
+    private final ColorStateList accent, strong, dim;
 
     RowAdapter(Context c, Set<String> selected) {
         context = c;
         this.selected = selected;
         accent = ColorStateList.valueOf(c.getColor(R.color.accent));
-        dim = ColorStateList.valueOf(c.getColor(R.color.text_dim));
+        strong = ColorStateList.valueOf(c.getColor(R.color.text));
+        dim = ColorStateList.valueOf(c.getColor(R.color.dim));
+
     }
 
     void set(List<Row> all) {
@@ -64,6 +68,7 @@ final class RowAdapter extends BaseAdapter {
     private static final class Holder {
         ImageView icon;
         TextView name, sub;
+        Drawable chosen;
     }
 
     @Override public View getView(int i, View view, ViewGroup parent) {
@@ -71,9 +76,8 @@ final class RowAdapter extends BaseAdapter {
         if (row.header) {
             TextView t = (TextView) view;
             if (t == null) {
-                t = Ui.text(context, "", 14, R.color.accent);
-                t.setPadding(Ui.dp(context, 16), Ui.dp(context, 16), Ui.dp(context, 16), Ui.dp(context, 4));
-                t.setAccessibilityHeading(true);
+                t = Ui.label(context, "");
+                t.setPadding(Ui.dp(context, 16), Ui.dp(context, 24), Ui.dp(context, 16), Ui.dp(context, 8));
             }
             t.setText(row.name);
             return t;
@@ -83,32 +87,38 @@ final class RowAdapter extends BaseAdapter {
             h = new Holder();
             LinearLayout line = new LinearLayout(context);
             line.setGravity(Gravity.CENTER_VERTICAL);
-            line.setMinimumHeight(Ui.dp(context, 60));
-            line.setPadding(Ui.dp(context, 16), Ui.dp(context, 8), Ui.dp(context, 16), Ui.dp(context, 8));
+            line.setMinimumHeight(Ui.dp(context, 64));
+            line.setPadding(Ui.dp(context, 16), Ui.dp(context, 10), Ui.dp(context, 16), Ui.dp(context, 10));
             h.icon = new ImageView(context);
-            line.addView(h.icon, Ui.dp(context, 32), Ui.dp(context, 32));
+            line.addView(h.icon, Ui.dp(context, 24), Ui.dp(context, 24));
             LinearLayout texts = new LinearLayout(context);
             texts.setOrientation(LinearLayout.VERTICAL);
             texts.setPadding(Ui.dp(context, 16), 0, 0, 0);
-            h.name = Ui.text(context, "", 16, R.color.text);
+            h.name = Ui.body(context, "");
             h.name.setMaxLines(2);
             h.name.setEllipsize(TextUtils.TruncateAt.MIDDLE);
             texts.addView(h.name);
-            h.sub = Ui.text(context, "", 13, R.color.text_dim);
+            h.sub = Ui.detail(context, "");
             texts.addView(h.sub);
             line.addView(texts, new LinearLayout.LayoutParams(0, -2, 1));
+            // Chosen rows are outlined, a little inside the screen's edges.
+            h.chosen = new InsetDrawable(Ui.chosen(context, 14), Ui.dp(context, 8), Ui.dp(context, 2), Ui.dp(context, 8),
+                    Ui.dp(context, 2));
             line.setTag(h);
             view = line;
         } else {
             h = (Holder) view.getTag();
         }
-        boolean on = row.file != null && selected.contains(row.file.getPath());
+        boolean on = selected.contains(row.file.getPath());
         h.icon.setImageResource(on ? R.drawable.ic_check : icon(row));
-        h.icon.setImageTintList(on || row.dir || row.action != null ? accent : dim);
+        h.icon.setImageTintList(on ? accent : row.dir ? strong : dim);
         h.name.setText(row.name);
         h.sub.setText(row.sub);
         h.sub.setVisibility(row.sub.isEmpty() ? View.GONE : View.VISIBLE);
-        view.setBackgroundColor(on ? context.getColor(R.color.surface_high) : 0);
+        view.setBackground(on ? h.chosen : null);
+        // An inset background brings its own padding.
+        int side = Ui.dp(context, 16), edge = Ui.dp(context, 10);
+        view.setPadding(side, edge, side, edge);
         view.setSelected(on);
         return view;
     }

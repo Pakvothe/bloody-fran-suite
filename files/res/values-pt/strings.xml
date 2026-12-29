@@ -1,8 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Bloody Files</string>
-    <string name="back">Voltar</string>
-    <string name="more">Mais</string>
     <string name="loading">Carregando…</string>
     <string name="permission_title">Acesso aos seus arquivos</string>
     <string name="permission_why">Para gerenciar arquivos é preciso ler e alterar os que estão no telefone e nos cartões. Nada sai do aparelho: o app não tem acesso à internet.</string>
@@ -16,8 +14,6 @@
     <string name="documents">Documentos</string>
     <string name="music">Música</string>
     <string name="videos">Vídeos</string>
-    <string name="storage">Armazenamento</string>
-    <string name="used_free">%1$s usados · %2$s livres</string>
     <string name="tools">Ferramentas</string>
     <string name="space">O que ocupa espaço</string>
     <string name="space_here">O que ocupa espaço aqui</string>
@@ -93,4 +89,11 @@
     <string name="merge">Mesclar</string>
     <string name="failed">Falharam: %d</string>
     <string name="skipped">Pulados: %d</string>
+    <string name="home_title">Arquivos</string>
+    <string name="folders">Pastas</string>
+    <string name="of_total">usados de %1$s · %2$s livres</string>
+    <string name="to_trash">Mover para a lixeira</string>
+    <string name="selection_cancel">Limpar seleção</string>
+    <string name="hide_hidden">Ocultar arquivos ocultos</string>
+    <string name="search_hint">Digite parte do nome</string>
 </resources>

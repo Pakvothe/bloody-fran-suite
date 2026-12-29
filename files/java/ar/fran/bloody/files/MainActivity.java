@@ -1,11 +1,13 @@
 package ar.fran.bloody.files;
 
 import android.Manifest;
-import android.app.AlertDialog;
 import android.content.ActivityNotFoundException;
 import android.content.ClipData;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.res.Configuration;
+import android.graphics.drawable.ColorDrawable;
+import android.graphics.drawable.InsetDrawable;
 import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.os.Build;
@@ -13,34 +15,32 @@ import android.os.Bundle;
 import android.os.Environment;
 import android.os.Handler;
 import android.os.Looper;
-import android.os.StatFs;
 import android.provider.Settings;
 import android.text.Editable;
 import android.text.InputType;
 import android.text.TextUtils;
 import android.text.TextWatcher;
+import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
 import android.view.WindowManager;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputMethodManager;
-import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.HorizontalScrollView;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ListView;
-import android.widget.PopupMenu;
-import android.widget.ProgressBar;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 import ar.fran.bloody.BloodyActivity;
+import ar.fran.bloody.Sheet;
 import ar.fran.bloody.Ui;
 import java.io.File;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
-import java.text.DateFormat;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Date;
@@ -49,7 +49,7 @@ import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
-public final class MainActivity extends BloodyActivity implements Scan.Words {
+public final class MainActivity extends BloodyActivity implements Scan.Words, Home.Go {
     private static final int HOME = 0, FOLDER = 1, SEARCH = 2, SPACE = 3, DUPLICATES = 4, TRASH = 5;
     private static final int MAX_SHARE = 200;
     private static final String SORT_KEYS = "ndst";
@@ -81,18 +81,20 @@ public final class MainActivity extends BloodyActivity implements Scan.Words {
     private List<Storage.Volume> volumes = new ArrayList<>();
     private RowAdapter adapter;
     private ListView list;
-    private TextView up, title, status, stopKey, empty, searchKey, menuKey, aboutKey, hereKey, everywhereKey;
+    private TextView title, status, stopKey;
+    private View up, searchKey, menuKey, settingsKey, closeKey, allKey;
     private HorizontalScrollView crumbScroll;
-    private LinearLayout crumbs, statusLine, scope, bar;
+    private LinearLayout crumbs, statusLine, scope, bar, home;
+    private ScrollView homeScroll;
+    private FrameLayout empty;
+    private JobPanel panel;
     private EditText query;
     private Scan scan;
     private boolean interrupted, allowed, built;
     private long folderTime;
     private int loading;
     private Trashed trashed = new Trashed();
-    private AlertDialog progressDialog, questionDialog;
-    private ProgressBar progressBar;
-    private TextView progressName;
+    private Sheet questionSheet;
     private Job.Question asked;
 
     private static final class Trashed {
@@ -185,11 +187,17 @@ public final class MainActivity extends BloodyActivity implements Scan.Words {
         super.onDestroy();
         if (scan != null) scan.stop = true;
         io.shutdownNow();
-        if (progressDialog != null) progressDialog.dismiss();
-        if (questionDialog != null) {
-            questionDialog.setOnCancelListener(null);
-            questionDialog.dismiss();
+        if (questionSheet != null) {
+            // Closing it because the screen goes away is not an answer.
+            asked = null;
+            questionSheet.dismiss();
         }
+    }
+
+    @Override public void onConfigurationChanged(Configuration c) {
+        super.onConfigurationChanged(c);
+        // The folder cards of the home screen take as many columns as fit.
+        if (built && top().kind == HOME) show();
     }
 
     // Permission
@@ -200,19 +208,24 @@ public final class MainActivity extends BloodyActivity implements Scan.Words {
     }
 
     private void showPermission() {
+        LinearLayout buttons = new LinearLayout(this);
+        buttons.setOrientation(LinearLayout.VERTICAL);
+        buttons.addView(Ui.primary(this, getString(R.string.permission_allow), v -> askAccess()), -1, -2);
+        LinearLayout.LayoutParams l = new LinearLayout.LayoutParams(-1, -2);
+        l.topMargin = dp(8);
+        buttons.addView(Ui.secondary(this, getString(R.string.about), v -> Ui.about(this)), l);
         Capped column = new Capped(this);
-        column.setPadding(dp(24), dp(48), dp(24), dp(24));
-        column.addView(Ui.text(this, getString(R.string.permission_title), 24, R.color.text));
-        TextView why = Ui.text(this, getString(R.string.permission_why), 16, R.color.text_dim);
-        why.setPadding(0, dp(16), 0, dp(24));
-        column.addView(why);
-        column.addView(Ui.button(this, getString(R.string.permission_allow), 16, R.color.on_accent,
-                R.color.accent, null, v -> askAccess()), -1, -2);
-        column.addView(Ui.button(this, getString(R.string.about), 14, R.color.text_dim, 0, null,
-                v -> Ui.about(this)), -1, -2);
+        LinearLayout message = Ui.empty(this, R.drawable.ic_folder, getString(R.string.permission_why), buttons);
+        TextView t = Ui.title(this, getString(R.string.permission_title));
+        t.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams m = new LinearLayout.LayoutParams(-1, -2);
+        m.topMargin = dp(16);
+        message.addView(t, 1, m);
+        column.addView(message, -1, -2);
         ScrollView scroll = new ScrollView(this);
+        scroll.setFillViewport(true);
         FrameLayout center = new FrameLayout(this);
-        center.addView(column, new FrameLayout.LayoutParams(-1, -2, Gravity.CENTER_HORIZONTAL));
+        center.addView(column, new FrameLayout.LayoutParams(-1, -2, Gravity.CENTER));
         scroll.addView(center);
         setScreen(scroll);
     }
@@ -244,11 +257,8 @@ public final class MainActivity extends BloodyActivity implements Scan.Words {
 
     private int dp(int v) { return Ui.dp(this, v); }
 
-    private TextView key(String label, int description, View.OnClickListener click) {
-        TextView t = Ui.button(this, label, 22, R.color.text, 0, getString(description), click);
-        // Glyphs must not grow past their 48dp key with large fonts.
-        t.setTextSize(android.util.TypedValue.COMPLEX_UNIT_DIP, 22);
-        return t;
+    private View key(int icon, int description, View.OnClickListener click) {
+        return Ui.iconButton(this, icon, getString(description), false, click);
     }
 
     private void build() {
@@ -256,23 +266,23 @@ public final class MainActivity extends BloodyActivity implements Scan.Words {
 
         LinearLayout header = new LinearLayout(this);
         header.setGravity(Gravity.CENTER_VERTICAL);
-        header.setPadding(dp(4), dp(4), dp(4), dp(4));
-        up = key("‹", R.string.back, v -> back());
+        header.setMinimumHeight(dp(64));
+        header.setPadding(dp(4), dp(8), dp(8), dp(4));
+        up = key(R.drawable.b_back, R.string.b_back, v -> back());
         header.addView(up, dp(48), dp(48));
+        closeKey = key(R.drawable.b_close, R.string.selection_cancel, v -> back());
+        header.addView(closeKey, dp(48), dp(48));
 
         FrameLayout middle = new FrameLayout(this);
-        title = Ui.text(this, "", 20, R.color.text);
-        title.setSingleLine();
+        middle.setPadding(dp(12), 0, dp(4), 0);
+        title = Ui.title(this, "");
+        title.setMaxLines(1);
         title.setEllipsize(TextUtils.TruncateAt.END);
-        title.setPadding(dp(8), 0, dp(8), 0);
-        title.setAccessibilityHeading(true);
-        middle.addView(title, new FrameLayout.LayoutParams(-1, -2, Gravity.CENTER_VERTICAL));
-        crumbScroll = new HorizontalScrollView(this);
-        crumbScroll.setHorizontalScrollBarEnabled(false);
-        crumbs = new LinearLayout(this);
-        crumbScroll.addView(crumbs);
-        middle.addView(crumbScroll, new FrameLayout.LayoutParams(-1, -2, Gravity.CENTER_VERTICAL));
-        query = new EditText(this);
+        // Shrinks before losing its end; only a very long folder name is still cut.
+        title.setGravity(Gravity.CENTER_VERTICAL);
+        title.setAutoSizeTextTypeUniformWithConfiguration(15, 22, 1, TypedValue.COMPLEX_UNIT_SP);
+        middle.addView(title, new FrameLayout.LayoutParams(-1, dp(56), Gravity.CENTER_VERTICAL));
+        query = Ui.field(new EditText(this));
         query.setSingleLine();
         query.setHint(R.string.search);
         query.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
@@ -298,58 +308,76 @@ public final class MainActivity extends BloodyActivity implements Scan.Words {
         middle.addView(query, new FrameLayout.LayoutParams(-1, -2, Gravity.CENTER_VERTICAL));
         header.addView(middle, new LinearLayout.LayoutParams(0, -2, 1));
 
-        searchKey = key("⌕", R.string.search, v -> openSearch());
-        searchKey.setTextSize(android.util.TypedValue.COMPLEX_UNIT_DIP, 30);
+        searchKey = key(R.drawable.b_search, R.string.search, v -> openSearch());
         header.addView(searchKey, dp(48), dp(48));
-        menuKey = key("⋮", R.string.more, this::menu);
+        allKey = key(R.drawable.ic_select_all, R.string.select_all, v -> selectAll());
+        header.addView(allKey, dp(48), dp(48));
+        menuKey = key(R.drawable.b_more, R.string.b_more, v -> menu());
         header.addView(menuKey, dp(48), dp(48));
-        aboutKey = key("ⓘ", R.string.about, v -> Ui.about(this));
-        header.addView(aboutKey, dp(48), dp(48));
+        settingsKey = key(R.drawable.b_settings, R.string.settings, v -> Ui.about(this));
+        header.addView(settingsKey, dp(48), dp(48));
         column.addView(header, -1, -2);
 
-        scope = new LinearLayout(this);
-        scope.setPadding(dp(8), 0, dp(8), dp(4));
-        hereKey = Ui.button(this, getString(R.string.search_here), 14, R.color.text, R.color.surface, null,
-                v -> setScope(false));
-        everywhereKey = Ui.button(this, getString(R.string.search_everywhere), 14, R.color.text, R.color.surface,
-                null, v -> setScope(true));
-        scope.addView(hereKey, new LinearLayout.LayoutParams(0, -2, 1));
-        LinearLayout.LayoutParams second = new LinearLayout.LayoutParams(0, -2, 1);
-        second.setMarginStart(dp(8));
-        scope.addView(everywhereKey, second);
+        crumbScroll = new HorizontalScrollView(this);
+        crumbScroll.setHorizontalScrollBarEnabled(false);
+        crumbScroll.setPadding(dp(8), 0, dp(8), 0);
+        crumbs = new LinearLayout(this);
+        crumbs.setGravity(Gravity.CENTER_VERTICAL);
+        crumbScroll.addView(crumbs);
+        column.addView(crumbScroll, -1, -2);
+
+        scope = Ui.segments(this, new CharSequence[]{getString(R.string.search_here), getString(R.string.search_everywhere)},
+                0, i -> setScope(i == 1));
+        scope.setPadding(dp(16), dp(4), dp(16), dp(4));
         column.addView(scope, -1, -2);
 
         statusLine = new LinearLayout(this);
         statusLine.setGravity(Gravity.CENTER_VERTICAL);
         statusLine.setPadding(dp(16), 0, dp(8), 0);
-        status = Ui.text(this, "", 14, R.color.text_dim);
+        statusLine.setMinimumHeight(dp(48));
+        status = Ui.detail(this, "");
         statusLine.addView(status, new LinearLayout.LayoutParams(0, -2, 1));
-        stopKey = Ui.button(this, getString(R.string.stop), 14, R.color.accent, 0, null, v -> stopScan());
+        stopKey = Ui.button(this, getString(R.string.stop), 15, R.color.accent, 0, null, v -> stopScan());
+        stopKey.setTypeface(Ui.strong(this));
         stopKey.setPadding(dp(12), 0, dp(12), 0);
         statusLine.addView(stopKey, -2, -2);
         column.addView(statusLine, -1, -2);
 
         FrameLayout body = new FrameLayout(this);
         list = new ListView(this);
-        list.setDivider(null);
+        // A line between rows, starting where the names do.
+        list.setDivider(new InsetDrawable(new ColorDrawable(getColor(R.color.hairline)), dp(56), 0, dp(16), 0));
+        list.setDividerHeight(Math.max(1, dp(1) / 2));
+        list.setHeaderDividersEnabled(false);
         adapter = new RowAdapter(this, selected.keySet());
         list.setAdapter(adapter);
         list.setOnItemClickListener((p, v, i, id) -> tap(adapter.getItem(i)));
         list.setOnItemLongClickListener((p, v, i, id) -> {
             Row row = adapter.getItem(i);
-            if (row.file == null || row.action != null) return false;
+            if (row.header) return false;
             toggle(row);
             return true;
         });
         body.addView(list);
-        empty = Ui.text(this, "", 16, R.color.text_dim);
-        empty.setGravity(Gravity.CENTER);
-        empty.setPadding(dp(32), dp(32), dp(32), dp(32));
+        empty = new FrameLayout(this);
         body.addView(empty, new FrameLayout.LayoutParams(-1, -1));
+        homeScroll = new ScrollView(this);
+        home = new LinearLayout(this);
+        home.setOrientation(LinearLayout.VERTICAL);
+        home.setPadding(dp(16), dp(4), dp(16), dp(24));
+        homeScroll.addView(home);
+        body.addView(homeScroll);
         column.addView(body, new LinearLayout.LayoutParams(-1, 0, 1));
 
+        panel = new JobPanel(this, () -> {
+            if (Job.current != null) Job.current.cancel();
+        });
+        LinearLayout.LayoutParams around = new LinearLayout.LayoutParams(-1, -2);
+        around.setMargins(dp(12), dp(8), dp(12), dp(8));
+        column.addView(panel, around);
+
         bar = new LinearLayout(this);
-        bar.setPadding(dp(4), dp(4), dp(4), dp(4));
+        bar.setGravity(Gravity.CENTER_VERTICAL);
         bar.setBackgroundColor(getColor(R.color.surface));
         column.addView(bar, -1, -2);
 
@@ -357,6 +385,12 @@ public final class MainActivity extends BloodyActivity implements Scan.Words {
         center.addView(column, new FrameLayout.LayoutParams(-1, -1, Gravity.CENTER_HORIZONTAL));
         setScreen(center);
         built = true;
+    }
+
+    /** What an empty list says instead of being blank; nothing when {@code sentence} is 0. */
+    private void emptyState(int icon, int sentence) {
+        empty.removeAllViews();
+        if (sentence != 0) empty.addView(Ui.empty(this, icon, getString(sentence), null));
     }
 
     private void keyboard(boolean on) {
@@ -405,102 +439,53 @@ public final class MainActivity extends BloodyActivity implements Scan.Words {
         ui.removeCallbacks(searchLater);
         loading++;
         adapter.set(Collections.emptyList());
-        empty.setText("");
+        emptyState(0, 0);
         status.setText("");
         statusLine.setVisibility(View.GONE);
-        crumbScroll.setVisibility(s.kind == FOLDER ? View.VISIBLE : View.GONE);
-        query.setVisibility(s.kind == SEARCH ? View.VISIBLE : View.GONE);
-        scope.setVisibility(s.kind == SEARCH && s.dir != null ? View.VISIBLE : View.GONE);
-        title.setVisibility(s.kind == FOLDER || s.kind == SEARCH ? View.GONE : View.VISIBLE);
-        up.setVisibility(s.kind == HOME ? View.GONE : View.VISIBLE);
-        searchKey.setVisibility(s.kind == HOME || s.kind == FOLDER ? View.VISIBLE : View.GONE);
-        menuKey.setVisibility(s.kind == HOME || s.kind == FOLDER || s.kind == TRASH ? View.VISIBLE : View.GONE);
-        aboutKey.setVisibility(s.kind == HOME ? View.VISIBLE : View.GONE);
+        homeScroll.setVisibility(s.kind == HOME ? View.VISIBLE : View.GONE);
         if (s.results != null) {
-            if (s.kind == SEARCH) {
-                if (!query.getText().toString().equals(s.query)) query.setText(s.query);
-                setScopeKeys(s);
-            } else {
-                title.setText(s.kind == SPACE ? R.string.space : R.string.duplicates);
-            }
+            if (s.kind == SEARCH && !query.getText().toString().equals(s.query)) query.setText(s.query);
             statusLine.setVisibility(View.VISIBLE);
             stopKey.setVisibility(View.GONE);
             status.setText(s.said);
-            adapter.set(s.results);
             prune(s);
             list.setSelectionFromTop(s.first, s.top);
         } else if (s.kind == HOME) {
-            title.setText(R.string.app_name);
-            home();
+            Home.fill(this, home, volumes, Math.min(640, getResources().getConfiguration().screenWidthDp), this);
         } else if (s.kind == FOLDER) {
             crumbs(s.dir);
             folder(s);
         } else if (s.kind == SEARCH) {
             if (!query.getText().toString().equals(s.query)) query.setText(s.query);
-            setScopeKeys(s);
             if (s.query.isEmpty()) {
-                query.requestFocus();
-                query.post(() -> keyboard(true));
+                emptyState(R.drawable.b_search, R.string.search_hint);
+                // Posted: the field is not on screen yet.
+                query.post(() -> {
+                    query.requestFocus();
+                    keyboard(true);
+                });
             } else {
                 startSearch();
             }
         } else if (s.kind == SPACE) {
-            title.setText(R.string.space);
             startScan(Scan.SPACE);
         } else if (s.kind == DUPLICATES) {
-            title.setText(R.string.duplicates);
             startScan(Scan.DUPLICATES);
         } else {
-            title.setText(R.string.trash);
             trash(s);
         }
+        if (s.kind == SEARCH) Ui.choose(scope, s.everywhere ? 1 : 0);
         refreshSelection();
     }
 
-    private void home() {
-        List<Row> rows = new ArrayList<>();
-        File main = Environment.getExternalStorageDirectory();
-        String[] dirs = {Environment.DIRECTORY_DOWNLOADS, Environment.DIRECTORY_DCIM, Environment.DIRECTORY_PICTURES,
-                Environment.DIRECTORY_DOCUMENTS, Environment.DIRECTORY_MUSIC, Environment.DIRECTORY_MOVIES};
-        int[] names = {R.string.downloads, R.string.camera, R.string.pictures, R.string.documents, R.string.music,
-                R.string.videos};
-        int[] icons = {R.drawable.ic_folder, R.drawable.ic_image, R.drawable.ic_image, R.drawable.ic_file,
-                R.drawable.ic_audio, R.drawable.ic_video};
-        for (int i = 0; i < dirs.length; i++) {
-            File dir = new File(main, dirs[i]);
-            if (dir.isDirectory()) rows.add(shortcut(getString(names[i]), "", icons[i], () -> openFolder(dir)));
-        }
-        rows.add(Row.header(getString(R.string.storage)));
-        for (Storage.Volume v : volumes) {
-            String sub = "";
-            try {
-                StatFs fs = new StatFs(v.root.getPath());
-                sub = getString(R.string.used_free, Format.size(fs.getTotalBytes() - fs.getAvailableBytes()),
-                        Format.size(fs.getAvailableBytes()));
-            } catch (IllegalArgumentException ignored) { /* just removed */ }
-            rows.add(shortcut(v.name, sub, R.drawable.ic_storage, () -> openFolder(v.root)));
-        }
-        rows.add(Row.header(getString(R.string.tools)));
-        rows.add(shortcut(getString(R.string.space), getString(R.string.space_hint), R.drawable.ic_space,
-                () -> open(new Screen(SPACE, null))));
-        rows.add(shortcut(getString(R.string.duplicates), getString(R.string.duplicates_hint), R.drawable.ic_copies,
-                () -> open(new Screen(DUPLICATES, null))));
-        rows.add(shortcut(getString(R.string.trash), "", R.drawable.ic_trash, () -> open(new Screen(TRASH, null))));
-        adapter.set(rows);
-    }
-
-    private static Row shortcut(String name, String sub, int icon, Runnable action) {
-        Row r = new Row();
-        r.name = name;
-        r.sub = sub;
-        r.icon = icon;
-        r.action = action;
-        return r;
-    }
+    @Override public void folder(File dir) { openFolder(dir); }
+    @Override public void space() { open(new Screen(SPACE, null)); }
+    @Override public void duplicates() { open(new Screen(DUPLICATES, null)); }
+    @Override public void trash() { open(new Screen(TRASH, null)); }
 
     private String volumeName(File dir) {
         Storage.Volume v = Storage.of(volumes, dir);
-        return v == null ? dir.getName() : v.root.equals(dir) ? v.name : dir.getName();
+        return v != null && v.root.equals(dir) ? v.name : dir.getName();
     }
 
     private void crumbs(File dir) {
@@ -514,12 +499,17 @@ public final class MainActivity extends BloodyActivity implements Scan.Words {
         for (File f : path) {
             boolean last = f.equals(dir);
             String name = volumeName(f);
-            TextView t = Ui.button(this, last ? name : name + "  ›", 16, last ? R.color.text : R.color.text_dim,
-                    0, name, v -> {
-                        if (!f.equals(dir)) jump(f);
-                    });
+            TextView t = Ui.button(this, name, 14, last ? R.color.text : R.color.text_dim, 0, null, v -> {
+                if (!f.equals(dir)) jump(f);
+            });
+            if (last) t.setTypeface(Ui.strong(this));
             t.setPadding(dp(8), 0, dp(8), 0);
             crumbs.addView(t, -2, -2);
+            if (!last) {
+                ImageView next = new ImageView(this);
+                next.setImageDrawable(Ui.icon(this, R.drawable.b_next, R.color.dim, 16));
+                crumbs.addView(next, dp(16), dp(16));
+            }
         }
         crumbScroll.post(() -> crumbScroll.fullScroll(View.FOCUS_RIGHT));
     }
@@ -544,10 +534,13 @@ public final class MainActivity extends BloodyActivity implements Scan.Words {
     }
 
     /** Loads a screen off the main thread; the result is dropped if another screen is there by then. */
-    private void load(Screen s, int emptyText, Load work) {
+    private void load(Screen s, int icon, int emptyText, Load work) {
         int turn = loading;
         Runnable slow = () -> {
-            if (turn == loading) empty.setText(R.string.loading);
+            if (turn != loading) return;
+            status.setText(R.string.loading);
+            stopKey.setVisibility(View.GONE);
+            statusLine.setVisibility(View.VISIBLE);
         };
         ui.postDelayed(slow, 250);
         io.execute(() -> {
@@ -565,7 +558,8 @@ public final class MainActivity extends BloodyActivity implements Scan.Words {
                 ui.removeCallbacks(slow);
                 if (turn != loading) return;
                 adapter.set(done);
-                empty.setText(done.isEmpty() ? getString(message) : "");
+                statusLine.setVisibility(View.GONE);
+                emptyState(icon, done.isEmpty() ? message : 0);
                 list.setSelectionFromTop(s.first, s.top);
                 // What disappeared can't stay selected.
                 if (!selected.isEmpty()) {
@@ -583,7 +577,7 @@ public final class MainActivity extends BloodyActivity implements Scan.Words {
         String order = "" + SORT_KEYS.charAt(prefs.getInt("sort", 0)) + (prefs.getBoolean("down", false) ? 'd' : 'a')
                 + (all ? '1' : '0');
         android.content.Context c = getApplicationContext();
-        load(s, R.string.empty_folder, () -> {
+        load(s, R.drawable.ic_folder, R.string.empty_folder, () -> {
             long t0 = System.nanoTime();
             String[] names = dir.list();
             if (names == null) throw new IOException("can't read");
@@ -612,7 +606,7 @@ public final class MainActivity extends BloodyActivity implements Scan.Words {
         android.content.Context c = getApplicationContext();
         Trashed next = new Trashed();
         trashed = next;
-        load(s, R.string.trash_empty, () -> {
+        load(s, R.drawable.ic_trash, R.string.trash_empty, () -> {
             List<Row> rows = new ArrayList<>();
             for (Trash.Item item : Trash.list(roots)) {
                 Row row = Row.of(item.file, Stat.of(item.file.getPath()));
@@ -639,17 +633,7 @@ public final class MainActivity extends BloodyActivity implements Scan.Words {
         Screen s = top();
         if (s.kind != SEARCH || s.everywhere == everywhere) return;
         s.everywhere = everywhere;
-        setScopeKeys(s);
         startSearch();
-    }
-
-    private void setScopeKeys(Screen s) {
-        for (TextView t : new TextView[]{hereKey, everywhereKey}) {
-            boolean on = (t == everywhereKey) == s.everywhere;
-            t.setBackground(Ui.round(this, getColor(on ? R.color.accent : R.color.surface), 18));
-            t.setTextColor(getColor(on ? R.color.on_accent : R.color.text));
-            t.setSelected(on);
-        }
     }
 
     private void startSearch() {
@@ -660,8 +644,9 @@ public final class MainActivity extends BloodyActivity implements Scan.Words {
         refreshSelection();
         s.results = null;
         adapter.set(Collections.emptyList());
-        empty.setText("");
+        emptyState(0, 0);
         if (s.query.trim().isEmpty()) {
+            emptyState(R.drawable.b_search, R.string.search_hint);
             statusLine.setVisibility(View.GONE);
             return;
         }
@@ -698,8 +683,9 @@ public final class MainActivity extends BloodyActivity implements Scan.Words {
                     int n = 0;
                     for (Row row : adapter.rows) if (!row.header) n++;
                     status.setText(getString(R.string.found, n));
-                    empty.setText(n == 0 ? getString(search ? R.string.no_results : kind == Scan.SPACE
-                            ? R.string.empty_folder : R.string.no_duplicates) : "");
+                    emptyState(search ? R.drawable.b_search : kind == Scan.SPACE ? R.drawable.ic_space : R.drawable.ic_copies,
+                            n != 0 ? 0 : search ? R.string.no_results : kind == Scan.SPACE ? R.string.empty_folder
+                                    : R.string.no_duplicates);
                     s.results = new ArrayList<>(adapter.rows);
                     s.said = status.getText().toString();
                     refreshSelection();
@@ -726,6 +712,7 @@ public final class MainActivity extends BloodyActivity implements Scan.Words {
         close(s, header, group, left);
         s.results = left;
         adapter.set(left);
+        emptyState(R.drawable.ic_check, left.isEmpty() ? R.string.empty_folder : 0);
     }
 
     private static void close(Screen s, Row header, List<Row> group, List<Row> out) {
@@ -759,8 +746,7 @@ public final class MainActivity extends BloodyActivity implements Scan.Words {
     // Taps and selection
 
     private void tap(Row row) {
-        if (row.action != null) row.action.run();
-        else if (row.header) return;
+        if (row.header) return;
         else if (!selected.isEmpty() || top().kind == TRASH) toggle(row);
         else if (row.dir) openFolder(row.file);
         else if (row.name.toLowerCase(java.util.Locale.ROOT).endsWith(".zip")) openZip(row.file);
@@ -780,70 +766,89 @@ public final class MainActivity extends BloodyActivity implements Scan.Words {
         return out;
     }
 
+    private static void visible(View v, boolean on) { v.setVisibility(on ? View.VISIBLE : View.GONE); }
+
+    /** The header and the foot, for the screen on top and what is selected. */
     private void refreshSelection() {
         Screen s = top();
         boolean picking = !selected.isEmpty();
         catchBack(picking || stack.size() > 1);
         adapter.notifyDataSetChanged();
-        if (picking) {
-            title.setVisibility(View.VISIBLE);
-            title.setText(getString(R.string.selected, selected.size()));
-            crumbScroll.setVisibility(View.GONE);
-            query.setVisibility(View.GONE);
-            up.setVisibility(View.VISIBLE);
-            up.setText("✕");
-            searchKey.setVisibility(View.GONE);
-            menuKey.setVisibility(View.GONE);
-        } else if (up.getText().equals("✕")) {
-            up.setText("‹");
-            up.setVisibility(s.kind == HOME ? View.GONE : View.VISIBLE);
-            crumbScroll.setVisibility(s.kind == FOLDER ? View.VISIBLE : View.GONE);
-            query.setVisibility(s.kind == SEARCH ? View.VISIBLE : View.GONE);
-            title.setVisibility(s.kind == FOLDER || s.kind == SEARCH ? View.GONE : View.VISIBLE);
-            title.setText(s.kind == SPACE ? R.string.space : s.kind == DUPLICATES ? R.string.duplicates
-                    : s.kind == TRASH ? R.string.trash : R.string.app_name);
-            searchKey.setVisibility(s.kind == HOME || s.kind == FOLDER ? View.VISIBLE : View.GONE);
-            menuKey.setVisibility(s.kind == HOME || s.kind == FOLDER || s.kind == TRASH ? View.VISIBLE : View.GONE);
-        }
+        title.setText(picking ? getString(R.string.selected, selected.size()) : s.kind == HOME ? getString(R.string.home_title)
+                : s.kind == FOLDER ? volumeName(s.dir) : s.kind == SPACE ? getString(R.string.space)
+                : s.kind == DUPLICATES ? getString(R.string.duplicates) : s.kind == TRASH ? getString(R.string.trash) : "");
+        visible(title, picking || s.kind != SEARCH);
+        visible(query, !picking && s.kind == SEARCH);
+        visible(up, !picking && s.kind != HOME);
+        visible(closeKey, picking);
+        visible(searchKey, !picking && (s.kind == HOME || s.kind == FOLDER));
+        visible(allKey, picking);
+        visible(menuKey, !picking && (s.kind == FOLDER || s.kind == TRASH));
+        visible(settingsKey, !picking && s.kind == HOME);
+        visible(crumbScroll, !picking && s.kind == FOLDER);
+        visible(scope, !picking && s.kind == SEARCH && s.dir != null);
         buttons(s, picking);
     }
 
-    private void button(int label, View.OnClickListener click) {
-        TextView t = Ui.button(this, getString(label), 14, R.color.text, 0, null, click);
-        t.setPadding(dp(4), 0, dp(4), 0);
-        Ui.fit(t, 14);
-        bar.addView(t, new LinearLayout.LayoutParams(0, dp(52), 1));
+    /** An icon over a word, for what can be done with the selection. */
+    private void action(int icon, int word, int color, View.OnClickListener click) {
+        TextView t = Ui.button(this, getString(word), 12, color, 0, null, click);
+        t.setCompoundDrawables(null, Ui.icon(this, icon, color, 24), null, null);
+        t.setCompoundDrawablePadding(dp(4));
+        t.setPadding(dp(2), dp(10), dp(2), dp(8));
+        t.setBackground(Ui.control(this, 14));
+        t.setGravity(Gravity.CENTER_HORIZONTAL);
+        // Five words share the width: with large text they shrink instead of breaking.
+        t.setMaxLines(1);
+        t.setAutoSizeTextTypeUniformWithConfiguration(8, 16, 1, TypedValue.COMPLEX_UNIT_SP);
+        LinearLayout.LayoutParams l = new LinearLayout.LayoutParams(0, dp(72), 1);
+        l.setMargins(dp(4), 0, dp(4), 0);
+        bar.addView(t, l);
     }
 
     private void buttons(Screen s, boolean picking) {
         bar.removeAllViews();
+        bar.setPadding(dp(8), dp(12), dp(8), dp(12));
         if (picking && s.kind == TRASH) {
-            button(R.string.restore, v -> restoreSelected());
-            button(R.string.delete_forever, v -> deleteForever(picked()));
-            button(R.string.select_all, v -> selectAll());
+            action(R.drawable.ic_restore, R.string.restore, R.color.text, v -> restoreSelected());
+            action(R.drawable.b_delete, R.string.delete_forever, R.color.danger, v -> deleteForever(picked()));
         } else if (picking) {
-            button(R.string.copy, v -> cut(false));
-            button(R.string.move, v -> cut(true));
-            button(R.string.delete, v -> throwAway());
-            button(R.string.share, v -> share());
-            button(R.string.more, this::selectionMenu);
+            action(R.drawable.ic_copies, R.string.copy, R.color.text, v -> cut(false));
+            action(R.drawable.ic_move, R.string.move, R.color.text, v -> cut(true));
+            action(R.drawable.b_delete, R.string.delete, R.color.danger, v -> throwAway());
+            action(R.drawable.b_share, R.string.share, R.color.text, v -> share());
+            action(R.drawable.b_more, R.string.b_more, R.color.text, v -> selectionMenu());
         } else if (!clip.isEmpty() && (s.kind == FOLDER || s.kind == HOME)) {
-            if (s.kind == FOLDER) {
-                button(clipMoves ? R.string.move_here : R.string.paste_here, v -> paste(s.dir));
-                button(R.string.new_folder, v -> newFolder(s.dir));
-            }
-            button(R.string.cancel, v -> {
+            bar.setPadding(dp(12), dp(12), dp(12), dp(12));
+            bar.addView(Ui.iconButton(this, R.drawable.b_close, getString(R.string.cancel), true, v -> {
                 clip = new ArrayList<>();
                 refreshSelection();
-            });
+            }), dp(56), dp(56));
+            if (s.kind == FOLDER) {
+                bar.addView(Ui.iconButton(this, R.drawable.ic_new_folder, getString(R.string.new_folder), true,
+                        v -> newFolder(s.dir)), beside(dp(56), 0));
+                bar.addView(Ui.primary(this, getString(clipMoves ? R.string.move_here : R.string.paste_here),
+                        v -> paste(s.dir)), beside(0, 1));
+            } else {
+                TextView hint = Ui.detail(this, getString(R.string.go_to_folder));
+                bar.addView(hint, beside(0, 1));
+            }
         } else if (s.kind == DUPLICATES && !adapter.rows.isEmpty() && stopKey.getVisibility() != View.VISIBLE) {
-            button(R.string.select_extras, v -> selectExtras());
+            bar.setPadding(dp(12), dp(12), dp(12), dp(12));
+            bar.addView(Ui.primary(this, getString(R.string.select_extras), v -> selectExtras()), -1, -2);
         }
-        bar.setVisibility(bar.getChildCount() == 0 ? View.GONE : View.VISIBLE);
+        visible(bar, bar.getChildCount() > 0);
+    }
+
+    private LinearLayout.LayoutParams beside(int width, float weight) {
+        LinearLayout.LayoutParams l = new LinearLayout.LayoutParams(width, -2, weight);
+        if (width > 0) l.height = dp(56);
+        l.setMarginStart(dp(12));
+        return l;
     }
 
     private void selectAll() {
-        for (Row row : adapter.rows) if (row.file != null) selected.put(row.file.getPath(), row.dir);
+        for (Row row : adapter.rows) if (!row.header) selected.put(row.file.getPath(), row.dir);
         refreshSelection();
     }
 
@@ -860,66 +865,59 @@ public final class MainActivity extends BloodyActivity implements Scan.Words {
 
     // Menus
 
-    private void menu(View anchor) {
+    private void menu() {
         Screen s = top();
-        PopupMenu m = new PopupMenu(this, anchor);
-        if (s.kind == FOLDER) {
-            m.getMenu().add(R.string.new_folder).setOnMenuItemClickListener(i -> run(() -> newFolder(s.dir)));
-            m.getMenu().add(R.string.sort).setOnMenuItemClickListener(i -> run(this::sortDialog));
-            m.getMenu().add(R.string.select_all).setOnMenuItemClickListener(i -> run(this::selectAll));
-            m.getMenu().add(R.string.refresh).setOnMenuItemClickListener(i -> run(this::show));
-            m.getMenu().add(R.string.space_here).setOnMenuItemClickListener(i -> run(() -> open(new Screen(SPACE, s.dir))));
-            m.getMenu().add(R.string.duplicates_here)
-                    .setOnMenuItemClickListener(i -> run(() -> open(new Screen(DUPLICATES, s.dir))));
-        }
         if (s.kind == TRASH) {
-            m.getMenu().add(R.string.empty_trash).setOnMenuItemClickListener(i -> run(this::emptyTrash));
-        } else {
-            m.getMenu().add(R.string.show_hidden).setCheckable(true).setChecked(hidden()).setOnMenuItemClickListener(i -> run(() -> {
-                prefs.edit().putBoolean("hidden", !hidden()).apply();
-                show();
-            }));
+            new Sheet(this, getString(R.string.trash)).danger(R.drawable.b_delete, getString(R.string.empty_trash),
+                    this::emptyTrash).show();
+            return;
         }
-        m.getMenu().add(R.string.about).setOnMenuItemClickListener(i -> run(() -> Ui.about(this)));
+        Sheet m = new Sheet(this, volumeName(s.dir));
+        m.row(R.drawable.ic_new_folder, getString(R.string.new_folder), null, () -> newFolder(s.dir));
+        m.row(R.drawable.ic_sort, getString(R.string.sort), null, this::sortSheet);
+        m.row(R.drawable.ic_select_all, getString(R.string.select_all), null, this::selectAll);
+        m.row(R.drawable.ic_eye, getString(hidden() ? R.string.hide_hidden : R.string.show_hidden), null, () -> {
+            prefs.edit().putBoolean("hidden", !hidden()).apply();
+            show();
+        });
+        m.row(R.drawable.ic_refresh, getString(R.string.refresh), null, this::show);
+        m.row(R.drawable.ic_space, getString(R.string.space_here), null, () -> open(new Screen(SPACE, s.dir)));
+        m.row(R.drawable.ic_copies, getString(R.string.duplicates_here), null, () -> open(new Screen(DUPLICATES, s.dir)));
+        m.row(R.drawable.b_settings, getString(R.string.settings), null, () -> Ui.about(this));
         m.show();
     }
 
-    private static boolean run(Runnable r) {
-        r.run();
-        return true;
-    }
-
-    private void selectionMenu(View anchor) {
+    private void selectionMenu() {
         List<File> files = picked();
         Screen s = top();
-        PopupMenu m = new PopupMenu(this, anchor);
-        if (files.size() == 1) {
-            File f = files.get(0);
-            m.getMenu().add(R.string.rename).setOnMenuItemClickListener(i -> run(() -> rename(f)));
-            if (s.kind != FOLDER) m.getMenu().add(R.string.show_in_folder).setOnMenuItemClickListener(i -> run(() -> {
-                openFolder(f.getParentFile());
-            }));
+        boolean one = files.size() == 1;
+        File f = files.get(0);
+        Sheet m = new Sheet(this, describeSelection(files));
+        if (one) {
+            m.row(R.drawable.b_edit, getString(R.string.rename), null, () -> rename(f));
+            if (s.kind != FOLDER) m.row(R.drawable.ic_folder, getString(R.string.show_in_folder), null,
+                    () -> openFolder(f.getParentFile()));
             if (!selected.get(f.getPath())) {
-                m.getMenu().add(R.string.open_with).setOnMenuItemClickListener(i -> run(() -> view(f)));
+                m.row(R.drawable.b_next, getString(R.string.open_with), null, () -> view(f));
                 if (f.getName().toLowerCase(java.util.Locale.ROOT).endsWith(".zip"))
-                    m.getMenu().add(R.string.extract).setOnMenuItemClickListener(i -> run(() -> extract(f)));
+                    m.row(R.drawable.ic_zip, getString(R.string.extract), null, () -> extract(f));
             }
         }
-        m.getMenu().add(R.string.details).setOnMenuItemClickListener(i -> run(() -> details(files)));
-        if (s.kind == FOLDER) m.getMenu().add(R.string.compress).setOnMenuItemClickListener(i -> run(() -> compress(files, s.dir)));
-        m.getMenu().add(R.string.delete_forever).setOnMenuItemClickListener(i -> run(() -> deleteForever(files)));
-        m.getMenu().add(R.string.select_all).setOnMenuItemClickListener(i -> run(this::selectAll));
+        m.row(R.drawable.b_info, getString(R.string.details), null, () -> details(files));
+        if (s.kind == FOLDER) m.row(R.drawable.ic_zip, getString(R.string.compress), null, () -> compress(files, s.dir));
+        m.danger(R.drawable.b_delete, getString(R.string.delete_forever), () -> deleteForever(files));
         m.show();
     }
 
-    private void sortDialog() {
-        String[] keys = {getString(R.string.sort_name), getString(R.string.sort_date), getString(R.string.sort_size),
+    private void sortSheet() {
+        CharSequence[] keys = {getString(R.string.sort_name), getString(R.string.sort_date), getString(R.string.sort_size),
                 getString(R.string.sort_type)};
-        int[] choice = {prefs.getInt("sort", 0)};
-        new AlertDialog.Builder(this).setTitle(R.string.sort)
-                .setSingleChoiceItems(keys, choice[0], (d, i) -> choice[0] = i)
-                .setPositiveButton(R.string.ascending, (d, w) -> sortBy(choice[0], false))
-                .setNegativeButton(R.string.descending, (d, w) -> sortBy(choice[0], true))
+        CharSequence[] ways = {getString(R.string.ascending), getString(R.string.descending)};
+        new Sheet(this, getString(R.string.sort))
+                .view(Ui.segments(this, keys, prefs.getInt("sort", 0),
+                        i -> sortBy(i, prefs.getBoolean("down", false))))
+                .view(Ui.segments(this, ways, prefs.getBoolean("down", false) ? 1 : 0,
+                        i -> sortBy(prefs.getInt("sort", 0), i == 1)))
                 .show();
     }
 
@@ -948,10 +946,10 @@ public final class MainActivity extends BloodyActivity implements Scan.Words {
     }
 
     private void openZip(File f) {
-        new AlertDialog.Builder(this).setTitle(f.getName())
-                .setPositiveButton(R.string.extract, (d, w) -> extract(f))
-                .setNeutralButton(R.string.open_with, (d, w) -> view(f))
-                .setNegativeButton(R.string.cancel, null).show();
+        new Sheet(this, f.getName())
+                .primary(getString(R.string.extract), () -> extract(f))
+                .secondary(getString(R.string.open_with), () -> view(f))
+                .show();
     }
 
     private void share() {
@@ -1015,9 +1013,7 @@ public final class MainActivity extends BloodyActivity implements Scan.Words {
     }
 
     private void confirm(String message, int action, Runnable yes) {
-        new AlertDialog.Builder(this).setMessage(message)
-                .setPositiveButton(action, (d, w) -> yes.run())
-                .setNegativeButton(R.string.cancel, null).show();
+        new Sheet(this, message).danger(R.drawable.b_delete, getString(action), yes).show();
     }
 
     private String describeSelection(List<File> files) {
@@ -1028,7 +1024,7 @@ public final class MainActivity extends BloodyActivity implements Scan.Words {
         if (busy()) return;
         List<File> files = picked();
         List<Storage.Volume> on = volumes;
-        confirm(getString(R.string.ask_trash, describeSelection(files)), R.string.delete,
+        confirm(getString(R.string.ask_trash, describeSelection(files)), R.string.to_trash,
                 () -> start(R.string.deleting, null, ops -> {
                     for (File f : files) {
                         if (ops.cancelled()) return;
@@ -1104,29 +1100,32 @@ public final class MainActivity extends BloodyActivity implements Scan.Words {
     }
 
     private void askName(int action, String suggested, boolean selectStem, Named then) {
-        EditText input = new EditText(this);
+        EditText input = Ui.field(new EditText(this));
         input.setSingleLine();
         input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        input.setImeOptions(EditorInfo.IME_ACTION_DONE | EditorInfo.IME_FLAG_NO_EXTRACT_UI);
+        input.setContentDescription(getString(action));
         input.setText(suggested);
         int dot = suggested.lastIndexOf('.');
         if (selectStem && dot > 0) input.setSelection(0, dot);
         else input.selectAll();
-        FrameLayout frame = new FrameLayout(this);
-        frame.setPadding(dp(20), dp(8), dp(20), 0);
-        frame.addView(input);
-        AlertDialog d = new AlertDialog.Builder(this).setTitle(action).setView(frame)
-                .setPositiveButton(R.string.ok, (x, w) -> {
-                    String name = input.getText().toString().trim();
-                    if (valid(name)) then.name(name);
-                    else toast(getString(R.string.bad_name));
-                })
-                .setNegativeButton(R.string.cancel, null).create();
-        d.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE);
-        d.show();
+        Runnable done = () -> {
+            String name = input.getText().toString().trim();
+            if (valid(name)) then.name(name);
+            else toast(getString(R.string.bad_name));
+        };
+        Sheet sheet = new Sheet(this, getString(action)).view(input).primary(getString(R.string.ok), done).keyboard();
+        input.setOnEditorActionListener((v, a, e) -> {
+            sheet.dismiss();
+            done.run();
+            return true;
+        });
+        sheet.show();
         input.requestFocus();
     }
 
     private void newFolder(File dir) {
+        if (busy()) return;
         askName(R.string.new_folder, "", false, name -> {
             File f = new File(dir, name);
             if (Ops.taken(f)) toast(getString(R.string.name_taken));
@@ -1136,6 +1135,7 @@ public final class MainActivity extends BloodyActivity implements Scan.Words {
     }
 
     private void rename(File f) {
+        if (busy()) return;
         askName(R.string.rename, f.getName(), !f.isDirectory(), name -> {
             if (name.equals(f.getName())) return;
             File target = new File(f.getParentFile(), name);
@@ -1163,18 +1163,18 @@ public final class MainActivity extends BloodyActivity implements Scan.Words {
         boolean one = files.size() == 1;
         File f = files.get(0);
         String head = one ? f.getName() : getString(R.string.items, files.size());
+        Date changed = new Date(f.lastModified());
         String fixed = one ? getString(R.string.detail_path, f.getPath()) + "\n\n" + getString(R.string.detail_date,
-                DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(new Date(f.lastModified()))) + "\n\n" : "";
-        AlertDialog d = new AlertDialog.Builder(this).setTitle(head)
-                .setMessage(fixed + getString(R.string.calculating))
-                .setPositiveButton(R.string.ok, null).show();
-        // Its own thread: a big folder must not hold back the next listing, and closing the dialog stops it.
+                android.text.format.DateFormat.getMediumDateFormat(this).format(changed) + " "
+                        + android.text.format.DateFormat.getTimeFormat(this).format(changed)) + "\n\n" : "";
+        TextView text = Ui.text(this, fixed + getString(R.string.calculating), 17, R.color.text_dim);
+        // Its own thread: a big folder must not hold back the next listing, and closing the sheet stops it.
         Thread t = new Thread(() -> {
             long[] sum = new long[3];
             for (File file : files) measure(file, 0, sum);
-            ui.post(() -> d.setMessage(fixed + getString(R.string.detail_size, Format.size(sum[0]), sum[1], sum[2])));
+            ui.post(() -> text.setText(fixed + getString(R.string.detail_size, Format.size(sum[0]), sum[1], sum[2])));
         }, "details");
-        d.setOnDismissListener(x -> t.interrupt());
+        new Sheet(this, head).view(text).onClose(t::interrupt).show();
         t.start();
     }
 
@@ -1203,65 +1203,51 @@ public final class MainActivity extends BloodyActivity implements Scan.Words {
             return;
         }
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-        if (progressDialog == null) {
-            LinearLayout column = new LinearLayout(this);
-            column.setOrientation(LinearLayout.VERTICAL);
-            column.setPadding(dp(24), dp(16), dp(24), 0);
-            progressName = Ui.text(this, "", 14, R.color.text_dim);
-            progressName.setSingleLine();
-            progressName.setEllipsize(TextUtils.TruncateAt.MIDDLE);
-            column.addView(progressName);
-            progressBar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
-            progressBar.setMax(1000);
-            column.addView(progressBar, -1, -2);
-            progressDialog = new AlertDialog.Builder(this).setTitle(job.title).setView(column)
-                    .setNegativeButton(R.string.cancel, (d, w) -> {
-                        job.cancel();
-                        progressDialog = null;
-                        ui.post(watchJob);
-                    }).setCancelable(false).show();
-        }
-        // Setting the same text would lay the dialog out again for nothing.
-        if (!TextUtils.equals(progressName.getText(), job.name)) progressName.setText(job.name);
-        if (progressBar.isIndeterminate() != (job.total == 0)) progressBar.setIndeterminate(job.total == 0);
-        if (job.total > 0) progressBar.setProgress((int) (job.bytes * 1000 / job.total));
+        if (built) panel.show(job);
         Job.Question q = job.question;
-        if (q != null && (q != asked || questionDialog == null || !questionDialog.isShowing())) ask(job, q);
+        if (q != null && q != asked) ask(job, q);
         ui.postDelayed(watchJob, 200);
     }
 
     private void ask(Job job, Job.Question q) {
         asked = q;
-        CheckBox all = new CheckBox(this);
-        all.setText(R.string.apply_all);
-        all.setMinHeight(dp(48));
-        LinearLayout frame = new LinearLayout(this);
-        frame.setPadding(dp(20), dp(8), dp(20), 0);
-        frame.addView(all);
-        AlertDialog.Builder b = new AlertDialog.Builder(this)
-                .setTitle(getString(R.string.conflict, q.dest.getName()))
-                .setView(frame)
-                .setPositiveButton(R.string.keep_both, (d, w) -> job.answer(Ops.KEEP_BOTH, all.isChecked()))
-                .setNeutralButton(R.string.skip, (d, w) -> job.answer(Ops.SKIP, all.isChecked()))
-                .setOnCancelListener(d -> job.cancel());
-        if (q.canReplace) b.setNegativeButton(q.dest.isDirectory() ? R.string.merge : R.string.replace,
-                (d, w) -> job.answer(Ops.REPLACE, all.isChecked()));
-        questionDialog = b.show();
+        boolean[] all = {false};
+        LinearLayout same = Ui.row(this, R.drawable.ic_box, getString(R.string.apply_all), null, null);
+        same.setBackground(Ui.control(this, 14));
+        same.setClickable(true);
+        same.setFocusable(true);
+        same.setOnClickListener(v -> {
+            all[0] = !all[0];
+            same.setSelected(all[0]);
+            ((ImageView) same.getChildAt(0)).setImageDrawable(Ui.icon(this,
+                    all[0] ? R.drawable.ic_select_all : R.drawable.ic_box, all[0] ? R.color.accent : R.color.text_dim, 24));
+            same.setBackground(all[0] ? Ui.chosen(this, 14) : Ui.control(this, 14));
+        });
+        Sheet sheet = new Sheet(this, getString(R.string.conflict, q.dest.getName())).view(same)
+                .primary(getString(R.string.keep_both), () -> job.answer(Ops.KEEP_BOTH, all[0]));
+        if (q.canReplace) sheet.secondary(getString(q.dest.isDirectory() ? R.string.merge : R.string.replace),
+                () -> job.answer(Ops.REPLACE, all[0]));
+        sheet.secondary(getString(R.string.skip), () -> job.answer(Ops.SKIP, all[0]));
+        // Closed without choosing: the whole operation stops.
+        sheet.onClose(() -> {
+            if (asked == q && job.question == q) job.cancel();
+        });
+        questionSheet = sheet;
+        sheet.show();
     }
 
     private void endJob(Job job) {
         Job.current = null;
         getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-        if (progressDialog != null) progressDialog.dismiss();
-        progressDialog = null;
+        if (questionSheet != null) questionSheet.dismiss();
         Ops ops = job.ops;
         if (ops.failed > 0) {
-            new AlertDialog.Builder(this).setTitle(getString(R.string.failed, ops.failed)).setMessage(ops.error)
-                    .setPositiveButton(R.string.ok, null).show();
+            new Sheet(this, getString(R.string.failed, ops.failed)).text(ops.error).show();
         } else if (ops.skipped > 0) {
             toast(getString(R.string.skipped, ops.skipped));
         }
         if (!built) return;
+        panel.setVisibility(View.GONE);
         // A walk is not repeated for what was just changed: what is gone leaves the list.
         if (top().results != null) {
             prune(top());

@@ -2,14 +2,13 @@ package ar.fran.bloody.files;
 
 import java.io.File;
 
-/** One line of any list: a file, a section title, or a shortcut of the home screen. */
+/** One line of any list: a file, or a section title. */
 final class Row {
     File file;
     boolean dir, header;
     long size, time;
     String name, sub = "";
-    /** Home shortcuts only. */
-    Runnable action;
+    /** Found the first time the row is shown. */
     int icon;
 
     static Row header(String title) {

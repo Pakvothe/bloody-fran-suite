@@ -1,16 +1,16 @@
 # Bloody Files
 
-A file manager. 297 KB on 64-bit phones, 361 KB on 32-bit ones. No internet access.
+A file manager. 379 KB on 64-bit phones, 443 KB on 32-bit ones. No internet access.
 
-- Internal storage, SD cards and USB drives, with used and free space. Shortcuts to the usual folders.
+- The first screen shows how full internal storage, SD cards and USB drives are, with shortcuts to the usual folders.
 - Folders first; sorted by name, date, size or type, either way. Names sort as people read them: `file2` before `file10`, accents and case ignored.
 - Hold to select, then copy, move, rename, delete, share, compress to ZIP or see details. Name conflicts ask: keep both, replace (or merge folders) or skip.
-- Long operations show progress and can be cancelled.
+- Long operations show progress at the foot of the screen, can be cancelled, and leave you free to keep browsing.
 - Search by name in a folder or everywhere, ignoring accents; results appear as they are found.
 - What takes space: the biggest files and folders. Duplicates: files with the same content.
 - Trash: deleting moves to a `.BloodyTrash` folder on the same volume, from where it can be restored. "Delete forever" always asks.
 - Extracts ZIP archives into a new folder. Opens files with other apps.
-- English, Spanish and Portuguese. Light and dark.
+- English, Spanish and Portuguese. Light, dark or like the phone, in settings.
 
 ## Careful with your files
 
@@ -35,4 +35,4 @@ Other apps get to read a file only when you open or share it, through a read-onl
 ## Code
 
 - `core/files.blood`: sorting, name matching, free names, sizes and dates, duplicate groups and rankings. The ops are listed at the top.
-- `java/MainActivity.java`: the screens. `Ops.java` and `Trash.java`: everything that changes files, plain Java with no screen. `Scan.java`: search, space and duplicates. `OpenProvider.java`: how other apps read a file.
+- `java/`: `MainActivity` (the screens), `Home`, `RowAdapter` and `JobPanel`. `Ops.java` and `Trash.java`: everything that changes files, plain Java with no screen. `Scan.java`: search, space and duplicates. `OpenProvider.java`: how other apps read a file.
