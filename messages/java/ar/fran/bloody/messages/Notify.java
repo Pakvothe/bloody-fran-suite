@@ -87,7 +87,7 @@ final class Notify {
         boolean group = addresses.size() > 1;
         List<Store.Msg> all = Store.messages(c, thread, Long.MAX_VALUE, 12, group);
         List<Store.Msg> unread = new ArrayList<>();
-        for (Store.Msg m : all) if (m.box == Store.INBOX && !m.read || withOwn && m.box != Store.INBOX) unread.add(m);
+        for (Store.Msg m : all) if (withOwn || m.box == Store.INBOX && !m.read) unread.add(m);
         if (unread.isEmpty()) return;
         while (unread.size() > 5) unread.remove(0);
         String title;
