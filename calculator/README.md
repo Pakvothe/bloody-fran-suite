@@ -13,6 +13,21 @@ Classic and scientific calculator. 332 KB on 64-bit phones, 512 KB on 32-bit one
 
 `2π` and `2(3+4)` multiply. `-2^2` is `-4`. Results show up to 15 significant digits.
 
+## Measured
+
+Version 0.2.0 on a Galaxy S24 Ultra (Android 17, 1440×3120), with `tools/measure.sh calculator`:
+
+| | |
+|---|---|
+| Cold start, median of 5 | 116 ms |
+| Memory of its own (PSS) | 14 MB |
+| Graphics memory, mostly screen buffers | 39 MB open, 76 MB while typing |
+| Screen redraws while idle | 0 |
+| Services and wake locks after leaving | 0 |
+| APK, 64 / 32-bit | 321 / 557 KB |
+
+**About the graphics memory:** it is not the app's own weight. Android keeps a few full-screen images for whatever is on screen, and this phone has a very large screen (18 MB per image) and plenty of memory. On a 480×854 phone each image takes 1.6 MB. The app itself uses 14 MB and does nothing while idle, so it should run well on any phone with Android 10 or newer, including modest ones. Measurements on a 1 GB phone are still to come.
+
 ## Code
 
 - `core/calculator.blood`: reads and evaluates the expression. `bloody_call` op 0 works in radians, op 1 in degrees; it answers `shown\nprecise`, or a negative error code.
