@@ -3,6 +3,7 @@
     <color name="bg">#E7E6E3</color>
     <color name="surface">#F1F0EE</color>
     <color name="surface_high">#FCFCFB</color>
+    <color name="card">#FCFCFB</color>
     <color name="hairline">#D3D1CD</color>
     <color name="stroke">#8A8680</color>
     <color name="text">#1A1918</color>

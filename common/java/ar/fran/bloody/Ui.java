@@ -191,10 +191,13 @@ public final class Ui {
         TextView t = title(c, title);
         t.setMaxLines(1);
         t.setEllipsize(TextUtils.TruncateAt.END);
+        // Large system text: a title that still fits beside the buttons.
+        if (c.getResources().getConfiguration().fontScale > 1.3f) t.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 28);
         LinearLayout.LayoutParams l = new LinearLayout.LayoutParams(0, -2, 1);
         if (back != null) l.setMarginStart(dp(c, 8));
         b.addView(t, l);
-        for (View v : buttons) b.addView(v);
+        // A bare View would take the whole screen.
+        for (View v : buttons) if (v.getClass() != View.class) b.addView(v);
         return b;
     }
 
@@ -202,7 +205,7 @@ public final class Ui {
     public static LinearLayout card(Context c) {
         LinearLayout l = new LinearLayout(c);
         l.setOrientation(LinearLayout.VERTICAL);
-        l.setBackground(shape(c, c.getColor(R.color.surface_high), 14));
+        l.setBackground(shape(c, c.getColor(R.color.card), 14));
         l.setClipToOutline(true);
         return l;
     }
@@ -238,6 +241,8 @@ public final class Ui {
     /** Two to four options in sight; the chosen one is outlined in red. */
     public static LinearLayout segments(Context c, CharSequence[] names, int chosen, Pick pick) {
         LinearLayout l = new LinearLayout(c);
+        // Options whose text shrinks to fit have different baselines: aligning them would move their boxes.
+        l.setBaselineAligned(false);
         for (int i = 0; i < names.length; i++) {
             int k = i;
             TextView t = text(c, names[i], 15, R.color.text);
@@ -277,6 +282,8 @@ public final class Ui {
         for (int i = 0; i < names.length; i++) {
             int k = i;
             TextView t = text(c, names[i], 12, R.color.text_dim);
+            // Side by side, words cannot grow without limit.
+            if (c.getResources().getConfiguration().fontScale > 1.15f) t.setTextSize(TypedValue.COMPLEX_UNIT_DIP, names.length > 3 ? 13 : 15);
             t.setGravity(Gravity.CENTER);
             t.setMaxLines(1);
             t.setCompoundDrawablePadding(dp(c, 4));

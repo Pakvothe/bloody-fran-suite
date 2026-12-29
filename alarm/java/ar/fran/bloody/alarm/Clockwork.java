@@ -42,8 +42,10 @@ final class Clockwork {
             if (at > now) return at;
             from = 1440;
         }
-        // Not reachable with sane data; a day from now is better than silence.
-        return now + 86_400_000;
+        // Only if the core fails: the next time the clock shows it, whatever the day, is better than silence.
+        ZonedDateTime t = z.toLocalDate().atTime(LocalTime.of(minute / 60, minute % 60)).atZone(zone);
+        long at = t.toInstant().toEpochMilli();
+        return at > now ? at : t.plusDays(1).toInstant().toEpochMilli();
     }
 
     static long nextRing(Store.Alarm a, long now) {

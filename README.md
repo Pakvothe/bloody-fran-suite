@@ -9,10 +9,12 @@ They run on Android 10 or newer, including 32-bit phones with 1 GB of memory.
 | [Bloody Calculator](calculator/) | Classic and scientific, with history | [0.2.0](https://github.com/Pakvothe/bloody-fran-suite/releases/tag/calculator-v0.2.0) |
 | Bloody Files | Browse, search, copy, move, delete, find what takes space | In progress |
 | Bloody Notes | Notes and checklists | In progress |
-| Bloody Alarm | Alarms, timer, stopwatch | In progress |
+| [Bloody Alarm](alarm/) | Alarms, timers, stopwatch, world clock | [0.1.0](https://github.com/Pakvothe/bloody-fran-suite/releases/tag/alarm-v0.1.0) |
 | Bloody Calendar | A light view of the phone's calendars | In progress |
 | Bloody Gallery | Photos and videos on the phone | In progress |
 | Bloody Reader | EPUB and PDF | Planned |
+| Bloody Phone | Calls, contacts and recents | Planned |
+| Bloody Messages | SMS and MMS | Planned |
 | Bloody Music | Local music and audiobooks | Planned |
 | Bloody Recorder | Voice notes | Planned |
 | Bloody Scanner | QR codes, and documents to PDF | Planned |
