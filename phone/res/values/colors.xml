@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Answering is green everywhere: the one color a phone adds to the suite. -->
+    <color name="answer">#04603F</color>
+    <color name="on_answer">#FFFFFF</color>
+</resources>

@@ -1,0 +1,485 @@
+/// Numbers, keypad search and recents. Nothing that answers, ends or places a call lives here.
+///
+/// `bloody_call(op, input, output)`, UTF-8 in and out. Errors: -1 bad input, -4 too big, -5 output too small, -6 nothing.
+/// 0 clean   pasted text -> dial string: digits, `+` `*` `#` `,` `;`
+/// 1 same    `ISO\na\nb` -> `1` if both numbers ring the same phone, else `0`
+/// 2 search  `ISO\nkeys\n` + one `contact\tstarred\tname\tnumber` line per number ->
+///           one `row nameFrom nameTo ... | numberFrom numberTo` line per contact found, best first (UTF-16 offsets)
+/// 3 group   `ISO\n` + one `number\tday\tsim\ttype` line per call, newest first -> sizes of the groups: `2 1 3`
+namespace phone
+
+pub enum Error { Bad, TooBig, None }
+
+priv const MAX_DIAL: u64 = 100
+priv const MAX_KEYS: u64 = 24
+priv const MAX_NAME: u64 = 80
+priv const MAX_RESULTS: u64 = 30
+priv const MIN_SUFFIX: u64 = 7
+
+priv fn run(op: u32, text: str) -> str fails { Error } {
+    if op == 0 { clean(text)? }
+    else if op == 1 { same_op(text)? }
+    else if op == 2 { search(text)? }
+    else if op == 3 { group(text)? }
+    else { fail .Bad }
+}
+
+@export("bloody_call")
+pub fn bloody_call(op: u32, input: [u8], mut output: [u8]) -> i32 {
+    if input.len() > 2000000 { return -4 }
+    let text = std.text.from_utf8_slice(input) catch { _ => return -1 }
+    let answer = run(op, text) catch {
+        Error.Bad => return -1
+        Error.TooBig => return -4
+        Error.None => return -6
+    }
+    if answer.len() > output.len() { return -5 }
+    for i in 0..answer.len() { output[i] = answer.byte(i) }
+    answer.len().to_i32()
+}
+
+// Numbers
+
+/// The ASCII digit a character stands for, or 0: ASCII, full width and the two Arabic-Indic sets.
+priv fn digit(c: u32) -> u8 {
+    let base: u32 = if c >= '0' && c <= '9' { '0' }
+        else if c >= 0xFF10 && c <= 0xFF19 { 0xFF10 }
+        else if c >= 0x660 && c <= 0x669 { 0x660 }
+        else if c >= 0x6F0 && c <= 0x6F9 { 0x6F0 }
+        else { return 0 }
+    (c - base + '0').to_u8()
+}
+
+priv fn clean(text: str) -> str fails { Error } {
+    let out = std.bytes.Bytes.new()
+    let digits: u64 = 0
+    let last: u8 = 0
+    for c in text.chars() {
+        if out.len() >= MAX_DIAL { break }
+        let d: u8 = digit(c)
+        if d != 0 {
+            out.push_byte(d)
+            digits += 1
+            last = d
+        } else if c == '*' || c == '#' || c == ',' || c == ';' {
+            last = c.to_u8()
+            out.push_byte(last)
+        } else if (c == '+' || c == 0xFF0B) && (out.len() == 0 || last == '*') {
+            // Call forwarding codes carry a `+` after a star.
+            last = '+'
+            out.push_byte(last)
+        }
+    }
+    if digits == 0 { fail .None }
+    out.to_str() catch { _ => fail .Bad }
+}
+
+priv struct Plan {
+    code: str
+    trunk: str
+}
+
+/// Country calling code and trunk prefix by ISO country. Countries not listed compare as written.
+priv fn plan(iso: str) -> Plan {
+    let c: str = ""
+    let t: str = "0"
+    if iso == "AR" { c = "54" }
+    else if iso == "BR" { c = "55" }
+    else if iso == "MX" { c = "52" }
+    else if iso == "US" || iso == "CA" { c = "1"; t = "1" }
+    else if iso == "UY" { c = "598" }
+    else if iso == "PY" { c = "595" }
+    else if iso == "BO" { c = "591" }
+    else if iso == "CL" { c = "56"; t = "" }
+    else if iso == "PE" { c = "51" }
+    else if iso == "CO" { c = "57" }
+    else if iso == "VE" { c = "58" }
+    else if iso == "EC" { c = "593" }
+    else if iso == "ES" { c = "34"; t = "" }
+    else if iso == "PT" { c = "351"; t = "" }
+    else if iso == "IT" { c = "39"; t = "" }
+    else if iso == "FR" { c = "33" }
+    else if iso == "DE" { c = "49" }
+    else if iso == "GB" { c = "44" }
+    else if iso == "IN" { c = "91" }
+    else if iso == "AU" { c = "61" }
+    else { t = "" }
+    Plan { code: c, trunk: t }
+}
+
+priv struct Number {
+    /// Digits only, and nothing when the text has a `*` or `#`: codes compare as written.
+    digits: str
+    /// The national number when it belongs to `plan`, without trunk or mobile prefixes.
+    national: str
+    /// Written with `+` for another country.
+    foreign: bool
+    raw: str
+}
+
+priv fn tail(s: str, from: u64) -> str {
+    if from >= s.len() { return "" }
+    s[from..s.len()].clone()
+}
+
+/// Argentine mobiles are `+54 9 area number` abroad and `0 area 15 number` at home.
+priv fn argentine(n: str) -> str {
+    if n.len() == 11 && n.starts_with("9") { return tail(n, 1) }
+    if n.len() == 12 {
+        // Area codes have 2 to 4 digits; 15 follows them.
+        for area in 2u64..5 {
+            if n.byte(area) == '1' && n.byte(area + 1) == '5' {
+                let out: str = n[0..area].clone()
+                out.push(n[area + 2..n.len()])
+                return out
+            }
+        }
+    }
+    n.clone()
+}
+
+priv fn number(iso: str, plan: Plan, text: str) -> Number {
+    let raw: str = ""
+    let digits = std.bytes.Bytes.new()
+    let plus: bool = false
+    let code: bool = false
+    for c in text.chars() {
+        let d: u8 = digit(c)
+        if d != 0 {
+            digits.push_byte(d)
+        } else if c == '+' && digits.len() == 0 {
+            plus = true
+        } else if c == '*' || c == '#' {
+            code = true
+        } else if c == ',' || c == ';' {
+            // What is dialed after a pause is not part of who is called.
+            break
+        }
+        if c != ' ' && c != '-' && c != '(' && c != ')' && c != '.' && raw.len() < 200 { std.text.push_scalar(mut raw, c) }
+    }
+    let d: str = digits.to_str() catch { _ => "" }
+    if code || d.len() > 20 { return Number { digits: "", national: "", foreign: false, raw } }
+    let national: str = d.clone()
+    let foreign: bool = false
+    if !plus && d.starts_with("00") {
+        plus = true
+        national = tail(d, 2)
+        d = national.clone()
+    }
+    if plus {
+        if !plan.code.is_empty() && d.starts_with(plan.code) {
+            national = tail(d, plan.code.len())
+        } else {
+            foreign = true
+        }
+    } else if !plan.trunk.is_empty() && d.len() > 7 && d.starts_with(plan.trunk) {
+        national = tail(d, plan.trunk.len())
+    }
+    if !foreign {
+        if iso == "AR" { national = argentine(national) }
+        // Old Mexican mobile prefixes.
+        if iso == "MX" && national.len() == 11 && national.starts_with("1") { national = tail(national, 1) }
+        if iso == "MX" && national.len() == 12 && (national.starts_with("44") || national.starts_with("45")) { national = tail(national, 2) }
+    }
+    Number { digits: d, national, foreign, raw }
+}
+
+/// Brazil added a ninth digit, a 9 after the two digit area code, to mobiles.
+priv fn ninth(long: str, short: str) -> bool {
+    if long.len() != 11 || short.len() != 10 || long.byte(2) != '9' { return false }
+    let without: str = long[0..2].clone()
+    without.push(long[3..long.len()])
+    without == short
+}
+
+priv fn same(iso: str, a: Number, b: Number) -> bool {
+    if a.digits.is_empty() || b.digits.is_empty() { return !a.raw.is_empty() && a.raw == b.raw }
+    if a.foreign || b.foreign {
+        if a.foreign && b.foreign { return a.digits == b.digits }
+        let foreign = if a.foreign { a.digits.clone() } else { b.digits.clone() }
+        let other = if a.foreign { b.national.clone() } else { a.national.clone() }
+        // A number of an unlisted country saved without `+`.
+        return other == foreign || (other.len() >= MIN_SUFFIX && foreign.ends_with(other))
+    }
+    if a.national == b.national { return true }
+    if iso == "BR" && (ninth(a.national, b.national) || ninth(b.national, a.national)) { return true }
+    let short = if a.national.len() < b.national.len() { a.national.clone() } else { b.national.clone() }
+    let long = if a.national.len() < b.national.len() { b.national.clone() } else { a.national.clone() }
+    // A local number without its area code.
+    short.len() >= MIN_SUFFIX && long.ends_with(short)
+}
+
+priv fn lines(text: str) -> Vec<str> { text.split("\n") }
+
+priv fn same_op(text: str) -> str fails { Error } {
+    let all = lines(text)
+    if all.len() < 3 { fail .Bad }
+    let p = plan(all[0])
+    if same(all[0], number(all[0], p, all[1]), number(all[0], p, all[2])) { "1" } else { "0" }
+}
+
+// Keypad search
+
+/// Lower case without accents; 0 for a combining accent.
+priv fn fold(c: u32) -> u32 {
+    if c < 128 { return if c >= 'A' && c <= 'Z' { c + 32 } else { c } }
+    if c >= 0x300 && c <= 0x36F { return 0 }
+    if c >= 0xC0 && c <= 0xFF { return latin1(c) }
+    if c >= 0x100 && c <= 0x17F { return latin_extended(c) }
+    if c == 0x401 || c == 0x451 { return 0x435 }
+    if c >= 0x410 && c <= 0x42F { return c + 32 }
+    c
+}
+
+priv fn latin1(c: u32) -> u32 {
+    if c == 0xD7 || c == 0xF7 { return c }
+    if c == 0xDF { return 's' }
+    if c == 0xFF { return 'y' }
+    let l: u32 = if c < 0xE0 { c + 32 } else { c }
+    if l <= 0xE6 { return 'a' }
+    if l == 0xE7 { return 'c' }
+    if l >= 0xE8 && l <= 0xEB { return 'e' }
+    if l >= 0xEC && l <= 0xEF { return 'i' }
+    if l == 0xF0 { return 'd' }
+    if l == 0xF1 { return 'n' }
+    if (l >= 0xF2 && l <= 0xF6) || l == 0xF8 { return 'o' }
+    if l >= 0xF9 && l <= 0xFC { return 'u' }
+    if l == 0xFD { return 'y' }
+    't'
+}
+
+/// Latin Extended-A goes in runs of the same base letter.
+priv fn latin_extended(c: u32) -> u32 {
+    if c <= 0x105 { return 'a' }
+    if c <= 0x10D { return 'c' }
+    if c <= 0x111 { return 'd' }
+    if c <= 0x11B { return 'e' }
+    if c <= 0x123 { return 'g' }
+    if c <= 0x127 { return 'h' }
+    if c <= 0x133 { return 'i' }
+    if c <= 0x135 { return 'j' }
+    if c <= 0x138 { return 'k' }
+    if c <= 0x142 { return 'l' }
+    if c <= 0x14B { return 'n' }
+    if c <= 0x153 { return 'o' }
+    if c <= 0x159 { return 'r' }
+    if c <= 0x161 { return 's' }
+    if c <= 0x167 { return 't' }
+    if c <= 0x173 { return 'u' }
+    if c <= 0x175 { return 'w' }
+    if c <= 0x178 { return 'y' }
+    if c <= 0x17E { return 'z' }
+    's'
+}
+
+/// The key of a folded character: `2` to `9` for letters, the digit itself, ` ` between words, `?` for the rest.
+priv fn key(c: u32) -> u8 {
+    if c >= 'a' && c <= 'z' {
+        let keys: str = "22233344455566677778889999"
+        return keys.byte((c - 'a').to_u64())
+    }
+    if c >= '0' && c <= '9' { return c.to_u8() }
+    // Cyrillic, as printed on phone keypads.
+    if c >= 0x430 && c <= 0x433 { return '2' }
+    if c >= 0x434 && c <= 0x437 { return '3' }
+    if c >= 0x438 && c <= 0x43B { return '4' }
+    if c >= 0x43C && c <= 0x43F { return '5' }
+    if c >= 0x440 && c <= 0x443 { return '6' }
+    if c >= 0x444 && c <= 0x447 { return '7' }
+    if c >= 0x448 && c <= 0x44B { return '8' }
+    if c >= 0x44C && c <= 0x44F { return '9' }
+    if c == ' ' || c == '-' || c == '.' || c == '\'' || c == '(' || c == ')' || c == ',' || c == '_' || c == '/' || c == '&' || c == 0xA0 { return ' ' }
+    '?'
+}
+
+priv struct Letter {
+    key: u8
+    from: u32
+    to: u32
+    start: bool
+}
+
+priv fn letters(name: str) -> Vec<Letter> {
+    let out: Vec<Letter> = []
+    let at: u32 = 0
+    let start: bool = true
+    for c in name.chars() {
+        if out.len() >= MAX_NAME { break }
+        let wide: u32 = if c >= 0x10000 { 2 } else { 1 }
+        let f = fold(c)
+        if f == 0 {
+            // An accent widens the letter it sits on.
+            if out.len() > 0 { out[out.len() - 1].to = at + wide }
+        } else {
+            let k = key(f)
+            if k == ' ' {
+                start = true
+            } else {
+                out.push(Letter { key: k, from: at, to: at + wide, start })
+                start = false
+            }
+        }
+        at += wide
+    }
+    out
+}
+
+/// The next word start after `i`, or `n`.
+priv fn next_word(name: Vec<Letter>, i: u64) -> u64 {
+    for j in i + 1..name.len() {
+        if name[j].start { return j }
+    }
+    name.len()
+}
+
+/// Matches `keys[k..]` from letter `i` on, going on in the word or jumping to a later one. Marks what matched.
+priv fn walk(name: Vec<Letter>, keys: str, i: u64, k: u64, mut used: Vec<u64>, mut failed: std.Set<u64>) -> bool {
+    if k == keys.len() { return true }
+    if i >= name.len() || name[i].key != keys.byte(k) { return false }
+    let state: u64 = i * 100 + k
+    if failed.contains(state) { return false }
+    used.push(i)
+    if k + 1 == keys.len() { return true }
+    if walk(name, keys, i + 1, k + 1, mut used, mut failed) { return true }
+    let j = next_word(name, i)
+    while j < name.len() {
+        if j != i + 1 && walk(name, keys, j, k + 1, mut used, mut failed) { return true }
+        j = next_word(name, j)
+    }
+    used.truncate(used.len() - 1)
+    failed.insert(state)
+    false
+}
+
+priv struct Hit {
+    rank: u32
+    row: u64
+    contact: str
+    name: str
+    marks: str
+}
+
+/// 0 first word, 1 a later word, 2 across words.
+priv fn by_name(name: str, keys: str) -> Option<Hit> {
+    let all = letters(name)
+    let starts: u64 = 0
+    while starts < all.len() {
+        let used: Vec<u64> = []
+        let failed: std.Set<u64> = std.Set.new()
+        if walk(all, keys, starts, 0, mut used, mut failed) {
+            let across: bool = false
+            let marks: str = ""
+            let from: u32 = 0
+            let to: u32 = 0
+            for n in 0..used.len() {
+                let i = used[n]
+                if n > 0 && i != used[n - 1] + 1 {
+                    marks.push("$from $to ")
+                    from = all[i].from
+                    across = true
+                } else if n == 0 {
+                    from = all[i].from
+                } else if all[i].start {
+                    across = true
+                }
+                to = all[i].to
+            }
+            marks.push("$from $to ")
+            let rank: u32 = if across { 2 } else if starts == 0 { 0 } else { 1 }
+            return .Some(Hit { rank, row: 0, contact: "", name: "", marks })
+        }
+        starts = next_word(all, starts)
+    }
+    .None
+}
+
+/// Where `keys` are in the digits of the number: 3 at the start, 4 inside. The marks are offsets in the text.
+priv fn by_number(number: str, keys: str) -> Option<Hit> {
+    let digits = std.bytes.Bytes.new()
+    let at: Vec<u32> = []
+    let i: u32 = 0
+    for c in number.chars() {
+        let d: u8 = if c == '*' || c == '#' { c.to_u8() } else { digit(c) }
+        if d != 0 {
+            digits.push_byte(d)
+            at.push(i)
+        }
+        i += if c >= 0x10000 { 2 } else { 1 }
+    }
+    let all: str = digits.to_str() catch { _ => return .None }
+    let found: u64 = all.find(keys) catch { _ => return .None }
+    let from: u32 = at[found]
+    let to: u32 = at[found + keys.len() - 1] + 1
+    let rank: u32 = if found == 0 { 3 } else { 4 }
+    .Some(Hit { rank, row: 0, contact: "", name: "", marks: "| $from $to" })
+}
+
+priv fn search(text: str) -> str fails { Error } {
+    let all = lines(text)
+    if all.len() < 2 { fail .Bad }
+    let keys: str = all[1].clone()
+    if keys.is_empty() { fail .None }
+    if keys.len() > MAX_KEYS { fail .TooBig }
+    let plain: bool = true
+    for c in keys.chars() {
+        if c < '0' || c > '9' { plain = false }
+    }
+    let hits: Vec<Hit> = []
+    for n in 2..all.len() {
+        let f = all[n].split("\t")
+        if f.len() != 4 { continue }
+        let hit: Option<Hit> = .None
+        if plain { hit = by_name(f[2], keys) }
+        let number = by_number(f[3], keys)
+        if hit is .Some(h) {
+            let marks: str = h.marks.clone()
+            if number is .Some(m) { marks.push(m.marks) }
+            hits.push(Hit { rank: h.rank * 2 + if f[1] == "1" { 0u32 } else { 1u32 }, row: n - 2, contact: f[0].clone(), name: f[2].clone(), marks })
+        } else if number is .Some(m) {
+            hits.push(Hit { rank: m.rank * 2 + if f[1] == "1" { 0u32 } else { 1u32 }, row: n - 2, contact: f[0].clone(), name: f[2].clone(), marks: m.marks.clone() })
+        }
+    }
+    if hits.is_empty() { fail .None }
+    // Rows come in name order, which ties keep.
+    hits.sort_by { (a: Hit, b: Hit) -> Ordering => a.rank.cmp(b.rank).then(a.row.cmp(b.row)) }
+    let out: str = ""
+    let seen: std.Set<str> = std.Set.new()
+    for h in hits {
+        if seen.len() >= MAX_RESULTS { break }
+        if !seen.insert(h.contact.clone()) { continue }
+        out.push("${h.row} ${h.marks}\n")
+    }
+    out
+}
+
+// Recents
+
+priv fn group(text: str) -> str fails { Error } {
+    let all = lines(text)
+    if all.len() < 2 { fail .None }
+    let iso: str = all[0].clone()
+    let p = plan(iso)
+    let out: str = ""
+    let size: u64 = 0
+    let key: str = ""
+    let first = number(iso, p, "")
+    for n in 1..all.len() {
+        let line: str = all[n].clone()
+        if line.is_empty() { continue }
+        let f = line.split("\t")
+        if f.len() != 4 { fail .Bad }
+        let this = number(iso, p, f[0])
+        let k: str = "${f[1]} ${f[2]} ${f[3]}"
+        if size > 0 && k == key && same(iso, first, this) {
+            size += 1
+        } else {
+            if size > 0 { out.push("$size ") }
+            size = 1
+            key = k
+            first = this
+        }
+    }
+    if size == 0 { fail .None }
+    out.push("$size")
+    out
+}
