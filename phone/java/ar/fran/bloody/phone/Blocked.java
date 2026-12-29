@@ -89,8 +89,9 @@ final class Blocked {
         Sheet s = new Sheet(a, a.getString(R.string.blocked_numbers));
         List<String> numbers = all(a);
         if (numbers.isEmpty()) s.text(a.getString(R.string.blocked_none));
+        String country = numbers.isEmpty() ? "" : Numbers.country(a);
         for (String n : numbers) {
-            LinearLayout r = Ui.row(a, R.drawable.ic_block, Numbers.format(n, Numbers.country(a)), null, null);
+            LinearLayout r = Ui.row(a, R.drawable.ic_block, Numbers.format(n, country), null, null);
             r.addView(Ui.iconButton(a, R.drawable.b_close, a.getString(R.string.unblock), true,
                     v -> askUnblock(a, n, () -> list(a))));
             s.item(r);

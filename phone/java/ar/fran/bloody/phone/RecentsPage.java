@@ -325,7 +325,20 @@ final class RecentsPage extends MainActivity.Page {
         return new RippleDrawable(ColorStateList.valueOf(c.getColor(R.color.ripple)), layers, mask);
     }
 
+    /** Asks who it is and whether it is blocked away from the screen's thread, and then shows the sheet. */
     private void details(List<History.Entry> calls) {
+        History.Entry e = calls.get(0);
+        Context app = a.getApplicationContext();
+        Bg.run(() -> {
+            Numbers.Who who = e.name == null ? null : Numbers.who(app, e.number);
+            Boolean blocked = !e.number.isEmpty() && Blocked.available(app) ? Blocked.is(app, e.number) : null;
+            Bg.main.post(() -> {
+                if (!a.isFinishing() && !a.isDestroyed()) details(calls, who, blocked);
+            });
+        });
+    }
+
+    private void details(List<History.Entry> calls, Numbers.Who who, Boolean blocked) {
         History.Entry e = calls.get(0);
         String number = e.number;
         Sheet s = new Sheet(a, title(e));
@@ -335,16 +348,13 @@ final class RecentsPage extends MainActivity.Page {
             if (sims.size() > 1) s.row(R.drawable.ic_call, a.getString(R.string.call_with), null, () -> Dial.choose(a, number));
             s.row(R.drawable.ic_message, a.getString(R.string.send_message), null, () -> Dial.message(a, number));
             if (e.name == null) s.row(R.drawable.ic_person_add, a.getString(R.string.add_contact), null, () -> a.newContact(number));
-            else {
-                Numbers.Who who = Numbers.who(a, number);
-                if (who != null) {
-                    s.row(R.drawable.ic_person, a.getString(R.string.open_contact), null,
-                            () -> Dial.start(a, new android.content.Intent(android.content.Intent.ACTION_VIEW, who.contact)));
-                }
+            else if (who != null) {
+                s.row(R.drawable.ic_person, a.getString(R.string.open_contact), null,
+                        () -> Dial.start(a, new android.content.Intent(android.content.Intent.ACTION_VIEW, who.contact)));
             }
             s.row(R.drawable.ic_copy, a.getString(R.string.copy_number), null, () -> Ui.copy(a, number));
-            if (Blocked.available(a)) {
-                if (Blocked.is(a, number)) {
+            if (blocked != null) {
+                if (blocked) {
                     s.row(R.drawable.ic_block, a.getString(R.string.unblock), null, () -> Blocked.askUnblock(a, number, () -> {}));
                 } else {
                     s.row(R.drawable.ic_block, a.getString(R.string.block), null, () -> Blocked.askBlock(a, number));

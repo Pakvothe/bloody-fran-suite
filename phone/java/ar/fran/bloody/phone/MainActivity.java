@@ -45,6 +45,8 @@ public final class MainActivity extends BloodyActivity {
     private LinearLayout bar, notices, tabs;
     Book book;
     private boolean readingBook, started;
+    /** The contacts may have changed since they were read. */
+    private boolean bookStale;
     private int generation;
     private Sheet sheet;
     private ContentObserver observer;
@@ -183,7 +185,11 @@ public final class MainActivity extends BloodyActivity {
         header();
         banners();
         p.contacts(book);
-        if (started) p.refresh();
+        if (started) {
+            // Recents does not need the whole contact list, so it is read on the way to the other two.
+            if (tab != RECENTS && (bookStale || book == null)) readBook();
+            p.refresh();
+        }
     }
 
     private void header() {
@@ -199,7 +205,8 @@ public final class MainActivity extends BloodyActivity {
     /** Reads again what the page in sight shows, and the contacts it needs. */
     void reload() {
         if (!started) return;
-        readBook();
+        bookStale = true;
+        if (tab != RECENTS) readBook();
         pages[tab].refresh();
     }
 
@@ -208,6 +215,7 @@ public final class MainActivity extends BloodyActivity {
         if (!Dial.has(this, Manifest.permission.READ_CONTACTS)) return;
         if (readingBook) return;
         readingBook = true;
+        bookStale = false;
         android.content.Context app = getApplicationContext();
         Bg.run(() -> {
             Book b = Book.load(app);
