@@ -79,6 +79,8 @@ public final class DrawerLayer extends Layer {
     private String q = "";
     private float viewTop, viewBottom, insetTop, insetBottom, content, scroll, x0, indexX;
     private int bigLetter = -1;
+    /** The background behind already is the drawer's own color. */
+    private boolean backed;
     /** Built; and on screen (or on its way), so that changes must be recorded now rather than at the next opening. */
     private boolean live, shown, stale;
 
@@ -169,6 +171,16 @@ public final class DrawerLayer extends Layer {
 
     public void close() {
         shown = false;
+    }
+
+    /**
+     * While the open drawer rests over a plain background of the same color, its own full-screen veil changes no pixel:
+     * leaving it out saves the GPU one pass over the whole screen in every frame of scrolling.
+     */
+    public void setBacked(boolean on) {
+        if (backed == on) return;
+        backed = on;
+        bg.setAlpha(on ? 0f : 1f);
     }
 
     /** Frees the list and the icons; the next opening makes them again. */

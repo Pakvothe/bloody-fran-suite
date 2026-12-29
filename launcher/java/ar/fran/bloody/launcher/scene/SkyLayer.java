@@ -32,6 +32,9 @@ public final class SkyLayer extends Layer {
     private Bitmap texA, texB;
     private Theme theme;
     private int mode = Config.BG_BLOODY;
+    /** The glow is out because the open drawer hides all but a trace of it. */
+    private boolean covered;
+    private float glowA, glowB;
     private float orbPx, bxA, byA, bxB, byB;
 
     private final Runnable fadeDone = () -> {
@@ -66,9 +69,10 @@ public final class SkyLayer extends Layer {
         float veil = mode == Config.BG_WALLPAPER ? (night ? 0.5f : 0.38f) : 0f;
         animator.animate(dim, Animator.ALPHA, veil, animate ? CROSSFADE : 0);
         float orbs = mode != Config.BG_ORBS ? 0f : t.light ? 0.45f : night ? 0.75f : 1f;
-        orbA.setAlpha(orbs);
+        glowA = orbs;
         // The bloody background has one red glow, fainter on light.
-        orbB.setAlpha(mode == Config.BG_BLOODY ? (t.light ? 0.2f : 0.45f) : orbs);
+        glowB = mode == Config.BG_BLOODY ? (t.light ? 0.2f : 0.45f) : orbs;
+        cover(0);
         if (old == null || !animate) {
             recordBase(base, t);
             fade.setAlpha(0f);
@@ -77,6 +81,18 @@ public final class SkyLayer extends Layer {
             fade.setAlpha(0f);
             animator.animate(fade, Animator.ALPHA, 1f, CROSSFADE, fadeDone);
         }
+    }
+
+    /** Fades the glow out under the open drawer, and back in: it is a blended pass over most of the screen. */
+    public void setCovered(boolean on, int ms) {
+        if (covered == on) return;
+        covered = on;
+        cover(ms);
+    }
+
+    private void cover(int ms) {
+        animator.animate(orbA, Animator.ALPHA, covered ? 0f : glowA, ms);
+        animator.animate(orbB, Animator.ALPHA, covered ? 0f : glowB, ms);
     }
 
     @Override

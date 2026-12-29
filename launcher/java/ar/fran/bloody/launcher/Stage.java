@@ -142,16 +142,19 @@ final class Stage extends View implements MediaWatcher.Listener, ClockTicker.Lis
     private final Runnable homeFling = new Runnable() {
         @Override public void run() {
             if (!scroller.computeScrollOffset()) return;
+            float before = home.scroll();
             home.setScroll(scroller.getCurrY());
-            invalidate();
+            // The slow end of a fling stays on the same pixel for many frames: those are not drawn.
+            if (home.scroll() != before) invalidate();
             postOnAnimation(this);
         }
     };
     private final Runnable fling = new Runnable() {
         @Override public void run() {
             if (!scroller.computeScrollOffset()) return;
+            float before = drawer.scroll();
             drawer.setScroll(scroller.getCurrY());
-            invalidate();
+            if (drawer.scroll() != before) invalidate();
             postOnAnimation(this);
         }
     };
@@ -497,6 +500,8 @@ final class Stage extends View implements MediaWatcher.Listener, ClockTicker.Lis
 
     private void onUsage(Usage u) {
         if (destroyed) return;
+        // Back from an app with nothing new to say (or no permission): the screen is already right.
+        if (u == null ? usage == null : usage != null && u.week.equals(usage.week) && u.today.equals(usage.today)) return;
         usage = u;
         boolean changed = initFavorites();
         changed |= reorder();
@@ -634,12 +639,9 @@ final class Stage extends View implements MediaWatcher.Listener, ClockTicker.Lis
         switch (e.getActionMasked()) {
             case MotionEvent.ACTION_DOWN:
                 main.removeCallbacks(enterAmbient);
-                // While resting, the first touch only wakes.
+                // While resting, a tap only wakes: nothing under it was visible. A swipe wakes and also does its work.
                 wakeTouch = ambient;
-                if (ambient) {
-                    exitAmbient(true);
-                    return true;
-                }
+                if (ambient) exitAmbient(true);
                 downX = x; downY = y; lastY = y;
                 moved = false; longPressed = false; dragDrawer = false; homeScroll = false;
                 scroller.forceFinished(true);
@@ -648,19 +650,19 @@ final class Stage extends View implements MediaWatcher.Listener, ClockTicker.Lis
                 velocity.addMovement(e);
                 if (drawerOpen) target = drawer.inIndex(x, y) ? T_SCRUB : T_DRAWER;
                 else target = T_HOME;
-                if (target == T_HOME) {
+                if (target == T_HOME && !wakeTouch) {
                     pressed = home.hit(x, y);
                     home.press(pressed, true);
                     invalidate();
                 }
                 if (target == T_SCRUB) drawer.scrub(y);
-                if (target != T_SCRUB) main.postDelayed(longPress, ViewConfiguration.getLongPressTimeout());
+                if (target != T_SCRUB && !wakeTouch) main.postDelayed(longPress, ViewConfiguration.getLongPressTimeout());
                 return true;
             case MotionEvent.ACTION_MOVE:
-                if (wakeTouch) return true;
                 velocity.addMovement(e);
                 if (!moved && Math.hypot(x - downX, y - downY) > slop) {
                     moved = true;
+                    wakeTouch = false;
                     main.removeCallbacks(longPress);
                     unpress();
                     boolean vertical = Math.abs(y - downY) > Math.abs(x - downX);
@@ -675,13 +677,21 @@ final class Stage extends View implements MediaWatcher.Listener, ClockTicker.Lis
                     if (target == T_DRAWER || target == T_DRAWER_CLOSE) hideIme();
                 }
                 if (longPressed) return true;
+                // A finger that has not moved enough, or pulls past the end of a list, changes nothing on screen.
+                if (!moved && target != T_SCRUB) {
+                    lastY = y;
+                    return true;
+                }
+                float homeWas = home.scroll(), drawerWas = drawer.scroll();
                 if (target == T_HOME && homeScroll) home.scrollBy(y - lastY);
                 else if (target == T_HOME && dragDrawer) setDrawerY(Math.max(0, getHeight() + (y - downY)));
                 else if (target == T_DRAWER_CLOSE) setDrawerY(Math.max(0, y - downY));
                 else if (target == T_DRAWER && moved) drawer.scrollBy(lastY - y);
                 else if (target == T_SCRUB) drawer.scrub(y);
                 lastY = y;
-                invalidate();
+                if (target != T_DRAWER || drawer.scroll() != drawerWas) {
+                    if (!homeScroll || home.scroll() != homeWas) invalidate();
+                }
                 return true;
             case MotionEvent.ACTION_UP:
                 if (wakeTouch) {
@@ -854,16 +864,30 @@ final class Stage extends View implements MediaWatcher.Listener, ClockTicker.Lis
     // --- Drawer ---
 
     private void setDrawerY(float y) {
+        uncover(0);
         drawer.node.setTranslationY(y);
         float t = Math.min(1f, y / Math.max(1, getHeight()));
         clock.node.setAlpha(t);
         home.node.setAlpha(t);
     }
 
+    private void drawerSettled() {
+        drawer.setBacked(drawerOpen);
+    }
+
+    /** The home screen is about to show again behind the drawer. */
+    private void uncover(int ms) {
+        drawer.setBacked(false);
+        sky.setCovered(false, ms);
+    }
+
     private void openDrawer() {
         drawerOpen = true;
         drawer.open();
-        animator.animate(drawer.node, Animator.TY, 0f, 280);
+        // The system wallpaper shows through the drawer: there both stay.
+        boolean plain = config.background != Config.BG_WALLPAPER;
+        if (plain) sky.setCovered(true, 200);
+        animator.animate(drawer.node, Animator.TY, 0f, 280, plain ? this::drawerSettled : null);
         animator.animate(clock.node, Animator.ALPHA, 0f, 200);
         animator.animate(home.node, Animator.ALPHA, 0f, 200);
     }
@@ -874,6 +898,7 @@ final class Stage extends View implements MediaWatcher.Listener, ClockTicker.Lis
         setQuery("", "");
         drawer.close();
         int d = animate ? 260 : 0;
+        uncover(d);
         animator.animate(drawer.node, Animator.TY, getHeight(), d);
         animator.animate(clock.node, Animator.ALPHA, 1f, d);
         animator.animate(home.node, Animator.ALPHA, 1f, d);
