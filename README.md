@@ -40,3 +40,7 @@ tools/build.sh calculator     # signed APKs in out/
 ```
 
 `arm64` is for most phones; `armv7` is for 32-bit ones. Without a release key, APKs are signed with a debug key.
+
+## License
+
+[MIT](LICENSE).
