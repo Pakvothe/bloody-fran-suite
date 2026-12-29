@@ -8,6 +8,8 @@ import java.util.Map;
 
 /** One window of a chapter, as the core lays it out. Positions count from the start of the chapter. */
 final class Chapter {
+    /** Only says why there is no text. */
+    boolean failed;
     static final int PARA = 0, HEADING = 1, PRE = 2, RULE = 4, PICTURE = 5;
     static final int RTL = 1, NOHYPHEN = 2, CONTINUED = 4, BREAK_BEFORE = 8;
     static final int BOLD = 1, ITALIC = 2, UNDERLINE = 4, STRIKE = 8, SUP = 16, SUB = 32, MONO = 64, SMALL_CAPS = 128;

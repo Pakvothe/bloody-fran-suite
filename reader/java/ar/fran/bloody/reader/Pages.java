@@ -50,7 +50,7 @@ final class Pages {
 
         int lines() { return layout == null ? 1 : layout.getLineCount(); }
         int top(int line) { return layout == null ? 0 : layout.getLineTop(line); }
-        int bottom(int line) { return layout == null ? height : layout.getLineBottom(line); }
+        int bottom(int line) { return layout == null ? height : line == layout.getLineCount() - 1 ? height : layout.getLineBottom(line); }
         /** The position in the chapter where a line starts. */
         int start(int line) { return layout == null ? block.from : block.from + layout.getLineStart(line); }
     }
@@ -211,7 +211,9 @@ final class Pages {
                 .setJustificationMode(justified ? LineBreaker.JUSTIFICATION_MODE_INTER_WORD : LineBreaker.JUSTIFICATION_MODE_NONE);
         if (Build.VERSION.SDK_INT >= 28) builder.setUseLineSpacingFromFallbacks(true);
         it.layout = builder.build();
-        it.height = it.layout.getHeight();
+        // The layout leaves the extra leading off its last line: without it, paragraphs sit closer than lines do.
+        Paint.FontMetricsInt line = paint.getFontMetricsInt();
+        it.height = it.layout.getHeight() + Math.round((line.descent - line.ascent) * (it.layout.getSpacingMultiplier() - 1));
         return it;
     }
 

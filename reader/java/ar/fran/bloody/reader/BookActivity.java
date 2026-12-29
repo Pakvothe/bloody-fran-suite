@@ -178,6 +178,7 @@ public final class BookActivity extends Reading {
             return new Shown(index, new Pages(c, s, colors, this::size));
         } catch (Throwable t) {
             c = new Chapter();
+            c.failed = true;
             c.text = getString(Problem.of(t)) + "\n";
             c.units = c.to = c.text.length();
             Chapter.Block b = new Chapter.Block();
@@ -260,7 +261,7 @@ public final class BookActivity extends Reading {
     private void place() {
         Pages p = shown.pages;
         float f = progress();
-        page.percent = percentText(f);
+        page.percent = p.chapter.failed ? "" : percentText(f);
         page.section = section();
         page.marked = false;
         markId = -1;
@@ -270,7 +271,8 @@ public final class BookActivity extends Reading {
         Store.Book b = book;
         int here = chapter;
         store.run(() -> {
-            store.savePlace(b.id, href, at, snippet, f);
+            // A chapter that could not be read must not take the place of where one was.
+            if (!p.chapter.failed) store.savePlace(b.id, href, at, snippet, f);
             long mark = store.markBetween(b.id, href, from, Math.max(to, from + 1));
             main.post(() -> {
                 if (isDestroyed() || chapter != here || anchor != at) return;

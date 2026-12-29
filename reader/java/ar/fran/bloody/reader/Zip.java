@@ -16,11 +16,11 @@ import java.util.zip.Inflater;
  * Reads entries of a zip through a channel, so a book picked from another app needs no copy. Every size is checked
  * against what is really inflated, never against what the file declares. Entry names are never used as file names.
  */
-final class Zip {
+public final class Zip {
     static final int MAX_ENTRIES = 20000;
     private static final int MAX_DIRECTORY = 16 << 20;
 
-    static final class Entry {
+    public static final class Entry {
         final String name;
         final int method;
         final long packed, size, header;
@@ -35,7 +35,7 @@ final class Zip {
     }
 
     /** Why a file cannot be read; {@link #TOO_BIG} is also what a bomb gives. */
-    static final class Damaged extends IOException {
+    public static final class Damaged extends IOException {
         static final int BROKEN = 0, INCOMPLETE = 1, TOO_BIG = 2;
         final int why;
 
@@ -49,7 +49,7 @@ final class Zip {
     private final Map<String, Entry> entries = new LinkedHashMap<>();
     private Map<String, Entry> anyCase;
 
-    Zip(FileChannel file) throws IOException {
+    public Zip(FileChannel file) throws IOException {
         this.file = file;
         long length = file.size();
         int tail = (int) Math.min(length, 65535 + 22);
@@ -96,7 +96,7 @@ final class Zip {
     }
 
     /** No way up, out or around: such a name is not part of a book. */
-    static boolean safe(String name) {
+    public static boolean safe(String name) {
         if (name.isEmpty() || name.startsWith("/") || name.indexOf('\\') >= 0 || name.indexOf('\0') >= 0) return false;
         for (String part : name.split("/")) if (part.equals("..")) return false;
         return true;
@@ -105,7 +105,7 @@ final class Zip {
     Iterable<Entry> entries() { return entries.values(); }
 
     /** By exact name, or else ignoring case: books made on Windows get it wrong. */
-    Entry find(String name) {
+    public Entry find(String name) {
         Entry e = entries.get(name);
         if (e != null) return e;
         if (anyCase == null) {
@@ -115,7 +115,7 @@ final class Zip {
         return anyCase.get(name.toLowerCase(Locale.ROOT));
     }
 
-    byte[] read(Entry e, int limit) throws IOException {
+    public byte[] read(Entry e, int limit) throws IOException {
         ByteBuffer h = read(e.header, 30);
         if (h.getInt(0) != 0x04034b50) throw new Damaged(Damaged.BROKEN);
         long data = e.header + 30 + (h.getShort(26) & 0xFFFF) + (h.getShort(28) & 0xFFFF);
@@ -144,6 +144,7 @@ final class Zip {
                 int n = inflater.inflate(out, length, out.length - length);
                 if (n == 0 && inflater.needsDictionary()) throw new Damaged(Damaged.BROKEN);
                 length += n;
+                if (length > limit) throw new Damaged(Damaged.TOO_BIG);
                 // Nothing honest grows two hundred times.
                 if (length > 1 << 20 && length / 200 > e.packed) throw new Damaged(Damaged.TOO_BIG);
             }
