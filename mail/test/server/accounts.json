@@ -1,0 +1,12 @@
+{
+  "accounts": [
+    {"address": "lucia.ferro@example.com", "name": "Lucía Ferro", "password": "abcd efgh ijkl mnop",
+     "messages": 120, "labels": ["Facturas", "Viajes", "Familia", "Año 2026/Médico"]},
+    {"address": "lferro@acme-labs.example", "name": "Lucía Ferro", "password": "qrst uvwx yzab cdef",
+     "messages": 80, "labels": ["Projects", "Receipts", "Projects/Atlas"]},
+    {"address": "lucia@estudio-norte.example.org", "name": "Lu Ferro (Estudio Norte)", "password": "ghij klmn opqr stuv",
+     "messages": 60, "labels": ["Clientes", "Orçamentos"]},
+    {"address": "l.ferro@example.net", "name": "L. Ferro", "password": "plain imap password",
+     "messages": 40, "labels": ["Listas"], "off": ["X-GM-EXT-1"]}
+  ]
+}

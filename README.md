@@ -1,13 +1,13 @@
 # Bloody Fran Suite
 
-**The apps every phone needs, without the weight.** Ten small Android apps that open fast even on a very old phone, look like one family, and stop when you close them.
+**The apps every phone needs, without the weight.** Eleven small Android apps that open fast even on a very old phone, look like one family, and stop when you close them.
 
 ![Launcher, calendar, gallery, notes and messages](docs/hero.webp)
 
 - **Tiny.** Every app is under 1 MB to download.
 - **Fast on modest phones.** On a Nokia 1, with 1 GB of memory, they open in 0.5 to 0.75 seconds. On a Galaxy S24 Ultra, in under 0.2.
-- **Quiet.** Close an app and it stops: no services left waiting, no redrawing a screen where nothing changes.
-- **Private.** No ads, no accounts, no tracking. None of them asks for internet access.
+- **Quiet.** Close an app and it stops: no services left waiting (unless you ask Mail to tell you at once), no redrawing a screen where nothing changes.
+- **Private.** No ads, no sign-up, no tracking. Only Mail asks for internet access, to reach your mail servers.
 - **One look.** Dark, light or automatic. English, Spanish and Portuguese.
 
 Free, open source, for Android 10 or newer.
@@ -19,6 +19,7 @@ Free, open source, for Android 10 or newer.
 | <img src="docs/icons/launcher.svg" width="40" alt=""> | **[Launcher](launcher/)** | A big clock, the apps you use most next to your thumb, and search that forgives typos | [2.0.7](https://github.com/Pakvothe/bloody-fran-suite/releases/tag/launcher-v2.0.7) |
 | <img src="docs/icons/phone.svg" width="40" alt=""> | **[Phone](phone/)** | Calls, recents, contacts and a keypad that finds people as you type | [0.1.4](https://github.com/Pakvothe/bloody-fran-suite/releases/tag/phone-v0.1.4) |
 | <img src="docs/icons/messages.svg" width="40" alt=""> | **[Messages](messages/)** | SMS and MMS, with one tap to copy a code | [0.1.3](https://github.com/Pakvothe/bloody-fran-suite/releases/tag/messages-v0.1.3) |
+| <img src="docs/icons/mail.svg" width="40" alt=""> | **[Mail](mail/)** | Several accounts in one inbox, Gmail or any IMAP server | [0.1.7](https://github.com/Pakvothe/bloody-fran-suite/releases/tag/mail-v0.1.7) |
 | <img src="docs/icons/calendar.svg" width="40" alt=""> | **[Calendar](calendar/)** | Agenda, day, week and month over the calendars already on your phone, Google included | [0.1.3](https://github.com/Pakvothe/bloody-fran-suite/releases/tag/calendar-v0.1.3) |
 | <img src="docs/icons/gallery.svg" width="40" alt=""> | **[Gallery](gallery/)** | Photos and videos by date and album, with crop and rotate | [0.1.3](https://github.com/Pakvothe/bloody-fran-suite/releases/tag/gallery-v0.1.3) |
 | <img src="docs/icons/notes.svg" width="40" alt=""> | **[Notes](notes/)** | Notes, checklists and reminders | [0.1.4](https://github.com/Pakvothe/bloody-fran-suite/releases/tag/notes-v0.1.4) |
@@ -47,6 +48,7 @@ Median of five cold starts on two real phones, and the memory each app uses for 
 | Calendar | 540 ms | 17 MB | 176 ms | 21 MB | 439 / 595 KB |
 | Launcher | 559 ms | 23 MB | 149 ms | [see its page](launcher/#measured) | 435 / 351 KB |
 | Gallery | 562 ms | 19 MB | 156 ms | 46 MB, scrolling photos | 408 / 404 KB |
+| Mail | 566 ms | 25 MB | 62 ms | 28 MB, [with real accounts](mail/#measured) | 563 / 735 KB |
 | Files | 591 ms | 12 MB | 144 ms | 17 MB | 396 / 460 KB |
 | Messages | 618 ms | 14 MB | 127 ms | 14 MB | 467 / 735 KB |
 | Alarm | 640 ms | 17 MB | 120 ms | 15 MB | 362 / 490 KB |

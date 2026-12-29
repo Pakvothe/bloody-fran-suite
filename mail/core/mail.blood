@@ -1,0 +1,77 @@
+/// The logic of the mail app: what comes from an IMAP server and a message, read; what goes out, written.
+///
+/// `bloody_call(op, input, output)`. Errors: -1 unknown op, -2 malformed input, -5 output too small.
+/// A record is `tag:u8 length:u32 value`, the length big-endian. Damaged input gives the best partial answer.
+///
+/// 0 response   one complete IMAP response (literals included, no final CRLF) -> a record per token: 1 atom,
+///              2 string, 3 NIL, 4 `(`, 5 `)`, 6 `[`, 7 `]`. `BODY[HEADER.FIELDS (FROM)]<0>` is one atom.
+///              Lists and brackets come out balanced.
+/// 1 headers    header block -> 1 from name, 2 from address, 3 to, 4 cc, 5 bcc, 6 reply-to (one record per address,
+///              `name\0address`), 7 subject, 8 date (decimal epoch ms), 9 message-id, 10 in-reply-to,
+///              11 references (ids with `<>`, space separated), 12 list-unsubscribe, 13 list-unsubscribe-post (`1`).
+///              A charset not known here: tag + 64 and `charset\0` before the value, its text left in raw bytes.
+/// 2 structure  BODYSTRUCTURE `(...)` -> per leaf part: 1 section, 2 mime, 3 charset, 4 transfer encoding, 5 size,
+///              6 file name (70 if the charset is not known), 7 content id, 8 disposition, 9 `1` the html to show,
+///              `2` the plain text to show. Tag 1 starts a part.
+/// 3 transfer   `base64`|`quoted-printable`|other, `\0`, bytes -> the decoded bytes
+/// 4 snippet    `h`|`p` + text -> up to 200 characters in one line
+/// 5 html       received html -> `1` (it has remote images) or `0`, then html safe to show
+/// 6 compose    records 1 from, 3 to, 4 cc, 5 bcc (all `name\0address`; bcc is not written), 7 subject, 8 date
+///              (epoch ms), 9 message-id, 10 in-reply-to, 11 references, 20 text, 21 utc offset (minutes),
+///              22 boundary, 23 attachment `name\0mime` -> records: 30 bytes to write, 31 the number (decimal, from 0)
+///              of the attachment to write there in base64
+/// 7 addresses  typed text -> per address: 1 valid `name\0address`, 2 not valid, as typed
+/// 8 quote      `h`|`p` + text -> plain text with `> ` before each line
+/// 9 utf7       `d`|`e` + mailbox name -> modified UTF-7 (RFC 3501) decoded or encoded
+/// 10 fold      text -> lower case without accents
+///
+/// Text in is UTF-8; bytes that are not are read as windows-1252 (ops 0 and 3 take any bytes).
+namespace mail
+
+@derive(Copy)
+pub enum Error { Bad, Unknown }
+
+priv const MAX_INPUT: u64 = 64000000
+
+priv fn record(mut out: std.bytes.Bytes, tag: u8, value: [u8]) {
+    out.push_byte(tag)
+    out.push_u32_be(value.len().to_u32())
+    out.push_bytes(value)
+}
+
+priv fn record_str(mut out: std.bytes.Bytes, tag: u8, value: str) {
+    out.push_byte(tag)
+    out.push_u32_be(value.len().to_u32())
+    out.push_str(value)
+}
+
+priv fn run(op: u32, input: [u8], mut out: std.bytes.Bytes) fails { Error } {
+    match op {
+        0 => response(input, mut out)
+        1 => headers(input, mut out)
+        2 => structure(input, mut out)?
+        3 => transfer(input, mut out)?
+        4 => snippet(input, mut out)?
+        5 => sanitize(input, mut out)
+        6 => compose(input, mut out)?
+        7 => typed_addresses(input, mut out)
+        8 => quote(input, mut out)?
+        9 => utf7(input, mut out)?
+        10 => fold(input, mut out)
+        _ => fail .Unknown
+    }
+}
+
+@export("bloody_call")
+pub fn bloody_call(op: u32, input: [u8], mut output: [u8]) -> i32 {
+    if input.len() > MAX_INPUT { return -2 }
+    let out = std.bytes.Bytes.new()
+    try { run(op, input, mut out)? } catch {
+        Error.Bad => return -2
+        Error.Unknown => return -1
+    }
+    let done: [u8] = out.view_of()
+    if done.len() > output.len() { return -5 }
+    for i in 0..done.len() { output[i] = done[i] }
+    done.len().to_i32()
+}

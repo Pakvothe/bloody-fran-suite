@@ -1,0 +1,247 @@
+/// IMAP (RFC 3501): the tokens of a response, and the modified UTF-7 of mailbox names.
+namespace mail
+
+priv const MAX_LISTS: u64 = 50
+
+priv const END: u8 = 0
+priv const ATOM: u8 = 1
+priv const STRING: u8 = 2
+priv const NIL: u8 = 3
+priv const OPEN: u8 = 4
+priv const CLOSE: u8 = 5
+priv const CODE_OPEN: u8 = 6
+priv const CODE_CLOSE: u8 = 7
+
+/// A token and where its value is. A quoted string keeps its backslashes until it is read.
+@derive(Copy)
+priv struct Token {
+    kind: u8
+    from: u64 = 0
+    to: u64 = 0
+    escaped: bool = false
+}
+
+/// Past a quoted string starting at `at`: where its text ends, and whether it has escapes.
+priv fn quoted_end(data: [u8], at: u64) -> (u64, bool) {
+    let i: u64 = at + 1
+    let escaped: bool = false
+    while i < data.len() && data[i] != '"' {
+        if data[i] == '\\' && i + 1 < data.len() {
+            escaped = true
+            i += 1
+        }
+        i += 1
+    }
+    (i, escaped)
+}
+
+/// `{n}` or `{n+}` and its line end at `at`: the bytes of the literal. A cut literal gives what there is.
+priv fn literal(data: [u8], at: u64) -> (bool, u64, u64) {
+    let none: (bool, u64, u64) = (false, 0, 0)
+    let i: u64 = at + 1
+    let n: u64 = 0
+    while i < data.len() && is_digit(data[i]) {
+        if n < 1000000000 { n = n * 10 + (data[i] - '0').to_u64() }
+        i += 1
+    }
+    if i == at + 1 { return none }
+    if i < data.len() && data[i] == '+' { i += 1 }
+    if i >= data.len() || data[i] != '}' { return none }
+    i += 1
+    if i < data.len() && data[i] == '\r' { i += 1 }
+    if i >= data.len() || data[i] != '\n' { return none }
+    i += 1
+    (true, i, i + std.num.min(n, data.len() - i))
+}
+
+/// The next token from `at`. `codes` is how many `[` are open.
+priv fn next_token(data: [u8], mut at: u64, codes: u64) -> Token {
+    while at < data.len() && (data[at] <= ' ' || data[at] == 127) { at += 1 }
+    if at >= data.len() { return Token { kind: END } }
+    let from: u64 = at
+    let b: u8 = data[at]
+    if b == '(' || b == ')' || b == '[' || b == ']' && codes > 0 {
+        at += 1
+        return Token { kind: if b == '(' { OPEN } else if b == ')' { CLOSE } else if b == '[' { CODE_OPEN } else { CODE_CLOSE } }
+    }
+    if b == '"' {
+        let q = quoted_end(data, at)
+        at = std.num.min(q.0 + 1, data.len())
+        return Token { kind: STRING, from: from + 1, to: q.0, escaped: q.1 }
+    }
+    let brace: u64 = if b == '~' { at + 1 } else { at }
+    if brace < data.len() && data[brace] == '{' {
+        let l = literal(data, brace)
+        if l.0 {
+            at = l.2
+            return Token { kind: STRING, from: l.1, to: l.2 }
+        }
+    }
+    while at < data.len() {
+        let c: u8 = data[at]
+        if c <= ' ' || c == 127 || c == '(' || c == ')' || c == '"' || c == ']' && codes > 0 { break }
+        at += 1
+        if c != '[' { continue }
+        // A section, as in BODY[HEADER.FIELDS (FROM TO)]: part of the atom, spaces and all.
+        while at < data.len() && data[at] != ']' {
+            if data[at] == '"' { at = quoted_end(data, at).0 }
+            if at < data.len() { at += 1 }
+        }
+        if at < data.len() { at += 1 }
+    }
+    let nil: bool = is_word(data[from..at], "nil")
+    Token { kind: if nil { NIL } else { ATOM }, from: from, to: at }
+}
+
+priv fn push_value(data: [u8], t: Token, mut out: std.bytes.Bytes) {
+    if !t.escaped {
+        out.push_bytes(data[t.from..t.to])
+        return
+    }
+    let i: u64 = t.from
+    while i < t.to {
+        if data[i] == '\\' && i + 1 < t.to { i += 1 }
+        out.push_byte(data[i])
+        i += 1
+    }
+}
+
+/// Op 0.
+priv fn response(data: [u8], mut out: std.bytes.Bytes) {
+    let at: u64 = 0
+    // What is open, to close it in order.
+    let open: Vec<u8> = []
+    let codes: u64 = 0
+    let value = std.bytes.Bytes.new()
+    loop {
+        let t = next_token(data, mut at, codes)
+        if t.kind == END { break }
+        if t.kind == OPEN || t.kind == CODE_OPEN {
+            if open.len() >= MAX_LISTS { break }
+            if t.kind == CODE_OPEN { codes += 1 }
+            open.push(t.kind)
+            record(mut out, t.kind, value.view_of()[0..0])
+        } else if t.kind == CLOSE || t.kind == CODE_CLOSE {
+            let want: u8 = if t.kind == CLOSE { OPEN } else { CODE_OPEN }
+            // A stray one is dropped.
+            if open.len() == 0 || open[open.len() - 1] != want { continue }
+            open.truncate(open.len() - 1)
+            if want == CODE_OPEN { codes -= 1 }
+            record(mut out, t.kind, value.view_of()[0..0])
+        } else if t.kind == NIL {
+            record(mut out, NIL, value.view_of()[0..0])
+        } else if t.escaped {
+            value.clear()
+            push_value(data, t, mut value)
+            record(mut out, t.kind, value.view_of())
+        } else {
+            record(mut out, t.kind, data[t.from..t.to])
+        }
+    }
+    while open.len() > 0 {
+        let was: u8 = open[open.len() - 1]
+        open.truncate(open.len() - 1)
+        record(mut out, was + 1, value.view_of()[0..0])
+    }
+}
+
+/// The base64 of mailbox names uses `,` instead of `/`.
+priv fn sextet7(b: u8) -> u8 {
+    if b == ',' { 63 } else if b == '/' { 64 } else { sextet(b) }
+}
+
+priv fn utf7_decode(data: [u8], mut out: std.bytes.Bytes) {
+    let at: u64 = 0
+    while at < data.len() {
+        let b: u8 = data[at]
+        at += 1
+        if b != '&' {
+            out.push_byte(b)
+            continue
+        }
+        let end: u64 = at
+        while end < data.len() && sextet7(data[end]) != 64 { end += 1 }
+        if end >= data.len() || data[end] != '-' {
+            out.push_byte('&')
+            continue
+        }
+        if end == at {
+            out.push_byte('&')
+            at = end + 1
+            continue
+        }
+        let bits: u32 = 0
+        let held: u32 = 0
+        let high: u32 = 0
+        for i in at..end {
+            bits = ((bits << 6) | sextet7(data[i]).to_u32()) & 0x3FFFFF
+            held += 6
+            if held < 16 { continue }
+            held -= 16
+            let unit: u32 = (bits >> held) & 0xFFFF
+            if unit >= 0xD800 && unit < 0xDC00 {
+                if high != 0 { push_char(mut out, 0xFFFD) }
+                high = unit
+                continue
+            }
+            if unit >= 0xDC00 && unit < 0xE000 && high != 0 {
+                push_char(mut out, 0x10000 + ((high - 0xD800) << 10) + (unit - 0xDC00))
+            } else {
+                if high != 0 { push_char(mut out, 0xFFFD) }
+                if unit != 0 { push_char(mut out, unit) }
+            }
+            high = 0
+        }
+        if high != 0 { push_char(mut out, 0xFFFD) }
+        at = end + 1
+    }
+}
+
+/// The characters outside printable ASCII waiting in `units` (UTF-16BE), written as one shifted run.
+priv fn utf7_run(mut units: std.bytes.Bytes, mut out: std.bytes.Bytes) {
+    if units.len() == 0 { return }
+    let code = std.bytes.Bytes.new()
+    base64_encode(units.view_of(), mut code)
+    out.push_byte('&')
+    for b in code.view_of() {
+        if b != '=' { out.push_byte(if b == '/' { ',' } else { b }) }
+    }
+    out.push_byte('-')
+    units.clear()
+}
+
+priv fn utf7_encode(data: [u8], mut out: std.bytes.Bytes) {
+    let units = std.bytes.Bytes.new()
+    let at: u64 = 0
+    while at < data.len() {
+        let c = utf8_next(data, at)
+        let v: u32 = if c.0 == 0xFFFFFFFF { cp1252(data[at]) } else { c.0 }
+        at += c.1
+        if v >= 0x20 && v <= 0x7E {
+            utf7_run(mut units, mut out)
+            out.push_byte(v.to_u8())
+            if v == '&' { out.push_byte('-') }
+        } else if v < 0x10000 {
+            units.push_u16_be(v.to_u16())
+        } else {
+            units.push_u16_be((0xD800 + ((v - 0x10000) >> 10)).to_u16())
+            units.push_u16_be((0xDC00 + ((v - 0x10000) & 0x3FF)).to_u16())
+        }
+    }
+    utf7_run(mut units, mut out)
+}
+
+/// Op 9.
+priv fn utf7(input: [u8], mut out: std.bytes.Bytes) fails { Error } {
+    if input.len() == 0 { fail .Bad }
+    let name: [u8] = input[1..input.len()]
+    if input[0] == 'd' {
+        let plain = std.bytes.Bytes.new()
+        utf7_decode(name, mut plain)
+        raw_text(plain.view_of(), mut out)
+    } else if input[0] == 'e' {
+        utf7_encode(name, mut out)
+    } else {
+        fail .Bad
+    }
+}

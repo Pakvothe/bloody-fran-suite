@@ -1,0 +1,213 @@
+/// Lists of addresses (RFC 5322), as they come in headers or as a person types them.
+namespace mail
+
+priv const MAX_ADDRESSES: u64 = 2000
+
+priv struct Address {
+    name: std.bytes.Bytes
+    address: std.bytes.Bytes
+    from: u64
+    to: u64
+    angle: bool
+}
+
+/// What was read of the address in course.
+priv struct Draft {
+    phrase: std.bytes.Bytes
+    comment: std.bytes.Bytes
+    angle: std.bytes.Bytes
+    has_angle: bool
+    space: bool
+}
+
+priv fn Draft.put(mut d: Draft, data: [u8]) {
+    if d.space && d.phrase.len() > 0 { d.phrase.push_byte(' ') }
+    d.space = false
+    d.phrase.push_bytes(data)
+}
+
+priv fn finish(mut d: Draft, from: u64, to: u64, mut list: Vec<Address>) {
+    if (d.has_angle || d.phrase.len() > 0) && list.len() < MAX_ADDRESSES {
+        let name = std.bytes.Bytes.new()
+        let address = std.bytes.Bytes.new()
+        if d.has_angle {
+            name.push_bytes(d.phrase.view_of())
+            address.push_bytes(d.angle.view_of())
+        } else {
+            name.push_bytes(d.comment.view_of())
+            address.push_bytes(d.phrase.view_of())
+        }
+        list.push(Address { name: name, address: address, from: from, to: to, angle: d.has_angle })
+    }
+    d.phrase.clear()
+    d.comment.clear()
+    d.angle.clear()
+    d.has_angle = false
+    d.space = false
+}
+
+/// Splits a list. In a header a group name ends in `:`; a quoted local part keeps its quotes.
+priv fn split_addresses(data: [u8]) -> Vec<Address> {
+    let list: Vec<Address> = []
+    let d = Draft { phrase: std.bytes.Bytes.new(), comment: std.bytes.Bytes.new(), angle: std.bytes.Bytes.new(), has_angle: false, space: false }
+    let at: u64 = 0
+    let start: u64 = 0
+    while at < data.len() {
+        let b: u8 = data[at]
+        if b == ',' || b == ';' {
+            finish(mut d, start, at, mut list)
+            at += 1
+            start = at
+        } else if b == ':' {
+            d.phrase.clear()
+            d.space = false
+            at += 1
+            start = at
+        } else if b == '"' {
+            let q = quoted_end(data, at)
+            let close: u64 = std.num.min(q.0 + 1, data.len())
+            if close < data.len() && data[close] == '@' {
+                d.put(data[at..close])
+            } else {
+                let i: u64 = at + 1
+                let inside = std.bytes.Bytes.new()
+                while i < q.0 {
+                    if data[i] == '\\' && i + 1 < q.0 { i += 1 }
+                    inside.push_byte(data[i])
+                    i += 1
+                }
+                d.put(inside.view_of())
+            }
+            at = close
+        } else if b == '(' {
+            let deep: u64 = 0
+            d.comment.clear()
+            while at < data.len() {
+                let c: u8 = data[at]
+                at += 1
+                if c == '\\' && at < data.len() {
+                    d.comment.push_byte(data[at])
+                    at += 1
+                    continue
+                }
+                if c == '(' {
+                    deep += 1
+                    if deep == 1 { continue }
+                } else if c == ')' {
+                    deep -= 1
+                    if deep == 0 { break }
+                }
+                d.comment.push_byte(c)
+            }
+            d.space = true
+        } else if b == '<' {
+            d.angle.clear()
+            d.has_angle = true
+            at += 1
+            while at < data.len() && data[at] != '>' {
+                // An old source route, `@a,@b:user@host`, is dropped.
+                if data[at] == ':' && d.angle.len() > 0 && d.angle.view_of()[0] == '@' { d.angle.clear() }
+                else if data[at] == '"' {
+                    let close: u64 = std.num.min(quoted_end(data, at).0 + 1, data.len())
+                    d.angle.push_bytes(data[at..close])
+                    at = close
+                    continue
+                } else if !is_space(data[at]) {
+                    d.angle.push_byte(data[at])
+                }
+                at += 1
+            }
+            if at < data.len() { at += 1 }
+        } else if is_space(b) {
+            d.space = true
+            at += 1
+        } else if word_at(data, at) is .Some(w) {
+            d.put(data[at..w.end])
+            at = w.end
+        } else {
+            d.put(data[at..at + 1])
+            at += 1
+        }
+    }
+    finish(mut d, start, data.len(), mut list)
+    list
+}
+
+/// `local@domain.tld`, in ASCII, without quotes or anything that would change a command or a header.
+priv fn valid_address(a: [u8]) -> bool {
+    if a.len() > 254 { return false }
+    let at: u64 = 0
+    let ats: u64 = 0
+    for i in 0..a.len() {
+        if a[i] == '@' {
+            at = i
+            ats += 1
+        }
+    }
+    if ats != 1 || at == 0 || at > 64 || at + 1 >= a.len() { return false }
+    for i in 0..a.len() {
+        let b: u8 = a[i]
+        if b == '.' && (i == 0 || i + 1 == a.len() || a[i - 1] == '.' || a[i - 1] == '@' || a[i + 1] == '@') { return false }
+        if i == at || b == '.' || is_alnum(b) || b == '-' { continue }
+        if i > at || !atext(b) { return false }
+    }
+    let dot: bool = false
+    for i in at + 1..a.len() {
+        if a[i] == '.' { dot = true }
+        if a[i] == '-' && (a[i - 1] == '@' || a[i - 1] == '.' || i + 1 == a.len() || a[i + 1] == '.') { return false }
+    }
+    dot
+}
+
+/// The signs an unquoted local part may have.
+priv fn atext(b: u8) -> bool {
+    is_alnum(b) || b == '!' || b == '#' || b == '$' || b == '%' || b == '&' || b == '\'' || b == '*' || b == '+' || b == '-' || b == '/' || b == '=' || b == '?' || b == '^' || b == '_' || b == '`' || b == '{' || b == '|' || b == '}' || b == '~'
+}
+
+priv fn pair_record(mut out: std.bytes.Bytes, tag: u8, name: [u8], address: [u8]) {
+    let value = std.bytes.Bytes.new()
+    push_clean(mut value, name)
+    value.push_byte(0)
+    push_clean(mut value, address)
+    record(mut out, tag, value.view_of())
+}
+
+/// Several addresses with only spaces between them.
+priv fn spaced(chunk: [u8], mut out: std.bytes.Bytes) -> bool {
+    let words = std.bytes.Bytes.new()
+    let none = std.bytes.Bytes.new()
+    let from: u64 = 0
+    let count: u64 = 0
+    for i in 0..chunk.len() + 1 {
+        if i < chunk.len() && !is_space(chunk[i]) { continue }
+        if i > from {
+            if !valid_address(chunk[from..i]) { return false }
+            pair_record(mut words, 1, none.view_of(), chunk[from..i])
+            count += 1
+        }
+        from = i + 1
+    }
+    if count < 2 { return false }
+    out.push_bytes(words.view_of())
+    true
+}
+
+/// Op 7.
+priv fn typed_addresses(input: [u8], mut out: std.bytes.Bytes) {
+    let text = std.bytes.Bytes.new()
+    raw_text(input, mut text)
+    let data: [u8] = text.view_of()
+    let list = split_addresses(data)
+    for i in 0..list.len() {
+        let address: [u8] = list[i].address.view_of()
+        let chunk: [u8] = data[list[i].from..list[i].to]
+        if valid_address(address) {
+            pair_record(mut out, 1, list[i].name.view_of(), address)
+            continue
+        }
+        if !list[i].angle && spaced(chunk, mut out) { continue }
+        let as_typed = std.bytes.Bytes.new()
+        push_clean(mut as_typed, chunk)
+        record(mut out, 2, as_typed.view_of())
+    }
+}

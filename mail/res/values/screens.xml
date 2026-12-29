@@ -1,0 +1,221 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="account">Account</string>
+    <string name="account_added">Account added</string>
+    <string name="accounts">Accounts</string>
+    <string name="add_account">Add account</string>
+    <string name="add_another">Add another account</string>
+    <string name="add_label">Add label</string>
+    <string name="all">All</string>
+    <string name="all_mail">All mail</string>
+    <string name="all_notices">Notify every category</string>
+    <string name="all_notices_why">Not only Primary</string>
+    <string name="allow">Allow</string>
+    <string name="already_gone">It has already left</string>
+    <string name="another_email">Another email</string>
+    <string name="attach">Attach</string>
+    <string name="battery_title">Mail at once</string>
+    <string name="bcc">Bcc</string>
+    <string name="cancel_send">Stop</string>
+    <string name="cc">Cc</string>
+    <string name="cc_bcc">Cc Bcc</string>
+    <string name="collapsed">closed</string>
+    <string name="color">Color</string>
+    <string name="connect">Connect</string>
+    <string name="connected">%1$s is connected</string>
+    <string name="connecting">Connecting…</string>
+    <string name="copy_link">Copy address</string>
+    <string name="create_password">Create the password in Google</string>
+    <string name="date">Date</string>
+    <string name="details">Details</string>
+    <string name="discard">Discard</string>
+    <string name="discard_ask">Discard this message?</string>
+    <string name="done">Done</string>
+    <string name="downloading">Downloading…</string>
+    <string name="draft">Draft</string>
+    <string name="drafts">Drafts</string>
+    <string name="draft_saved">Draft saved</string>
+    <string name="edit">Edit</string>
+    <string name="email_address">Email address</string>
+    <string name="empty_folder">Nothing here</string>
+    <string name="empty_inbox">No mail here</string>
+    <string name="end_selection">Stop selecting</string>
+    <string name="expanded">open</string>
+    <string name="fix">Fix it</string>
+    <string name="folders">Folders and labels</string>
+    <string name="forums">Forums</string>
+    <string name="forward">Forward</string>
+    <string name="from">From</string>
+    <string name="from_account">From %1$s. Change account</string>
+    <string name="gone">This message is no longer here</string>
+    <string name="google_account">Google account</string>
+    <string name="google_hints">Check that you copied the app password, not your usual one, and that it was created for this account. A work administrator may have turned IMAP off.</string>
+    <string name="has_files">Has attachments</string>
+    <string name="images_always">Always show images</string>
+    <string name="images_always_why">The sender can tell that you opened the message</string>
+    <string name="images_hidden">Images not shown</string>
+    <string name="imap_host">Incoming server (IMAP)</string>
+    <string name="imap_port">IMAP port</string>
+    <string name="inbox">Inbox</string>
+    <string name="labels">Labels</string>
+    <string name="link">Link address</string>
+    <string name="mark_unread">Mark as unread</string>
+    <string name="maybe_sent">It may have been sent</string>
+    <string name="maybe_sent_why">The connection was lost while sending: it may have arrived. It will not be sent again by itself; check with the recipient.</string>
+    <string name="name">Name</string>
+    <string name="new_mail_notices">New mail</string>
+    <string name="new_message">Write</string>
+    <string name="new_password">New app password</string>
+    <string name="no_app">No app can open this</string>
+    <string name="no_labels">This account has no labels</string>
+    <string name="no_match">Nothing found</string>
+    <string name="no_option">The option does not appear</string>
+    <string name="no_option_two_step">App passwords need two-step verification. Turn it on and try again.</string>
+    <string name="no_option_work">In a work or school account, the administrator may have blocked them.</string>
+    <string name="no_password">Enter the password</string>
+    <string name="no_recipient">(no recipient)</string>
+    <string name="no_subject_ask">Send without a subject?</string>
+    <string name="notification_settings">Notification settings</string>
+    <string name="notifications_off">Notifications are turned off</string>
+    <string name="not_saved">It could not be saved</string>
+    <string name="not_sent">Not sent</string>
+    <string name="not_spam">Not spam</string>
+    <string name="not_the_letters">What was copied is not the 16 letters. Copy them again in Google, or type them here.</string>
+    <string name="off">Off</string>
+    <string name="on">On</string>
+    <string name="open">Open</string>
+    <string name="open_google_again">Open Google again</string>
+    <string name="password">Password</string>
+    <string name="password_why">Google asks for a separate password for mail apps. It takes a minute, once.</string>
+    <string name="paste_connect">Paste and connect</string>
+    <string name="primary">Primary</string>
+    <string name="promotions">Promotions</string>
+    <string name="refresh">Look for new mail</string>
+    <string name="refreshing">Looking for new mail</string>
+    <string name="remove_account">Remove account</string>
+    <string name="remove_ask">Remove %1$s?</string>
+    <string name="remove_file">Remove %1$s</string>
+    <string name="remove_label">Remove label</string>
+    <string name="remove_why">The mail stays on the server. What this phone saved of it, drafts and unsent messages are deleted.</string>
+    <string name="reply_all">Reply all</string>
+    <string name="reply_to">Reply to</string>
+    <string name="report_spam">Report spam</string>
+    <string name="retry">Try again</string>
+    <string name="save">Save</string>
+    <string name="saved">Saved</string>
+    <string name="save_draft">Save draft</string>
+    <string name="search_hint">Search all mail</string>
+    <string name="searching_server">Searching the server…</string>
+    <string name="select_all">Select all</string>
+    <string name="send">Send</string>
+    <string name="send_again">Send again</string>
+    <string name="send_again_ask">Send it again?</string>
+    <string name="send_again_why">The recipient may get it twice.</string>
+    <string name="send_anyway">Send anyway</string>
+    <string name="sending_now">Sending…</string>
+    <string name="sent">Sent</string>
+    <string name="servers">Servers</string>
+    <string name="show_cc_bcc">Add Cc and Bcc</string>
+    <string name="show_images">Show images</string>
+    <string name="show_quoted">Show quoted text</string>
+    <string name="sixteen_letters">16 letters</string>
+    <string name="smtp_host">Outgoing server (SMTP)</string>
+    <string name="smtp_port">SMTP port</string>
+    <string name="social">Social</string>
+    <string name="spam">Spam</string>
+    <string name="star">Add star</string>
+    <string name="starred">Starred</string>
+    <string name="step_back">Come back here</string>
+    <string name="step_copy">Copy the 16 letters</string>
+    <string name="step_name">Name it Bloody Mail</string>
+    <string name="subject">Subject</string>
+    <string name="theme_about">Theme and about</string>
+    <string name="to">To</string>
+    <string name="to_inbox">Move to inbox</string>
+    <string name="to_line">to %1$s</string>
+    <string name="trash">Trash</string>
+    <string name="try_again">Try again</string>
+    <string name="turn_on_two_step">Turn on two-step verification</string>
+    <string name="type_it">Type it by hand</string>
+    <string name="undo">Undo</string>
+    <string name="unread">Unread</string>
+    <string name="unstar">Remove star</string>
+    <string name="updates">Updates</string>
+    <string name="use_account">Choose %1$s in Google</string>
+    <string name="welcome">All your mail in one place</string>
+    <string name="which_account">Which account do you want to add?</string>
+    <string name="workspace">This is a Google Workspace account</string>
+    <string name="workspace_why">Work or school mail that lives in Gmail</string>
+    <string name="write">Write</string>
+    <string name="write_here">Write your message</string>
+    <plurals name="archived">
+        <item quantity="one">Archived</item>
+        <item quantity="other">%d archived</item>
+    </plurals>
+    <plurals name="trashed">
+        <item quantity="one">Moved to trash</item>
+        <item quantity="other">%d moved to trash</item>
+    </plurals>
+    <plurals name="spammed">
+        <item quantity="one">Marked as spam</item>
+        <item quantity="other">%d marked as spam</item>
+    </plurals>
+    <plurals name="to_inbox">
+        <item quantity="one">Moved to inbox</item>
+        <item quantity="other">%d moved to inbox</item>
+    </plurals>
+    <plurals name="changed">
+        <item quantity="one">Done</item>
+        <item quantity="other">%d changed</item>
+    </plurals>
+    <plurals name="selected">
+        <item quantity="one">%d selected</item>
+        <item quantity="other">%d selected</item>
+    </plurals>
+    <plurals name="messages">
+        <item quantity="one">%d message</item>
+        <item quantity="other">%d messages</item>
+    </plurals>
+    <plurals name="sending">
+        <item quantity="one">Sending %d message…</item>
+        <item quantity="other">Sending %d messages…</item>
+    </plurals>
+    <string-array name="notices">
+        <item>At once</item>
+        <item>Every 15 minutes</item>
+        <item>Every 30 minutes</item>
+        <item>Only when open</item>
+    </string-array>
+    <string-array name="notices_short">
+        <item>At once</item>
+        <item>Every 15 min</item>
+        <item>Every 30 min</item>
+        <item>When open</item>
+    </string-array>
+    <string-array name="notices_why">
+        <item>Keeps a connection open; a bit more battery</item>
+        <item>Light on the battery</item>
+        <item>Lighter still</item>
+        <item>Nothing in the background</item>
+    </string-array>
+    <string-array name="colors">
+        <item>Red</item>
+        <item>Blue</item>
+        <item>Green</item>
+        <item>Orange</item>
+        <item>Purple</item>
+        <item>Teal</item>
+    </string-array>
+    <string name="was_sent">It was sent</string>
+    <string name="was_sent_ask">Remove it from here?</string>
+    <string name="attachment_lost">Could not be kept and is no longer attached: %s</string>
+    <plurals name="files_dropped">
+        <item quantity="one">%d file could not be attached</item>
+        <item quantity="other">%d files could not be attached</item>
+    </plurals>
+    <string name="text_cut">This text is too long to be shown whole.</string>
+    <plurals name="earlier">
+        <item quantity="one">%d earlier message</item>
+        <item quantity="other">%d earlier messages</item>
+    </plurals>
+</resources>

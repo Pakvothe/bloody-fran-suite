@@ -1,0 +1,146 @@
+/// Dates of RFC 5322, both ways.
+namespace mail
+
+priv const MONTHS: str = "janfebmaraprmayjunjulaugsepoctnovdec"
+priv const DAYS: str = "SunMonTueWedThuFriSat"
+priv const MONTH_NAMES: str = "JanFebMarAprMayJunJulAugSepOctNovDec"
+
+/// Days from 1970-01-01, for years from 1970.
+priv fn days_from_civil(year: u64, month: u64, day: u64) -> u64 {
+    let y: u64 = if month <= 2 { year - 1 } else { year }
+    let era: u64 = y / 400
+    let yoe: u64 = y - era * 400
+    let m: u64 = if month > 2 { month - 3 } else { month + 9 }
+    let doy: u64 = (153 * m + 2) / 5 + day - 1
+    let doe: u64 = yoe * 365 + yoe / 4 - yoe / 100 + doy
+    era * 146097 + doe - 719468
+}
+
+priv fn civil_from_days(days: u64) -> (u64, u64, u64) {
+    let z: u64 = days + 719468
+    let era: u64 = z / 146097
+    let doe: u64 = z - era * 146097
+    let yoe: u64 = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365
+    let doy: u64 = doe - (365 * yoe + yoe / 4 - yoe / 100)
+    let mp: u64 = (5 * doy + 2) / 153
+    let day: u64 = doy - (153 * mp + 2) / 5 + 1
+    let month: u64 = if mp < 10 { mp + 3 } else { mp - 9 }
+    (yoe + era * 400 + (if month <= 2 { 1u64 } else { 0 }), month, day)
+}
+
+priv fn month_of(word: [u8]) -> u64 {
+    if word.len() < 3 { return 0 }
+    for m in 0..12u64 {
+        if lower(word[0]) == MONTHS.byte(m * 3) && lower(word[1]) == MONTHS.byte(m * 3 + 1) && lower(word[2]) == MONTHS.byte(m * 3 + 2) { return m + 1 }
+    }
+    0
+}
+
+/// Minutes west of UTC of the old zone names; 0 for the rest.
+priv fn named_zone(word: [u8]) -> u64 {
+    if is_word(word, "edt") { 240 }
+    else if is_word(word, "est") || is_word(word, "cdt") { 300 }
+    else if is_word(word, "cst") || is_word(word, "mdt") { 360 }
+    else if is_word(word, "mst") || is_word(word, "pdt") { 420 }
+    else if is_word(word, "pst") { 480 }
+    else { 0 }
+}
+
+/// Milliseconds since 1970 of `Tue, 29 Dec 2026 10:00:00 -0300`, with the liberties real mail takes.
+priv fn date_millis(data: [u8]) -> Option<u64> {
+    let day: u64 = 0
+    let month: u64 = 0
+    let year: u64 = 0
+    let clock: [u64; 3] = [0, 0, 0]
+    let timed: bool = false
+    let east: u64 = 0
+    let west: u64 = 0
+    let zoned: bool = false
+    let at: u64 = 0
+    let end: u64 = std.num.min(data.len(), 200)
+    let deep: u64 = 0
+    while at < end {
+        let b: u8 = data[at]
+        if b == '(' { deep += 1 }
+        if b == ')' && deep > 0 { deep -= 1 }
+        if deep > 0 || is_space(b) || b == ',' || b == '(' || b == ')' {
+            at += 1
+            continue
+        }
+        let from: u64 = at
+        at += 1
+        // `-` separates the date of old formats, and starts a zone.
+        while at < end && !is_space(data[at]) && data[at] != ',' && data[at] != '(' && !(data[at] == '-' && !timed) { at += 1 }
+        let word: [u8] = data[from..at]
+        if at < end && data[at] == '-' && !timed { at += 1 }
+        if timed && !zoned && (b == '+' || b == '-') && word.len() == 5 {
+            let v: u64 = decimal(word[1..5], 10000)
+            if v < 10000 {
+                let minutes: u64 = v / 100 * 60 + v % 100
+                if minutes <= 1440 {
+                    if b == '+' { east = minutes } else { west = minutes }
+                    zoned = true
+                }
+            }
+        } else if is_digit(b) {
+            let colon: bool = false
+            for c in word { if c == ':' { colon = true } }
+            if colon {
+                let part: u64 = 0
+                for c in word {
+                    if c == ':' { part += 1 }
+                    else if is_digit(c) && part < 3 && clock[part] < 100 { clock[part] = clock[part] * 10 + (c - '0').to_u64() }
+                }
+                timed = true
+                continue
+            }
+            let v: u64 = decimal(word, 100000)
+            if v >= 100000 { continue }
+            if day == 0 && month == 0 && word.len() <= 2 { day = v }
+            else if year == 0 { year = if word.len() == 2 { if v < 50 { 2000 + v } else { 1900 + v } } else if word.len() == 3 { 1900 + v } else { v } }
+        } else if month == 0 && month_of(word) != 0 {
+            month = month_of(word)
+        } else if timed && !zoned && is_alpha(b) {
+            west = named_zone(word)
+            zoned = true
+        }
+    }
+    if day == 0 || day > 31 || month == 0 || year < 1970 || year > 9999 || clock[0] > 23 || clock[1] > 59 || clock[2] > 60 { return .None }
+    let seconds: u64 = days_from_civil(year, month, day) * 86400 + clock[0] * 3600 + clock[1] * 60 + clock[2] + west * 60
+    if seconds < east * 60 { return .None }
+    .Some((seconds - east * 60) * 1000)
+}
+
+priv fn two_digits(mut out: std.bytes.Bytes, v: u64) {
+    out.push_byte('0' + (v / 10 % 10).to_u8())
+    out.push_byte('0' + (v % 10).to_u8())
+}
+
+priv fn push_name(mut out: std.bytes.Bytes, names: str, i: u64) {
+    for k in 0..3u64 { out.push_byte(names.byte(i * 3 + k)) }
+}
+
+/// The date header of a moment, seen `offset` minutes from UTC (negative to the west).
+priv fn push_date(mut out: std.bytes.Bytes, millis: u64, west: bool, offset: u64) {
+    let utc: u64 = millis / 1000
+    let local: u64 = if !west { utc + offset * 60 } else if utc >= offset * 60 { utc - offset * 60 } else { 0 }
+    let days: u64 = local / 86400
+    let c = civil_from_days(days)
+    push_name(mut out, DAYS, (days + 4) % 7)
+    out.push_str(", ")
+    push_decimal(mut out, c.2)
+    out.push_byte(' ')
+    push_name(mut out, MONTH_NAMES, c.1 - 1)
+    out.push_byte(' ')
+    push_decimal(mut out, c.0)
+    out.push_byte(' ')
+    two_digits(mut out, local / 3600 % 24)
+    out.push_byte(':')
+    two_digits(mut out, local / 60 % 60)
+    out.push_byte(':')
+    two_digits(mut out, local % 60)
+    out.push_byte(' ')
+    out.push_byte(if west && offset > 0 { '-' } else { '+' })
+    two_digits(mut out, offset / 60)
+    two_digits(mut out, offset % 60)
+}

@@ -1,0 +1,376 @@
+/// Op 5: received html made safe to show.
+///
+/// Nothing of the page is copied as it came. The output is written again from what was read: only tags and attributes
+/// from the lists below, values always quoted and escaped, no `<` or `>` left loose, and `<style>` without `<`.
+/// So what a browser reads is what was checked here.
+namespace mail
+
+priv const KEPT_TAGS: str = " a abbr acronym address area article aside b bdi bdo big blockquote body br caption center cite code col colgroup dd del dfn dir div dl dt em figcaption figure font footer h1 h2 h3 h4 h5 h6 head header hr html i img ins kbd li main map mark nav ol p pre q s samp section small span strike strong sub summary details sup table tbody td tfoot th thead time tr tt u ul var wbr "
+priv const KEPT_ATTRS: str = " abbr align alt aria-hidden aria-label background bgcolor border bordercolor cellpadding cellspacing char charoff class color colspan coords dir face headers height hidden href hspace id lang name nowrap rel role rowspan scope shape size span src start style summary text title type usemap valign value vspace width link vlink alink "
+
+/// The name is one of a list written as ` a b c `.
+priv fn listed(list: str, name: [u8]) -> bool {
+    let at: u64 = 1
+    while at < list.len() {
+        let n: u64 = 0
+        while list.byte(at + n) != ' ' { n += 1 }
+        if n == name.len() {
+            let same: bool = for i in 0..n {
+                if list.byte(at + i) != lower(name[i]) { break false }
+            } else { true }
+            if same { return true }
+        }
+        at += n + 1
+    }
+    false
+}
+
+priv fn push_attribute(mut out: std.bytes.Bytes, value: [u8]) {
+    for b in value {
+        if b == '&' { out.push_str("&amp;") }
+        else if b == '<' { out.push_str("&lt;") }
+        else if b == '>' { out.push_str("&gt;") }
+        else if b == '"' { out.push_str("&quot;") }
+        else if b != 0 { out.push_byte(b) }
+    }
+}
+
+priv const URL_NO: u8 = 0
+priv const URL_LOCAL: u8 = 1
+priv const URL_REMOTE: u8 = 2
+
+/// The address without the spaces and line breaks a browser would ignore.
+priv fn clean_url(value: [u8], mut out: std.bytes.Bytes) {
+    let from: u64 = 0
+    let to: u64 = value.len()
+    while from < to && value[from] <= ' ' { from += 1 }
+    while to > from && value[to - 1] <= ' ' { to -= 1 }
+    for i in from..to {
+        let b: u8 = value[i]
+        if b != '\t' && b != '\r' && b != '\n' && b != 0 { out.push_byte(b) }
+    }
+}
+
+/// What may be done with a clean address. `link` is a place to go; the rest are things to load.
+priv fn url_kind(url: [u8], link: bool) -> u8 {
+    if url.len() == 0 { return URL_NO }
+    let colon: u64 = 0
+    while colon < url.len() && url[colon] != ':' && url[colon] != '/' && url[colon] != '?' && url[colon] != '#' { colon += 1 }
+    if colon == url.len() || url[colon] != ':' {
+        if url[0] == '#' { return URL_LOCAL }
+        // `//host/x`, and its backslash spellings.
+        if url.len() > 1 && (url[0] == '/' || url[0] == '\\') && (url[1] == '/' || url[1] == '\\') { return URL_REMOTE }
+        return URL_NO
+    }
+    let scheme: [u8] = url[0..colon]
+    if is_word(scheme, "http") || is_word(scheme, "https") { return URL_REMOTE }
+    if link { return if is_word(scheme, "mailto") || is_word(scheme, "tel") || is_word(scheme, "sms") || is_word(scheme, "geo") { URL_LOCAL } else { URL_NO } }
+    if is_word(scheme, "cid") { return URL_LOCAL }
+    if is_word(scheme, "data") && (at_word(url, colon + 1, "image/png") || at_word(url, colon + 1, "image/jpeg") || at_word(url, colon + 1, "image/jpg") || at_word(url, colon + 1, "image/gif") || at_word(url, colon + 1, "image/webp") || at_word(url, colon + 1, "image/bmp")) { return URL_LOCAL }
+    URL_NO
+}
+
+priv fn name_char(b: u8) -> bool { is_alnum(b) || b == '-' || b == '_' || b >= 0x80 }
+
+/// The CSS with comments gone and every escape of a letter, digit, `-` or `_` written out, so that what is looked
+/// for cannot hide. Other escapes stay: an escaped sign never opens anything.
+priv fn plain_css(css: [u8], mut out: std.bytes.Bytes) {
+    let at: u64 = 0
+    let quote: u8 = 0
+    while at < css.len() {
+        let b: u8 = css[at]
+        if b == '\\' {
+            at += 1
+            if at >= css.len() { break }
+            let c: u32 = 0
+            let digits: u64 = 0
+            while digits < 6 && at < css.len() && hex_value(css[at]) < 16 {
+                c = c * 16 + hex_value(css[at]).to_u32()
+                digits += 1
+                at += 1
+            }
+            if digits > 0 {
+                if at < css.len() && is_space(css[at]) { at += 1 }
+            } else if css[at] == '\n' || css[at] == '\r' {
+                at += 1
+                continue
+            } else {
+                c = css[at].to_u32()
+                // The rest of a longer character follows as it is.
+                if c >= 0x80 { continue }
+                at += 1
+            }
+            if c < 128 && name_char(c.to_u8()) {
+                out.push_byte(c.to_u8())
+            } else if c >= 32 && c < 127 && c != '<' && c != '>' {
+                out.push_byte('\\')
+                out.push_byte(c.to_u8())
+            } else if c >= 128 {
+                push_char(mut out, c)
+            } else {
+                out.push_byte('\\')
+                if c >= 16 { out.push_byte('0' + (c >> 4).to_u8()) }
+                let low: u8 = (c & 15).to_u8()
+                out.push_byte(if low < 10 { '0' + low } else { 'a' + low - 10 })
+                out.push_byte(' ')
+            }
+            continue
+        }
+        if b == '<' || b == 0 {
+            at += 1
+            continue
+        }
+        if quote != 0 {
+            if b == quote || b == '\n' || b == '\r' || b == 12 { quote = 0 }
+        } else if b == '"' || b == '\'' {
+            quote = b
+        } else if b == '/' && at + 1 < css.len() && css[at + 1] == '*' {
+            at += 2
+            while at + 1 < css.len() && !(css[at] == '*' && css[at + 1] == '/') { at += 1 }
+            at += 2
+            out.push_byte(' ')
+            continue
+        }
+        out.push_byte(b)
+        at += 1
+    }
+}
+
+/// Past an `@import`, up to its `;` or the block that would follow.
+priv fn past_rule(css: [u8], mut at: u64) {
+    let quote: u8 = 0
+    let deep: u64 = 0
+    while at < css.len() {
+        let b: u8 = css[at]
+        if b == '\\' {
+            at = std.num.min(at + 2, css.len())
+            continue
+        }
+        at += 1
+        if quote != 0 {
+            if b == quote || b == '\n' { quote = 0 }
+        } else if b == '"' || b == '\'' {
+            quote = b
+        } else if b == '(' {
+            deep += 1
+        } else if b == ')' && deep > 0 {
+            deep -= 1
+        } else if deep == 0 && b == ';' {
+            return
+        } else if deep == 0 && (b == '{' || b == '}') {
+            // Left for the rules around.
+            at -= 1
+            return
+        }
+    }
+}
+
+/// `url(...)` at `at`, checked and written quoted; an address not allowed leaves `url()`.
+priv fn css_url(css: [u8], mut at: u64, mut remote: bool, mut out: std.bytes.Bytes) {
+    at += 4
+    while at < css.len() && is_space(css[at]) { at += 1 }
+    let raw = std.bytes.Bytes.new()
+    let q: u8 = if at < css.len() && (css[at] == '"' || css[at] == '\'') { css[at] } else { 0 }
+    if q != 0 { at += 1 }
+    while at < css.len() {
+        let b: u8 = css[at]
+        if q != 0 && b == q || q == 0 && b == ')' { break }
+        if b == '\\' && at + 1 < css.len() {
+            at += 1
+            raw.push_byte(css[at])
+        } else {
+            raw.push_byte(b)
+        }
+        at += 1
+    }
+    past(css, mut at, ')')
+    let url = std.bytes.Bytes.new()
+    clean_url(raw.view_of(), mut url)
+    let v: [u8] = url.view_of()
+    let kind: u8 = url_kind(v, false)
+    out.push_str("url(")
+    if kind != URL_NO {
+        if kind == URL_REMOTE { remote = true }
+        out.push_byte('\'')
+        for b in v {
+            if b == '\'' { out.push_str("%27") }
+            else if b == '\\' { out.push_str("%5C") }
+            else { out.push_byte(b) }
+        }
+        out.push_byte('\'')
+    }
+    out.push_byte(')')
+}
+
+priv fn safe_css(source: [u8], mut remote: bool, mut out: std.bytes.Bytes) {
+    let clean = std.bytes.Bytes.new()
+    plain_css(source, mut clean)
+    let css: [u8] = clean.view_of()
+    let at: u64 = 0
+    let quote: u8 = 0
+    while at < css.len() {
+        let b: u8 = css[at]
+        if b == '\\' {
+            out.push_bytes(css[at..std.num.min(at + 2, css.len())])
+            at += 2
+            continue
+        }
+        let script: u64 = if at_word(css, at, "javascript:") { 10 } else if at_word(css, at, "vbscript:") { 8 } else { 0 }
+        if script > 0 {
+            out.push_byte('x')
+            at += script
+            continue
+        }
+        if quote != 0 {
+            if b == quote || b == '\n' || b == '\r' || b == 12 { quote = 0 }
+        } else if b == '"' || b == '\'' {
+            quote = b
+        } else if b == '@' && at_word(css, at + 1, "import") {
+            past_rule(css, mut at)
+            continue
+        } else if at_word(css, at, "url(") {
+            css_url(css, mut at, mut remote, mut out)
+            continue
+        } else if at_word(css, at, "expression") {
+            out.push_byte('x')
+            at += 10
+            continue
+        } else if at_word(css, at, "behavior") {
+            out.push_byte('x')
+            at += 8
+            continue
+        } else if at_word(css, at, "-moz-binding") {
+            out.push_byte('x')
+            at += 12
+            continue
+        } else if at_word(css, at, "image-set(") {
+            // Takes addresses as plain strings.
+            remote = true
+        }
+        out.push_byte(b)
+        at += 1
+    }
+}
+
+priv fn attributes(data: [u8], p: Piece, mut remote: bool, mut out: std.bytes.Bytes) {
+    let tag: [u8] = data[p.from..p.to]
+    let at: u64 = p.attrs
+    // The first of a name is the one that counts.
+    let used: Vec<u64> = []
+    loop {
+        let a = next_attr(data, mut at)
+        if !a.found { break }
+        let name: [u8] = data[a.name_from..a.name_to]
+        if !listed(KEPT_ATTRS, name) { continue }
+        let mark: u64 = name.len()
+        for b in name { mark = (mark * 131 + lower(b).to_u64()) % 1000000007 }
+        if used.contains(mark) { continue }
+        used.push(mark)
+        let value = std.bytes.Bytes.new()
+        unescape(data[a.from..a.to], true, mut value)
+        let raw = std.bytes.Bytes.new()
+        raw.push_bytes(value.view_of())
+        if is_word(name, "href") {
+            if !is_word(tag, "a") && !is_word(tag, "area") { continue }
+            raw.clear()
+            clean_url(value.view_of(), mut raw)
+            if url_kind(raw.view_of(), true) == URL_NO { continue }
+        } else if is_word(name, "src") || is_word(name, "background") {
+            if is_word(name, "src") && !is_word(tag, "img") { continue }
+            raw.clear()
+            clean_url(value.view_of(), mut raw)
+            let kind: u8 = url_kind(raw.view_of(), false)
+            if kind == URL_NO { continue }
+            if kind == URL_REMOTE { remote = true }
+        } else if is_word(name, "style") {
+            raw.clear()
+            safe_css(value.view_of(), mut remote, mut raw)
+        }
+        out.push_byte(' ')
+        push_lower(mut out, name)
+        out.push_str("=\"")
+        push_attribute(mut out, raw.view_of())
+        out.push_byte('"')
+    }
+}
+
+/// Elements that go away with all they hold.
+priv fn dropped(name: [u8]) -> str {
+    if is_word(name, "svg") { "svg" }
+    else if is_word(name, "math") { "math" }
+    else if is_word(name, "object") { "object" }
+    else if is_word(name, "template") { "template" }
+    else if is_word(name, "noscript") { "noscript" }
+    else if is_word(name, "select") { "select" }
+    else if is_word(name, "applet") { "applet" }
+    else if is_word(name, "audio") { "audio" }
+    else if is_word(name, "video") { "video" }
+    else if is_word(name, "canvas") { "canvas" }
+    else if is_word(name, "frameset") { "frameset" }
+    else { "" }
+}
+
+/// Op 5.
+priv fn sanitize(input: [u8], mut out: std.bytes.Bytes) {
+    let text = std.bytes.Bytes.new()
+    raw_text(input, mut text)
+    let data: [u8] = text.view_of()
+    let body = std.bytes.Bytes.with_capacity(data.len())
+    let remote: bool = false
+    let at: u64 = 0
+    loop {
+        let p = next_piece(data, mut at)
+        if p.kind == H_END { break }
+        if p.kind == H_TEXT {
+            for i in p.from..p.to {
+                let b: u8 = data[i]
+                if b == '<' { body.push_str("&lt;") }
+                else if b == '>' { body.push_str("&gt;") }
+                else if b != 0 { body.push_byte(b) }
+            }
+            continue
+        }
+        if p.kind == H_DOCTYPE {
+            // Kept so that the page is laid out as its author saw it.
+            if body.len() == 0 { body.push_str("<!DOCTYPE html>") }
+            continue
+        }
+        if p.kind == H_SKIP { continue }
+        let name: [u8] = data[p.from..p.to]
+        if p.kind == H_CLOSE {
+            if listed(KEPT_TAGS, name) || is_word(name, "style") {
+                body.push_str("</")
+                push_lower(mut body, name)
+                body.push_byte('>')
+            }
+            continue
+        }
+        if is_word(name, "style") {
+            let from: u64 = at
+            let end: u64 = raw_content(data, mut at, "style")
+            body.push_str("<style>")
+            safe_css(data[from..end], mut remote, mut body)
+            body.push_str("</style>")
+            continue
+        }
+        if is_word(name, "plaintext") { break }
+        let raw: str = raw_name(name)
+        if !raw.is_empty() {
+            let _ = raw_content(data, mut at, raw)
+            continue
+        }
+        let gone: str = dropped(name)
+        if !gone.is_empty() {
+            // A closed `<svg/>` holds nothing; in html the slash means nothing on the others.
+            if !(p.closed && (gone == "svg" || gone == "math")) { skip_element(data, mut at, gone) }
+            continue
+        }
+        if !listed(KEPT_TAGS, name) { continue }
+        body.push_byte('<')
+        push_lower(mut body, name)
+        attributes(data, p, mut remote, mut body)
+        body.push_byte('>')
+    }
+    out.push_byte(if remote { '1' } else { '0' })
+    out.push_bytes(body.view_of())
+}

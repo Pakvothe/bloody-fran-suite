@@ -1,0 +1,378 @@
+namespace mail
+
+priv fn call(op: u32, input: [u8]) -> std.bytes.Bytes {
+    let out = std.bytes.Bytes.new()
+    try { run(op, input, mut out)? } catch {
+        Error.Bad => out.push_str("!bad")
+        Error.Unknown => out.push_str("!unknown")
+    }
+    out
+}
+
+/// Records as `tag:value|`, NUL shown as `^`.
+priv fn shown(data: [u8]) -> str {
+    let out = std.bytes.Bytes.new()
+    let at: u64 = 0
+    while at + 5 <= data.len() {
+        out.push_u64(data[at].to_u64())
+        let n: u64 = 0
+        for i in 1..5u64 { n = (n << 8) | data[at + i].to_u64() }
+        at += 5
+        if n > 0 { out.push_byte(':') }
+        for i in at..at + n { out.push_byte(if data[i] == 0 { '^' } else { data[i] }) }
+        out.push_byte('|')
+        at += n
+    }
+    utf8(out.view_of())
+}
+
+/// The bytes as text; a mark when they are not UTF-8, so that no assertion passes by accident.
+priv fn utf8(data: [u8]) -> str {
+    std.text.from_utf8_slice(data) catch { std.Malformed { .. } => "!utf8" }
+}
+
+priv fn records(op: u32, input: str) -> str {
+    let bytes = std.bytes.of_str(input)
+    shown(call(op, bytes.view_of()).view_of())
+}
+
+priv fn text_of(op: u32, input: str) -> str {
+    let bytes = std.bytes.of_str(input)
+    let done = call(op, bytes.view_of())
+    utf8(done.view_of())
+}
+
+test "response tokens" {
+    assert records(0, "* 12 FETCH (UID 5 FLAGS (\\Seen) X NIL)") == "1:*|1:12|1:FETCH|4|1:UID|1:5|1:FLAGS|4|1:\\Seen|5|1:X|3|5|"
+    assert records(0, "a BODY[HEADER.FIELDS (FROM TO)]<0> {5}\r\nab)\"c \"q\\\"u\"") == "1:a|1:BODY[HEADER.FIELDS (FROM TO)]<0>|2:ab)\"c|2:q\"u|"
+    assert records(0, "* OK [UIDVALIDITY 3] ok") == "1:*|1:OK|6|1:UIDVALIDITY|1:3|7|1:ok|"
+    assert records(0, "( a [ b ) ] ) )") == "4|1:a|6|1:b|7|5|"
+    assert records(0, "(({999}\r\nab") == "4|4|2:ab|5|5|"
+    assert records(0, "\"cut") == "2:cut|"
+    assert records(0, "") == ""
+    let deep = std.bytes.Bytes.new()
+    for _ in 0..100000 { deep.push_byte('(') }
+    assert call(0, deep.view_of()).len() == MAX_LISTS * 10
+}
+
+test "header block" {
+    let h: str = "From: =?utf-8?Q?Jos=C3=A9?= =?utf-8?Q?_P=C3?= =?utf-8?Q?=A9rez?= <jose@example.com>\r\nTo: a@x.com, \"Doe, John\" <j@x.com> (hi)\r\nCc: group: b@x.com, c@x.com;\r\nSubject: =?UTF-8?B?aG9sYQ==?=\r\n  mundo\r\nDate: Tue, 29 Dec 2026 10:00:00 -0300 (ART)\r\nMessage-ID:  <1@x>\r\nReferences: <a@x>\r\n <b@x>\r\nList-Unsubscribe: <mailto:u@x.com>\r\nList-Unsubscribe-Post: List-Unsubscribe=One-Click\r\n\r\nSubject: body"
+    assert records(1, h) == "1:José Pérez|2:jose@example.com|3:^a@x.com|3:Doe, John^j@x.com|4:^b@x.com|4:^c@x.com|7:hola  mundo|8:1798549200000|9:<1@x>|11:<a@x> <b@x>|12:<mailto:u@x.com>|13:1|"
+}
+
+test "headers in other charsets and broken" {
+    // Unknown charset: the raw bytes, with its name in front.
+    assert records(1, "Subject: Re: =?gb2312?Q?ok?=\n") == "71:gb2312^Re: ok|"
+    assert records(1, "Subject: =?iso-8859-1?q?a=F1o?= =?iso-8859-15*es?q?=A4?=\n") == "7:año€|"
+    assert records(1, "From: x@y.com (Ana)\nSubject:\n") == "1:Ana|2:x@y.com|7|"
+    assert records(1, "Subject: a =?utf-8?q?broken\n") == "7:a =?utf-8?q?broken|"
+    assert records(1, "no colon here\n \n:\nDate: yesterday\n") == ""
+    assert records(1, "") == ""
+    let raw = std.bytes.Bytes.new()
+    raw.push_str("Subject: a")
+    raw.push_byte(0xF1)
+    raw.push_str("o\n")
+    assert shown(call(1, raw.view_of()).view_of()) == "7:año|"
+}
+
+test "dates" {
+    assert date_of("1 Jan 1970 00:00 GMT") == 0
+    assert date_of("Thu, 29 Feb 2024 23:59:59 +0130") == 1709245799000
+    assert date_of("29-Dec-26 10:00:00 EST") == 1798556400000
+    assert date_of("32 Dec 2026 10:00") == 1
+    assert date_of("1 Jan 1969 00:00 +0000") == 1
+    assert date_of("1 Jan 1970 00:00 +0100") == 1
+}
+
+priv fn date_of(text: str) -> u64 {
+    let bytes = std.bytes.of_str(text)
+    date_millis(bytes.view_of()) ?? 1
+}
+
+test "body structure" {
+    let simple: str = "(\"TEXT\" \"PLAIN\" (\"CHARSET\" \"UTF-8\") NIL NIL \"7BIT\" 12 1 NIL NIL NIL)"
+    assert records(2, simple) == "1:1|2:text/plain|3:utf-8|4:7bit|5:12|9:2|"
+    let mixed: str = "(((\"text\" \"plain\" NIL NIL NIL \"QUOTED-PRINTABLE\" 3 1)(\"text\" \"html\" NIL NIL NIL \"base64\" 4 1) \"alternative\")(\"image\" \"png\" (\"name\" \"x.png\") \"<c1@x>\" NIL \"base64\" 10 NIL (\"INLINE\" NIL))(\"application\" \"pdf\" NIL NIL NIL \"base64\" 99 NIL (\"attachment\" (\"filename*0*\" \"utf-8''%C3%B1a%20\" \"filename*1\" \"../b.pdf\"))) \"mixed\" (\"boundary\" \"x\"))"
+    assert records(2, mixed) == "1:1.1|2:text/plain|4:quoted-printable|5:3|9:2|1:1.2|2:text/html|4:base64|5:4|9:1|1:2|2:image/png|4:base64|5:10|6:x.png|7:c1@x|8:inline|1:3|2:application/pdf|4:base64|5:99|6:ña .._b.pdf|8:attachment|"
+    let forwarded: str = "((\"message\" \"rfc822\" NIL NIL NIL \"7bit\" 5 (NIL NIL NIL NIL NIL NIL NIL NIL NIL NIL) (\"text\" \"plain\" NIL NIL NIL \"7bit\" 1 1) 3 NIL (\"attachment\" (\"filename\" \"=?utf-8?q?f=C3=B3.eml?=\"))) \"mixed\")"
+    assert records(2, forwarded) == "1:1|2:message/rfc822|4:7bit|5:5|6:fó.eml|8:attachment|"
+}
+
+test "structure damaged" {
+    assert text_of(2, "") == "!bad"
+    assert text_of(2, "NIL") == "!bad"
+    assert text_of(2, "()") == ""
+    assert text_of(2, "((((") == ""
+    let _ = records(2, "(\"text\"")
+    let deep = std.bytes.Bytes.new()
+    for _ in 0..40 { deep.push_byte('(') }
+    deep.push_str("\"text\" \"plain\" NIL NIL NIL NIL 1")
+    assert call(2, deep.view_of()).len() == 0
+}
+
+test "transfer encodings" {
+    assert text_of(3, "base64\0aG9s\r\nYQ") == "hola"
+    assert text_of(3, "BASE64\0aG8=bGE=!!") == "hola"
+    assert text_of(3, "quoted-printable\0a=C3=B1o =\r\nx  \r\n=zz=") == "año x\r\n=zz"
+    assert text_of(3, "7bit\0a=41") == "a=41"
+    assert text_of(3, "base64") == "!bad"
+}
+
+test "snippets" {
+    assert text_of(4, "p  Hola\n\n> quoted\nOn Mon, Ana wrote:\n> more\nchau ") == "Hola chau"
+    assert text_of(4, "pSi\nEl lun, Ana\n<a@x> escribió:\n> x") == "Si"
+    assert text_of(4, "h<html><head><style>p{}</style></head><body><!-- c --><p>Hi&nbsp;&zwnj;&nbsp;there &amp; you</p>\u{200B}<script>x()</script><blockquote>old</blockquote></body>") == "Hi there & you"
+    assert text_of(4, "h<div>a</div><div>-----Original Message-----</div>b") == "a"
+    assert text_of(4, "x") == "!bad"
+    assert text_of(4, "") == "!bad"
+    let long = std.bytes.Bytes.new()
+    long.push_byte('p')
+    for _ in 0..500 { long.push_str("ñ ") }
+    let out = call(4, long.view_of())
+    let s: str = utf8(out.view_of())
+    let n: u64 = 0
+    for _ in s.chars() { n += 1 }
+    assert n <= 200 && n >= 198
+}
+
+test "quote and fold" {
+    assert text_of(8, "pa\n\n  b") == "> a\n> \n>   b\n"
+    assert text_of(8, "h<p>a   b</p><p></p><p></p><p>c</p>") == "> a b\n> \n> c\n"
+    assert text_of(8, "q") == "!bad"
+    assert text_of(10, "ÁRBOL Ñandú Łódź ΑΒ Ё e\u{301}") == "arbol nandu lodz αβ ё e"
+    assert text_of(10, "") == ""
+}
+
+priv fn safe(page: str) -> str { text_of(5, page) }
+
+test "sanitizer keeps ordinary mail" {
+    assert safe("<!doctype html><HTML><body><table width=600><tr><td Style='color:red'>a &amp; b</td></tr></table><br/><a href=\"https://x.com/?a=1&copy=2\">x</a></body></html>") == "0<!DOCTYPE html><html><body><table width=\"600\"><tr><td style=\"color:red\">a &amp; b</td></tr></table><br><a href=\"https://x.com/?a=1&amp;copy=2\">x</a></body></html>"
+    assert safe("<img src=\"http://t.com/p.gif\" width=1 height=1>") == "1<img src=\"http://t.com/p.gif\" width=\"1\" height=\"1\">"
+    assert safe("<img src=cid:abc@x>") == "0<img src=\"cid:abc@x\">"
+    assert safe("<img src='data:image/png;base64,AA=='>") == "0<img src=\"data:image/png;base64,AA==\">"
+    assert safe("<td background=//x.com/a.png>") == "1<td background=\"//x.com/a.png\">"
+    assert safe("<style>a{background:url( \"https://x/y\" )}</style>") == "1<style>a{background:url('https://x/y')}</style>"
+    assert safe(".5 < 6 > 2") == "0.5 &lt; 6 &gt; 2"
+}
+
+test "sanitizer against hostile input" {
+    assert safe("<script>alert(1)</script >a<SCRIPT src=x></SCRIPT foo>b") == "0ab"
+    assert safe("<scr<script>ipt>alert(1)</script>") == "0ipt&gt;alert(1)"
+    assert safe("<ScRiPt>x") == "0"
+    assert safe("<img src=x onerror=alert(1) OnLoad='y'>") == "0<img>"
+    assert safe("<a href=\"java&#115;cript:alert(1)\">a</a>") == "0<a>a</a>"
+    assert safe("<a href=\"  JaVa\tScRiPt&#x3A;alert(1)\">a</a>") == "0<a>a</a>"
+    assert safe("<a href=\"&#14;javascript:x\">a</a><a href=data:text/html,x>b</a><a href=vbscript:x>c</a>") == "0<a>a</a><a>b</a><a>c</a>"
+    assert safe("<img src=\"data:text/html,<script>\"><img src=\"data:image/svg+xml,x\">") == "0<img><img>"
+    assert safe("<svg><style><img src=x onerror=y></style></svg>a<math><mi><a href=javascript:x>y</a></mi></math>b") == "0ab"
+    assert safe("<svg/>a<svg><svg></svg>b</svg>c") == "0ac"
+    assert safe("<iframe src=x><p></iframe>a<object><object></object>x</object><embed src=y><base href=z><link rel=stylesheet href=//e><meta http-equiv=refresh content=0>b") == "0ab"
+    assert safe("<form action=//x><input name=p><textarea></form></textarea><select><option>o</select><button>go</button>t</form>") == "0got"
+    assert safe("<a title='\"><script>x</script>'>q</a>") == "0<a title=\"&quot;&gt;&lt;script&gt;x&lt;/script&gt;\">q</a>"
+    assert safe("<a href=x href=javascript:y>q</a>") == "0<a>q</a>"
+    assert safe("<!--><script>x</script>-->a<!--!><b>--!>c<!x <script>>d</ <b>>e") == "0--&gt;ac&gt;d&gt;e"
+    assert safe("<p title=\"unclosed><script>x</script>") == "0"
+    assert safe("a<div onclick=x") == "0a"
+    assert safe("<noscript><p title=\"</noscript><img src=x onerror=y>\"></noscript>z") == "0z"
+    assert safe("<plaintext><script>") == "0"
+    assert safe("<x:script>a</x:script><p/onclick=1>b") == "0a<p>b"
+}
+
+test "sanitizer css" {
+    assert safe("<style>@import url(//e/x.css);p{}</style>") == "0<style>p{}</style>"
+    assert safe("<style>@\\69mport 'http://e';q{}</style>") == "0<style>q{}</style>"
+    assert safe("<style>@imp/**/ort 'x';</style>") == "0<style>@imp ort 'x';</style>"
+    assert safe("<p style=\"a:u\\72l(javascript:alert(1))\">") == "0<p style=\"a:url())\">"
+    assert safe("<p style=\"a:url('jav&#x61;script:x');b:expression(1)\">") == "0<p style=\"a:url();b:x(1)\">"
+    assert safe("<p style='w:url(data:text/html,x)'>") == "0<p style=\"w:url()\">"
+    assert safe("<style>a{}</style ><style>x{y:\\3c /style>}</style>") == "0<style>a{}</style><style>x{y:\\3c /style>}</style>"
+    assert safe("<style>p{content:\"<\"}</STYLE\t>t") == "0<style>p{content:\"\"}</style>t"
+    assert safe("<style>.sm\\:w{}") == "0<style>.sm\\:w{}</style>"
+}
+
+/// Whatever goes in, only kept tags come out, no handler and no script.
+priv fn harmless(page: [u8]) -> bool {
+    let done = call(5, page)
+    let out: [u8] = done.view_of()
+    let at: u64 = 1
+    while at < out.len() {
+        let p = next_piece(out, mut at)
+        if p.kind == H_END { break }
+        if p.kind == H_SKIP { return false }
+        if p.kind != H_START && p.kind != H_CLOSE { continue }
+        let name: [u8] = out[p.from..p.to]
+        if is_word(name, "style") {
+            if p.kind == H_START {
+                let from: u64 = at
+                let end: u64 = raw_content(out, mut at, "style")
+                for i in from..end { if out[i] == '<' { return false } }
+            }
+            continue
+        }
+        if !listed(KEPT_TAGS, name) { return false }
+        let k: u64 = p.attrs
+        while p.kind == H_START {
+            let a = next_attr(out, mut k)
+            if !a.found { break }
+            if !listed(KEPT_ATTRS, out[a.name_from..a.name_to]) { return false }
+            if at_word(out, a.from, "javascript:") { return false }
+        }
+    }
+    true
+}
+
+test "sanitizer on random pages" {
+    let bits: [str; 24] = ["<", ">", "/", "=", "\"", "'", " ", "a", "script", "style", "svg", "img", "href", "src", "on", "javascript:", "&#", ";", "!--", "\\", "url(", ")", "@import", "\0"]
+    let seed: u64 = 11
+    for _ in 0..4000 {
+        let page = std.bytes.Bytes.new()
+        for _ in 0..40 {
+            seed = (seed * 1103515245 + 12345) % 2147483648
+            page.push_str(bits[(seed >> 16) % 24])
+        }
+        assert harmless(page.view_of())
+    }
+}
+
+priv fn put(mut out: std.bytes.Bytes, tag: u8, value: str) { record_str(mut out, tag, value) }
+
+priv fn message(subject: str, to: str, file: str, text: str) -> str {
+    let r = std.bytes.Bytes.new()
+    put(mut r, 1, "Ana Pérez\0ana@x.com")
+    put(mut r, 3, to)
+    put(mut r, 5, "Secret\0hidden@x.com")
+    put(mut r, 7, subject)
+    put(mut r, 8, "1798549200000")
+    put(mut r, 21, "-180")
+    put(mut r, 9, "<id1@x>")
+    put(mut r, 11, "a@x <b@x>")
+    put(mut r, 20, text)
+    if !file.is_empty() {
+        put(mut r, 22, "=_b1")
+        put(mut r, 23, file)
+    }
+    let done = call(6, r.view_of())
+    shown(done.view_of())
+}
+
+test "compose a message" {
+    let m: str = message("Hola", "Bob\0bob@x.com", "", "a=b \nñ.\n--x")
+    assert m == "30:Date: Tue, 29 Dec 2026 10:00:00 -0300\r\nFrom: =?utf-8?B?QW5hIFDDqXJleg==?= <ana@x.com>\r\nTo: Bob <bob@x.com>\r\nSubject: Hola\r\nMessage-ID: <id1@x>\r\nReferences: <a@x> <b@x>\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: quoted-printable\r\n\r\na=3Db=20\r\n=C3=B1.\r\n=2D-x|"
+    let f: str = message("x", "\0bob@x.com", "a \"b\".pdf\0application/pdf", "t")
+    assert f.contains("Content-Type: multipart/mixed;\r\n boundary=\"=_b1\"\r\n\r\n--=_b1\r\n")
+    assert f.contains("filename=\"a \\\"b\\\".pdf\"")
+    assert f.contains("|31:0|30:\r\n--=_b1--\r\n|")
+    let u: str = message("x", "\0bob@x.com", "año largo.pdf\0text/x\r\nEvil: 1", "t")
+    assert u.contains("filename*0*=utf-8''a%C3%B1o%20largo.pdf")
+    assert u.contains("Content-Type: application/octet-stream")
+}
+
+test "compose cannot be injected" {
+    let m: str = message("a\r\nBcc: evil@x.com", "Bob\r\nX: 1\0bob@x.com", "", "t")
+    assert m.contains("Subject: aBcc: evil@x.com\r\n")
+    assert !m.contains("\r\nBcc") && !m.contains("\r\nX:") && !m.contains("hidden")
+    for bad in ["\0bob@x.com\r\nBcc: e@x.com", "\0a@x.com>, <b@x.com", "\0a b@x.com", "\0", "bob", "\0a@x.com,b@x.com"] {
+        let r = std.bytes.Bytes.new()
+        put(mut r, 1, "\0a@x.com")
+        put(mut r, 8, "0")
+        put(mut r, 3, bad)
+        let done = call(6, r.view_of())
+        assert utf8(done.view_of()) == "!bad"
+    }
+    for tag in [9u8, 10, 11] {
+        let r = std.bytes.Bytes.new()
+        put(mut r, 1, "\0a@x.com")
+        put(mut r, 8, "0")
+        put(mut r, tag, "<a@x>\u{1}")
+        let done = call(6, r.view_of())
+        // One's own id has to be right; a bad one of somebody else's is left out.
+        if tag == 9 { assert utf8(done.view_of()) == "!bad" } else { assert done.len() > 100 && !holds(done.view_of(), "<a@x") }
+    }
+    let r = std.bytes.Bytes.new()
+    put(mut r, 1, "\0a@x.com")
+    put(mut r, 8, "0")
+    put(mut r, 11, "<a@x> b<c@d <\u{e9}@x> <e@f>")
+    let done = call(6, r.view_of())
+    assert holds(done.view_of(), "References: <a@x> <e@f>\r\n")
+}
+
+fn holds(data: [u8], text: str) -> bool {
+    let n: u64 = text.len()
+    for i in 0..data.len() {
+        if i + n > data.len() { break }
+        let same: bool = true
+        for j in 0..n {
+            if data[i + j] != text.byte(j) { same = false }
+        }
+        if same { return true }
+    }
+    false
+}
+
+test "names cannot break lines or turn the text" {
+    let whole = std.bytes.Bytes.new()
+    whole.push_str("From: a\u{202e}b\u{2028}c\u{85}d\u{2066}e <x@y.com>\r\n\r\n")
+    let done = call(1, whole.view_of())
+    assert holds(done.view_of(), "ab c de")
+}
+
+test "compose long lines" {
+    let long = std.bytes.Bytes.new()
+    for _ in 0..80 { long.push_str("palabra ñandú ") }
+    let s: str = utf8(long.view_of())
+    let m: str = message(s, "\0bob@x.com", "", s)
+    for line in m.split("\r\n") { assert line.len() <= 82 }
+}
+
+test "compose damaged" {
+    assert text_of(6, "") == "!bad"
+    assert text_of(6, "abc") == "!bad"
+    assert text_of(6, "\u{1}\0\0\0\u{9}x") == "!bad"
+}
+
+test "addresses" {
+    assert records(7, "ana@x.com, \"Doe, J\" <j@x.co>; bad, a@x.io c@d.com") == "1:^ana@x.com|1:Doe, J^j@x.co|2:bad|1:^a@x.io|1:^c@d.com|"
+    assert records(7, "x@localhost, a..b@x.com, a@-x.com, John Smith") == "2:x@localhost|2:a..b@x.com|2:a@-x.com|2:John Smith|"
+    assert records(7, "Ana <ana@x.com>, <>, ,") == "1:Ana^ana@x.com|2:<>|"
+    assert records(7, "") == ""
+}
+
+test "modified utf7" {
+    assert text_of(9, "eEntwürfe & Co") == "Entw&APw-rfe &- Co"
+    assert text_of(9, "dEntw&APw-rfe &- Co") == "Entwürfe & Co"
+    assert text_of(9, "d&ZeVnLIqe-") == "日本語"
+    assert text_of(9, "e😀/") == "&2D3eAA-/"
+    assert text_of(9, "d&2D3eAA-") == "😀"
+    assert text_of(9, "d&!x &AAA") == "&!x &AAA"
+    assert text_of(9, "x") == "!bad"
+}
+
+test "every op takes random bytes" {
+    let bits: [str; 20] = ["=?", "?q?", "?=", "(", ")", "\"", "<", ">", "{9}\r\n", "[", "]", "\r\n", " ", "@", "&", "=", "Subject:", "filename*0*", "%", "\0"]
+    let seed: u64 = 5
+    for round in 0..3000u64 {
+        let noise = std.bytes.Bytes.new()
+        if round % 2 == 0 { noise.push_byte(if round % 4 == 0 { 'h' } else { 'e' }) }
+        for _ in 0..50 {
+            seed = (seed * 1103515245 + 12345) % 2147483648
+            let pick: u64 = (seed >> 16) % 30
+            if pick < 20 { noise.push_str(bits[pick]) }
+            else { noise.push_byte(((seed >> 8) & 255).to_u8()) }
+        }
+        for op in 0..12 {
+            let done = call(op.to_u32(), noise.view_of())
+            // Linear in the input: nothing grows without measure.
+            assert done.len() <= 40 * noise.len() + 1000
+        }
+        // Cut anywhere, and as records.
+        let _ = call(6, noise.view_of()[1..noise.len()])
+    }
+}
+
+test "door" {
+    let out: [u8; 2] = [0, 0]
+    let input = std.bytes.of_str("abc")
+    assert bloody_call(10, input.view_of(), mut out) == -5
+    assert bloody_call(99, input.view_of(), mut out) == -1
+    assert bloody_call(2, input.view_of(), mut out) == -2
+}

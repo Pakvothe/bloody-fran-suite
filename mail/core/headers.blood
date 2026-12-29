@@ -1,0 +1,173 @@
+/// Op 1: the header block of a message.
+namespace mail
+
+priv const MAX_HEADER_BYTES: u64 = 1000000
+
+priv const H_FROM: u64 = 0
+priv const H_TO: u64 = 1
+priv const H_CC: u64 = 2
+priv const H_BCC: u64 = 3
+priv const H_REPLY: u64 = 4
+priv const H_SUBJECT: u64 = 5
+priv const H_DATE: u64 = 6
+priv const H_ID: u64 = 7
+priv const H_PARENT: u64 = 8
+priv const H_REFERENCES: u64 = 9
+priv const H_UNSUBSCRIBE: u64 = 10
+priv const H_POST: u64 = 11
+priv const H_NONE: u64 = 12
+
+priv fn header_index(name: [u8]) -> u64 {
+    if is_word(name, "from") { H_FROM }
+    else if is_word(name, "to") { H_TO }
+    else if is_word(name, "cc") { H_CC }
+    else if is_word(name, "bcc") { H_BCC }
+    else if is_word(name, "reply-to") { H_REPLY }
+    else if is_word(name, "subject") { H_SUBJECT }
+    else if is_word(name, "date") { H_DATE }
+    else if is_word(name, "message-id") { H_ID }
+    else if is_word(name, "in-reply-to") { H_PARENT }
+    else if is_word(name, "references") { H_REFERENCES }
+    else if is_word(name, "list-unsubscribe") { H_UNSUBSCRIBE }
+    else if is_word(name, "list-unsubscribe-post") { H_POST }
+    else { H_NONE }
+}
+
+/// The unfolded value of each header we read. Address lists that come twice are joined; of the rest, the first.
+priv fn unfold(data: [u8], mut values: Vec<std.bytes.Bytes>, mut seen: Vec<bool>) {
+    let end: u64 = std.num.min(data.len(), MAX_HEADER_BYTES)
+    let at: u64 = 0
+    let current: u64 = H_NONE
+    while at < end {
+        let stop: u64 = at
+        while stop < end && data[stop] != '\n' { stop += 1 }
+        let next: u64 = stop + 1
+        if stop > at && data[stop - 1] == '\r' { stop -= 1 }
+        if stop == at { break }
+        let line: [u8] = data[at..stop]
+        at = next
+        if line[0] == ' ' || line[0] == '\t' {
+            if current != H_NONE { values[current].push_bytes(line) }
+            continue
+        }
+        let colon: u64 = 0
+        while colon < line.len() && line[colon] != ':' { colon += 1 }
+        current = H_NONE
+        if colon == line.len() { continue }
+        let name_end: u64 = colon
+        while name_end > 0 && is_space(line[name_end - 1]) { name_end -= 1 }
+        let which: u64 = header_index(line[0..name_end])
+        if which == H_NONE { continue }
+        if seen[which] {
+            if which < H_TO || which > H_REPLY { continue }
+            values[which].push_byte(',')
+        }
+        seen[which] = true
+        current = which
+        values[which].push_bytes(line[colon + 1..line.len()])
+    }
+}
+
+/// A value that may come in an unknown charset: `tag + 64` and `charset\0` first.
+priv fn text_record(mut out: std.bytes.Bytes, tag: u8, unknown: [u8], body: [u8]) {
+    if unknown.len() == 0 {
+        record(mut out, tag, body)
+        return
+    }
+    let value = std.bytes.Bytes.new()
+    value.push_bytes(unknown)
+    value.push_byte(0)
+    value.push_bytes(body)
+    record(mut out, tag + 64, value.view_of())
+}
+
+priv fn address_records(data: [u8], tag: u8, mut out: std.bytes.Bytes) {
+    let list = split_addresses(data)
+    for i in 0..list.len() {
+        let name = decode_words(list[i].name.view_of())
+        let value = std.bytes.Bytes.new()
+        push_clean(mut value, name.text.view_of())
+        value.push_byte(0)
+        let address = std.bytes.Bytes.new()
+        raw_text(list[i].address.view_of(), mut address)
+        push_clean(mut value, address.view_of())
+        text_record(mut out, tag, name.unknown.view_of(), value.view_of())
+    }
+}
+
+priv fn from_records(data: [u8], mut out: std.bytes.Bytes) {
+    let list = split_addresses(data)
+    if list.len() == 0 { return }
+    let name = decode_words(list[0].name.view_of())
+    let value = std.bytes.Bytes.new()
+    push_clean(mut value, name.text.view_of())
+    if value.len() > 0 { text_record(mut out, 1, name.unknown.view_of(), value.view_of()) }
+    let address = std.bytes.Bytes.new()
+    raw_text(list[0].address.view_of(), mut address)
+    let clean = std.bytes.Bytes.new()
+    push_clean(mut clean, address.view_of())
+    record(mut out, 2, clean.view_of())
+}
+
+/// The `<...>` ids of a header, one space apart. Without any, what there is.
+priv fn ids(data: [u8], only_one: bool, mut out: std.bytes.Bytes) {
+    let at: u64 = 0
+    while at < data.len() {
+        if data[at] != '<' {
+            at += 1
+            continue
+        }
+        let end: u64 = at + 1
+        while end < data.len() && data[end] != '>' && data[end] != '<' { end += 1 }
+        if end >= data.len() { break }
+        if data[end] == '<' {
+            at = end
+            continue
+        }
+        if out.len() > 0 { out.push_byte(' ') }
+        for i in at..end + 1 {
+            if data[i] > ' ' && data[i] != 127 { out.push_byte(data[i]) }
+        }
+        at = end + 1
+        if only_one { return }
+    }
+    if out.len() == 0 { push_clean(mut out, data) }
+}
+
+priv fn headers(data: [u8], mut out: std.bytes.Bytes) {
+    let values: Vec<std.bytes.Bytes> = []
+    let seen: Vec<bool> = []
+    for _ in 0..H_NONE {
+        values.push(std.bytes.Bytes.new())
+        seen.push(false)
+    }
+    unfold(data, mut values, mut seen)
+    from_records(values[H_FROM].view_of(), mut out)
+    address_records(values[H_TO].view_of(), 3, mut out)
+    address_records(values[H_CC].view_of(), 4, mut out)
+    address_records(values[H_BCC].view_of(), 5, mut out)
+    address_records(values[H_REPLY].view_of(), 6, mut out)
+    if seen[H_SUBJECT] {
+        let subject = decode_words(values[H_SUBJECT].view_of())
+        let clean = std.bytes.Bytes.new()
+        push_clean(mut clean, subject.text.view_of())
+        text_record(mut out, 7, subject.unknown.view_of(), clean.view_of())
+    }
+    if date_millis(values[H_DATE].view_of()) is .Some(ms) {
+        let digits = std.bytes.Bytes.new()
+        push_decimal(mut digits, ms)
+        record(mut out, 8, digits.view_of())
+    }
+    for which in H_ID..H_NONE {
+        if !seen[which] { continue }
+        let value = std.bytes.Bytes.new()
+        let raw: [u8] = values[which].view_of()
+        if which == H_UNSUBSCRIBE { push_clean(mut value, raw) }
+        else if which == H_POST { value.push_byte('1') }
+        else { ids(raw, which != H_REFERENCES, mut value) }
+        if value.len() == 0 { continue }
+        let text = std.bytes.Bytes.new()
+        raw_text(value.view_of(), mut text)
+        record(mut out, (which + 2).to_u8(), text.view_of())
+    }
+}

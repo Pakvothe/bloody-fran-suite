@@ -1,0 +1,417 @@
+/// Op 6: a message written (RFC 5322, 2045-2047, 2231). No value can start a header of its own: line breaks are
+/// taken out of every one, and what goes into an address, an id, a type or a boundary is checked.
+namespace mail
+
+priv const LINE: u64 = 76
+priv const MAX_RECIPIENTS: u64 = 500
+priv const MAX_FILES: u64 = 100
+priv const MAX_SUBJECT: u64 = 4000
+priv const MAX_NAME: u64 = 600
+
+priv struct Fields {
+    from: Vec<std.bytes.Bytes>
+    to: Vec<std.bytes.Bytes>
+    cc: Vec<std.bytes.Bytes>
+    files: Vec<std.bytes.Bytes>
+    subject: std.bytes.Bytes
+    date: std.bytes.Bytes
+    id: std.bytes.Bytes
+    parent: std.bytes.Bytes
+    references: std.bytes.Bytes
+    text: std.bytes.Bytes
+    offset: std.bytes.Bytes
+    boundary: std.bytes.Bytes
+}
+
+/// A header value in UTF-8, without line breaks.
+priv fn one_line(data: [u8], most: u64, mut out: std.bytes.Bytes) {
+    let text = std.bytes.Bytes.new()
+    raw_text(data, mut text)
+    let v: [u8] = text.view_of()
+    let at: u64 = 0
+    while at < v.len() {
+        let c = utf8_next(v, at)
+        let from: u64 = at
+        at += c.1
+        if from >= most { break }
+        if c.0 == '\r' || c.0 == '\n' || c.0 == 0 || c.0 == 0x2028 || c.0 == 0x2029 || c.0 == 0x85 { continue }
+        if c.0 < 32 || c.0 == 127 { out.push_byte(' ') }
+        else { out.push_bytes(v[from..at]) }
+    }
+}
+
+priv fn owned(data: [u8]) -> std.bytes.Bytes {
+    let out = std.bytes.Bytes.new()
+    out.push_bytes(data)
+    out
+}
+
+priv fn parse_fields(input: [u8]) -> Fields fails { Error } {
+    let f = Fields {
+        from: [], to: [], cc: [], files: [], subject: std.bytes.Bytes.new(), date: std.bytes.Bytes.new(),
+        id: std.bytes.Bytes.new(), parent: std.bytes.Bytes.new(), references: std.bytes.Bytes.new(),
+        text: std.bytes.Bytes.new(), offset: std.bytes.Bytes.new(), boundary: std.bytes.Bytes.new()
+    }
+    let at: u64 = 0
+    while at < input.len() {
+        if input.len() - at < 5 { fail .Bad }
+        let tag: u8 = input[at]
+        let n: u64 = 0
+        for i in 1..5u64 { n = (n << 8) | input[at + i].to_u64() }
+        at += 5
+        if n > input.len() - at { fail .Bad }
+        let value: [u8] = input[at..at + n]
+        at += n
+        match tag {
+            1 => f.from.push(owned(value))
+            3 => f.to.push(owned(value))
+            4 => f.cc.push(owned(value))
+            7 => f.subject = owned(value)
+            8 => f.date = owned(value)
+            9 => f.id = owned(value)
+            10 => f.parent = owned(value)
+            11 => f.references = owned(value)
+            20 => f.text = owned(value)
+            21 => f.offset = owned(value)
+            22 => f.boundary = owned(value)
+            23 => f.files.push(owned(value))
+            _ => ()
+        }
+        if f.to.len() > MAX_RECIPIENTS || f.cc.len() > MAX_RECIPIENTS || f.files.len() > MAX_FILES { fail .Bad }
+    }
+    f
+}
+
+/// A header being written, folded at its spaces.
+@derive(Copy)
+priv struct Header {
+    column: u64
+}
+
+priv fn start(mut out: std.bytes.Bytes, name: str) -> Header {
+    out.push_str(name)
+    out.push_byte(':')
+    Header { column: name.len() + 1 }
+}
+
+/// A piece that is not broken, after a space or, when the line is full, on the next line.
+priv fn piece(mut out: std.bytes.Bytes, mut h: Header, data: [u8]) {
+    if h.column > 1 && h.column + 1 + data.len() > LINE {
+        out.push_str("\r\n")
+        h.column = 0
+    }
+    out.push_byte(' ')
+    out.push_bytes(data)
+    h.column += 1 + data.len()
+}
+
+/// The words of `text`, which has no line breaks; runs of spaces become one.
+priv fn words(mut out: std.bytes.Bytes, mut h: Header, text: [u8]) {
+    let from: u64 = 0
+    for i in 0..text.len() + 1 {
+        if i < text.len() && text[i] != ' ' { continue }
+        if i > from { piece(mut out, mut h, text[from..i]) }
+        from = i + 1
+    }
+}
+
+/// UTF-8 as base64 encoded words, cut between characters.
+priv fn encoded_words(mut out: std.bytes.Bytes, mut h: Header, text: [u8]) {
+    let from: u64 = 0
+    while from < text.len() {
+        let end: u64 = from
+        while end < text.len() {
+            let c = utf8_next(text, end)
+            if end + c.1 - from > 39 { break }
+            end += c.1
+        }
+        let word = std.bytes.Bytes.new()
+        word.push_str("=?utf-8?B?")
+        base64_encode(text[from..end], mut word)
+        word.push_str("?=")
+        piece(mut out, mut h, word.view_of())
+        from = end
+    }
+}
+
+/// Printable ASCII with no word too long for a line and nothing that would read as an encoded word.
+priv fn simple(text: [u8]) -> bool {
+    let run: u64 = 0
+    for i in 0..text.len() {
+        let b: u8 = text[i]
+        if b >= 127 || b < 32 { return false }
+        if b == '=' && i + 1 < text.len() && text[i + 1] == '?' { return false }
+        run = if b == ' ' { 0 } else { run + 1 }
+        if run > 70 { return false }
+    }
+    true
+}
+
+priv fn push_quoted(mut out: std.bytes.Bytes, text: [u8]) {
+    out.push_byte('"')
+    for b in text {
+        if b == '"' || b == '\\' { out.push_byte('\\') }
+        out.push_byte(b)
+    }
+    out.push_byte('"')
+}
+
+/// The name and address of a record `name\0address`; the address is checked, never repaired.
+priv fn pair(value: [u8], mut name: std.bytes.Bytes, mut address: std.bytes.Bytes) fails { Error } {
+    let zero: u64 = 0
+    while zero < value.len() && value[zero] != 0 { zero += 1 }
+    let from: u64 = if zero < value.len() { zero + 1 } else { 0 }
+    let plain = std.bytes.Bytes.new()
+    for i in from..value.len() {
+        if value[i] != '\r' && value[i] != '\n' { plain.push_byte(value[i]) }
+    }
+    let t = trimmed(plain.view_of())
+    address.push_bytes(plain.view_of()[t.0..t.1])
+    if !valid_address(address.view_of()) { fail .Bad }
+    if from > 0 { one_line(value[0..zero], MAX_NAME, mut name) }
+}
+
+priv fn address_header(mut out: std.bytes.Bytes, title: str, list: Vec<std.bytes.Bytes>) fails { Error } {
+    if list.len() == 0 { return }
+    let h = start(mut out, title)
+    for i in 0..list.len() {
+        let name = std.bytes.Bytes.new()
+        let address = std.bytes.Bytes.new()
+        pair(list[i].view_of(), mut name, mut address)?
+        let comma: str = if i + 1 < list.len() { "," } else { "" }
+        let n: [u8] = name.view_of()
+        let last = std.bytes.Bytes.new()
+        if n.len() == 0 {
+            last.push_bytes(address.view_of())
+        } else {
+            let bare: bool = true
+            for b in n {
+                if b != ' ' && !atext(b) { bare = false }
+            }
+            if bare && simple(n) {
+                words(mut out, mut h, n)
+            } else if simple(n) && n.len() <= 200 {
+                let quoted = std.bytes.Bytes.new()
+                push_quoted(mut quoted, n)
+                piece(mut out, mut h, quoted.view_of())
+            } else {
+                encoded_words(mut out, mut h, n)
+            }
+            last.push_byte('<')
+            last.push_bytes(address.view_of())
+            last.push_byte('>')
+        }
+        last.push_str(comma)
+        piece(mut out, mut h, last.view_of())
+    }
+    out.push_str("\r\n")
+}
+
+/// Message ids, given with or without `<>`, separated by spaces.
+priv fn id_header(mut out: std.bytes.Bytes, title: str, value: [u8], others: bool) fails { Error } {
+    let text = std.bytes.Bytes.new()
+    for b in value {
+        // A line break is removed, not turned into a separator.
+        if b != '\r' && b != '\n' && b != 0 { text.push_byte(b) }
+    }
+    let v: [u8] = text.view_of()
+    let h: Header = Header { column: 0 }
+    let from: u64 = 0
+    let any: bool = false
+    for i in 0..v.len() + 1 {
+        if i < v.len() && !is_space(v[i]) { continue }
+        if i > from {
+            let id: [u8] = v[from..i]
+            let inner: [u8] = if id.len() > 2 && id[0] == '<' && id[id.len() - 1] == '>' { id[1..id.len() - 1] } else { id }
+            let good: bool = inner.len() <= 900
+            for b in inner {
+                if b <= ' ' || b >= 127 || b == '<' || b == '>' { good = false }
+            }
+            if !good {
+                // Those of other people's mails come as they come: a bad one is left out.
+                if !others { fail .Bad }
+                from = i + 1
+                continue
+            }
+            if !any { h = start(mut out, title) }
+            any = true
+            let whole = std.bytes.Bytes.new()
+            whole.push_byte('<')
+            whole.push_bytes(inner)
+            whole.push_byte('>')
+            piece(mut out, mut h, whole.view_of())
+        }
+        from = i + 1
+    }
+    if any { out.push_str("\r\n") }
+}
+
+priv fn put_quoted(mut out: std.bytes.Bytes, mut column: u64, token: [u8]) {
+    if column + token.len() > LINE - 1 {
+        out.push_str("=\r\n")
+        column = 0
+    }
+    out.push_bytes(token)
+    column += token.len()
+}
+
+/// The body in quoted-printable with CRLF lines. A line never starts with `--`, so no text can pass for a boundary.
+priv fn quoted_body(data: [u8], mut out: std.bytes.Bytes) {
+    let at: u64 = 0
+    let column: u64 = 0
+    let token = std.bytes.Bytes.new()
+    while at < data.len() {
+        let b: u8 = data[at]
+        at += 1
+        if b == '\r' || b == '\n' {
+            if b == '\r' && at < data.len() && data[at] == '\n' { at += 1 }
+            out.push_str("\r\n")
+            column = 0
+            continue
+        }
+        let last: bool = at >= data.len() || data[at] == '\r' || data[at] == '\n'
+        let dash: bool = b == '-' && (column == 0 || column >= LINE - 1) && at < data.len() && data[at] == '-'
+        token.clear()
+        if b >= 33 && b <= 126 && b != '=' && !dash || (b == ' ' || b == '\t') && !last {
+            token.push_byte(b)
+        } else {
+            token.push_byte('=')
+            for half in [b >> 4, b & 15] { token.push_byte(if half < 10 { '0' + half } else { 'A' + half - 10 }) }
+        }
+        put_quoted(mut out, mut column, token.view_of())
+    }
+}
+
+/// A file name as a parameter: quoted when it is plain, else in the pieces of RFC 2231.
+priv fn file_parameter(name: [u8], mut out: std.bytes.Bytes) {
+    if name.len() <= 60 && simple(name) {
+        out.push_str(";\r\n filename=")
+        push_quoted(mut out, name)
+        return
+    }
+    let at: u64 = 0
+    let index: u64 = 0
+    while at < name.len() {
+        out.push_str(";\r\n filename*")
+        push_decimal(mut out, index)
+        out.push_str("*=")
+        if index == 0 { out.push_str("utf-8''") }
+        let column: u64 = 0
+        while at < name.len() && column < 55 {
+            let b: u8 = name[at]
+            at += 1
+            if is_alnum(b) || b == '.' || b == '-' || b == '_' {
+                out.push_byte(b)
+                column += 1
+            } else {
+                out.push_byte('%')
+                for half in [b >> 4, b & 15] { out.push_byte(if half < 10 { '0' + half } else { 'A' + half - 10 }) }
+                column += 3
+            }
+        }
+        index += 1
+    }
+}
+
+/// `type/subtype` of plain tokens.
+priv fn valid_mime(mime: [u8]) -> bool {
+    let slashes: u64 = 0
+    for i in 0..mime.len() {
+        let b: u8 = mime[i]
+        if b == '/' {
+            if i == 0 || i + 1 == mime.len() { return false }
+            slashes += 1
+        } else if !is_alnum(b) && b != '-' && b != '+' && b != '.' && b != '_' {
+            return false
+        }
+    }
+    slashes == 1 && mime.len() <= 100
+}
+
+priv fn file_headers(value: [u8], mut out: std.bytes.Bytes) {
+    let zero: u64 = 0
+    while zero < value.len() && value[zero] != 0 { zero += 1 }
+    let name = std.bytes.Bytes.new()
+    one_line(value[0..zero], MAX_NAME, mut name)
+    if name.len() == 0 { name.push_str("file") }
+    let mime: [u8] = if zero < value.len() { value[zero + 1..value.len()] } else { value[0..0] }
+    out.push_str("Content-Type: ")
+    // A multipart or message type would have the attachment read as more structure.
+    if valid_mime(mime) && !at_word(mime, 0, "multipart/") && !at_word(mime, 0, "message/") { out.push_bytes(mime) }
+    else { out.push_str("application/octet-stream") }
+    out.push_str("\r\nContent-Disposition: attachment")
+    file_parameter(name.view_of(), mut out)
+    out.push_str("\r\nContent-Transfer-Encoding: base64\r\n\r\n")
+}
+
+priv fn valid_boundary(b: [u8]) -> bool {
+    if b.len() == 0 || b.len() > 70 { return false }
+    for c in b {
+        if !is_alnum(c) && c != '-' && c != '_' && c != '=' && c != '.' && c != '+' && c != '\'' { return false }
+    }
+    true
+}
+
+priv fn delimiter(mut out: std.bytes.Bytes, boundary: [u8]) {
+    out.push_str("\r\n--")
+    out.push_bytes(boundary)
+    out.push_str("\r\n")
+}
+
+priv fn compose(input: [u8], mut out: std.bytes.Bytes) fails { Error } {
+    let f = parse_fields(input)?
+    if f.from.len() != 1 { fail .Bad }
+    let millis: u64 = decimal(f.date.view_of(), 1000000000000000)
+    if millis >= 253000000000000 { fail .Bad }
+    let shift: [u8] = f.offset.view_of()
+    let west: bool = shift.len() > 0 && shift[0] == '-'
+    let minutes: u64 = if shift.len() == 0 { 0 } else { decimal(if west || shift[0] == '+' { shift[1..shift.len()] } else { shift }, 10000) }
+    if minutes > 1440 { fail .Bad }
+    let boundary: [u8] = f.boundary.view_of()
+    let mixed: bool = f.files.len() > 0
+    if mixed && !valid_boundary(boundary) { fail .Bad }
+
+    let head = std.bytes.Bytes.new()
+    head.push_str("Date: ")
+    push_date(mut head, millis, west, minutes)
+    head.push_str("\r\n")
+    address_header(mut head, "From", f.from)?
+    address_header(mut head, "To", f.to)?
+    address_header(mut head, "Cc", f.cc)?
+    let subject = std.bytes.Bytes.new()
+    one_line(f.subject.view_of(), MAX_SUBJECT, mut subject)
+    let h = start(mut head, "Subject")
+    if simple(subject.view_of()) { words(mut head, mut h, subject.view_of()) }
+    else { encoded_words(mut head, mut h, subject.view_of()) }
+    head.push_str("\r\n")
+    id_header(mut head, "Message-ID", f.id.view_of(), false)?
+    id_header(mut head, "In-Reply-To", f.parent.view_of(), true)?
+    id_header(mut head, "References", f.references.view_of(), true)?
+    head.push_str("MIME-Version: 1.0\r\n")
+    if mixed {
+        head.push_str("Content-Type: multipart/mixed;\r\n boundary=\"")
+        head.push_bytes(boundary)
+        head.push_str("\"\r\n\r\n--")
+        head.push_bytes(boundary)
+        head.push_str("\r\n")
+    }
+    head.push_str("Content-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: quoted-printable\r\n\r\n")
+    let text = std.bytes.Bytes.new()
+    raw_text(f.text.view_of(), mut text)
+    quoted_body(text.view_of(), mut head)
+    for i in 0..f.files.len() {
+        delimiter(mut head, boundary)
+        file_headers(f.files[i].view_of(), mut head)
+        record(mut out, 30, head.view_of())
+        let number = std.bytes.Bytes.new()
+        push_decimal(mut number, i)
+        record(mut out, 31, number.view_of())
+        head.clear()
+    }
+    if mixed {
+        head.push_str("\r\n--")
+        head.push_bytes(boundary)
+        head.push_str("--\r\n")
+    }
+    record(mut out, 30, head.view_of())
+}

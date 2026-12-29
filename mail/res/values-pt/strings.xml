@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="sent_line">Enviado: %s</string>
+    <string name="sent_by_me">Enviado por mim</string>
+    <string name="me">eu</string>
+    <string name="no_subject">(sem assunto)</string>
+    <string name="channel_problems">Problemas</string>
+    <string name="channel_push">Aguardando e-mails</string>
+    <string name="push_title">Aguardando novos e-mails</string>
+    <string name="new_mail_hidden">Novo e-mail</string>
+    <string name="archive">Arquivar</string>
+    <string name="mark_read">Marcar como lido</string>
+    <string name="reply">Responder</string>
+    <string name="send_failed">Não enviado: %1$s</string>
+    <string name="send_unsure">Pode ter sido enviado ou não: %1$s. Confirme com o destinatário antes de enviar de novo.</string>
+    <string name="error_password">O servidor não aceitou a senha. Use uma senha de app atual.</string>
+    <string name="error_save">Não foi possível salvar. O celular pode estar cheio.</string>
+    <string name="error_network">Não foi possível conectar. Verifique a rede e tente de novo.</string>
+    <string name="error_host">Servidor não encontrado. Verifique o nome.</string>
+    <string name="error_secure">Não foi possível estabelecer uma conexão segura, por isso nada foi enviado.</string>
+    <string name="error_server">O servidor respondeu: %1$s</string>
+    <string name="error_folder">Não há uma pasta para isso no servidor.</string>
+    <string name="error_staging">Não foi possível ler um anexo. Abra a mensagem e adicione-o de novo.</string>
+    <string name="error_address">Isso não é um endereço de e-mail.</string>
+    <string name="error_twice">Essa conta já foi adicionada.</string>
+    <string name="error_bad_address">Verifique este endereço: %1$s</string>
+    <string name="error_no_recipient">Adicione ao menos um destinatário.</string>
+    <string name="wrote">Em %1$s, %2$s escreveu:</string>
+    <string name="forwarded">---------- Mensagem encaminhada ----------\nDe: %1$s\nData: %2$s\nAssunto: %3$s\nPara: %4$s</string>
+    <string name="battery_why">Para o e-mail chegar na hora, o telefone precisa deixar o Bloody Mail manter uma conexão aberta. Permitir que funcione sem restrições de bateria?</string>
+</resources>

@@ -1,0 +1,230 @@
+/// Ops 4, 8 and 10: the text of a message, for the list, for a reply and for searching.
+namespace mail
+
+priv const SNIPPET_CHARS: u64 = 200
+
+priv fn breaks_line(name: [u8]) -> bool {
+    if name.len() == 2 && lower(name[0]) == 'h' && is_digit(name[1]) { return true }
+    is_word(name, "br") || is_word(name, "p") || is_word(name, "div") || is_word(name, "tr") || is_word(name, "li") || is_word(name, "table") || is_word(name, "ul") || is_word(name, "ol") || is_word(name, "blockquote") || is_word(name, "hr") || is_word(name, "pre") || is_word(name, "center") || is_word(name, "section") || is_word(name, "article") || is_word(name, "header") || is_word(name, "footer")
+}
+
+/// Elements whose content is never text of the message.
+priv fn raw_name(name: [u8]) -> str {
+    if is_word(name, "script") { "script" }
+    else if is_word(name, "style") { "style" }
+    else if is_word(name, "title") { "title" }
+    else if is_word(name, "textarea") { "textarea" }
+    else if is_word(name, "xmp") { "xmp" }
+    else if is_word(name, "iframe") { "iframe" }
+    else if is_word(name, "noembed") { "noembed" }
+    else if is_word(name, "noframes") { "noframes" }
+    else { "" }
+}
+
+/// The visible text of a page, a line per block. With `unquoted`, quoted blocks are left out.
+priv fn html_text(data: [u8], unquoted: bool, mut out: std.bytes.Bytes) {
+    let at: u64 = 0
+    let pre: bool = false
+    loop {
+        let p = next_piece(data, mut at)
+        if p.kind == H_END { break }
+        if p.kind == H_TEXT {
+            let text = std.bytes.Bytes.new()
+            unescape(data[p.from..p.to], false, mut text)
+            for b in text.view_of() {
+                // Line breaks of the source are spaces on screen.
+                out.push_byte(if !pre && (b == '\n' || b == '\r') { ' ' } else { b })
+            }
+            continue
+        }
+        if p.kind != H_START && p.kind != H_CLOSE { continue }
+        let name: [u8] = data[p.from..p.to]
+        if p.kind == H_START {
+            let raw: str = raw_name(name)
+            if !raw.is_empty() {
+                let _ = raw_content(data, mut at, raw)
+                continue
+            }
+            if unquoted && is_word(name, "blockquote") {
+                skip_element(data, mut at, "blockquote")
+                out.push_byte('\n')
+                continue
+            }
+        }
+        if is_word(name, "pre") { pre = p.kind == H_START }
+        if breaks_line(name) { out.push_byte('\n') }
+        else if is_word(name, "td") || is_word(name, "th") { out.push_byte(' ') }
+    }
+}
+
+/// Characters that take no room: the padding of hidden previews, and marks that turn text around.
+priv fn invisible(c: u32) -> bool {
+    c >= 0x200B && c <= 0x200F || c >= 0x202A && c <= 0x202E || c >= 0x2060 && c <= 0x2069 || c == 0xFEFF || c == 0xAD || c == 0x34F || c == 0x61C || c == 0x180E || c == 0x115F || c == 0x1160 || c == 0x3164 || c == 0xFFA0
+}
+
+priv fn blank(c: u32) -> bool {
+    c <= 32 || c >= 127 && c <= 160 || c >= 0x2000 && c <= 0x200A || c == 0x2028 || c == 0x2029 || c == 0x202F || c == 0x205F || c == 0x3000 || c == 0x2800
+}
+
+/// The lines of `text` (valid UTF-8), one by one.
+priv fn line_end(text: [u8], from: u64) -> u64 {
+    let end: u64 = from
+    while end < text.len() && text[end] != '\n' { end += 1 }
+    end
+}
+
+priv fn ends_with_wrote(line: [u8]) -> bool {
+    let t = trimmed(line)
+    let l: [u8] = line[t.0..t.1]
+    l.len() >= 6 && (at_word(l, l.len() - 6, "wrote:") || l.len() >= 10 && (at_word(l, l.len() - 10, "escribió:") || at_word(l, l.len() - 10, "escreveu:")))
+}
+
+priv fn attribution_start(line: [u8]) -> bool {
+    at_word(line, 0, "on ") || at_word(line, 0, "el ") || at_word(line, 0, "em ")
+}
+
+/// Appends the words of a line, one space apart, until there are `SNIPPET_CHARS` characters.
+priv fn gather(line: [u8], mut out: std.bytes.Bytes, mut count: u64) {
+    let at: u64 = 0
+    let space: bool = true
+    while at < line.len() && count < SNIPPET_CHARS {
+        let c = utf8_next(line, at)
+        let from: u64 = at
+        at += c.1
+        if invisible(c.0) { continue }
+        if blank(c.0) {
+            space = true
+            continue
+        }
+        if space && out.len() > 0 {
+            if count + 1 >= SNIPPET_CHARS { return }
+            out.push_byte(' ')
+            count += 1
+        }
+        space = false
+        out.push_bytes(line[from..at])
+        count += 1
+    }
+}
+
+priv fn page_or_text(input: [u8], unquoted: bool, mut out: std.bytes.Bytes) fails { Error } {
+    if input.len() == 0 || input[0] != 'h' && input[0] != 'p' { fail .Bad }
+    let text = std.bytes.Bytes.new()
+    raw_text(input[1..input.len()], mut text)
+    if input[0] == 'h' { html_text(text.view_of(), unquoted, mut out) }
+    else { out.push_bytes(text.view_of()) }
+}
+
+/// Op 4.
+priv fn snippet(input: [u8], mut out: std.bytes.Bytes) fails { Error } {
+    let text = std.bytes.Bytes.new()
+    page_or_text(input, true, mut text)?
+    let data: [u8] = text.view_of()
+    let count: u64 = 0
+    let at: u64 = 0
+    while at < data.len() && count < SNIPPET_CHARS {
+        let end: u64 = line_end(data, at)
+        let t = trimmed(data[at..end])
+        let line: [u8] = data[at + t.0..at + t.1]
+        at = end + 1
+        if line.len() == 0 || line[0] == '>' { continue }
+        if at_word(line, 0, "-----original message-----") || at_word(line, 0, "-----mensaje original-----") { break }
+        if attribution_start(line) {
+            if ends_with_wrote(line) { continue }
+            // The attribution may be broken in two lines.
+            if at < data.len() {
+                let second: u64 = line_end(data, at)
+                if second - at < 200 && ends_with_wrote(data[at..second]) {
+                    at = second + 1
+                    continue
+                }
+            }
+        }
+        gather(line, mut out, mut count)
+    }
+}
+
+/// Op 8.
+priv fn quote(input: [u8], mut out: std.bytes.Bytes) fails { Error } {
+    let text = std.bytes.Bytes.new()
+    page_or_text(input, false, mut text)?
+    let data: [u8] = text.view_of()
+    let page: bool = input[0] == 'h'
+    let at: u64 = 0
+    let empty: u64 = 0
+    let clean = std.bytes.Bytes.new()
+    while at < data.len() {
+        let end: u64 = line_end(data, at)
+        clean.clear()
+        let i: u64 = at
+        let space: bool = false
+        while i < end {
+            let c = utf8_next(data, i)
+            let from: u64 = i
+            i += c.1
+            if invisible(c.0) || c.0 == '\r' { continue }
+            // In a page, runs of spaces are one; plain text keeps its own.
+            if page && blank(c.0) {
+                space = true
+                continue
+            }
+            if space && clean.len() > 0 { clean.push_byte(' ') }
+            space = false
+            if c.0 < 32 && c.0 != '\t' { clean.push_byte(' ') }
+            else { clean.push_bytes(data[from..i]) }
+        }
+        at = end + 1
+        if page && clean.len() == 0 {
+            empty += 1
+            continue
+        }
+        if page && empty > 1 && out.len() > 0 { out.push_str("> \n") }
+        empty = 0
+        out.push_str("> ")
+        out.push_bytes(clean.view_of())
+        out.push_byte('\n')
+    }
+}
+
+/// Latin Extended-A (U+0100 to U+017F) without its marks.
+priv const EXTENDED: str = "aaaaaaccccccccddddeeeeeeeeeegggggggghhhhiiiiiiiiiiiijjkkklllllllllnnnnnnnnnoooooooorrrrrrssssssssttttttuuuuuuuuuuuuwwyyyzzzzzzs"
+
+/// Lower case without accents. 0 drops the character.
+priv fn folded(c: u32) -> u32 {
+    if c < 128 { return if c >= 'A' && c <= 'Z' { c + 32 } else { c } }
+    // Combining accents.
+    if c >= 0x300 && c <= 0x36F { return 0 }
+    if c >= 0x100 && c < 0x180 { return EXTENDED.byte((c - 0x100).to_u64()).to_u32() }
+    // Greek and Cyrillic capitals.
+    if c >= 0x391 && c <= 0x3AB && c != 0x3A2 || c >= 0x410 && c <= 0x42F { return c + 32 }
+    if c >= 0x400 && c <= 0x40F { return c + 80 }
+    if c < 0xC0 || c > 0xFF || c == 0xD7 || c == 0xF7 || c == 0xDF { return c }
+    let l: u32 = if c < 0xE0 { c + 32 } else { c }
+    if l <= 0xE5 { return 'a' }
+    if l == 0xE7 { return 'c' }
+    if l >= 0xE8 && l <= 0xEB { return 'e' }
+    if l >= 0xEC && l <= 0xEF { return 'i' }
+    if l == 0xF1 { return 'n' }
+    if l >= 0xF2 && l <= 0xF6 || l == 0xF8 { return 'o' }
+    if l >= 0xF9 && l <= 0xFC { return 'u' }
+    if l == 0xFD || l == 0xFF { return 'y' }
+    l
+}
+
+/// Op 10.
+priv fn fold(input: [u8], mut out: std.bytes.Bytes) {
+    let at: u64 = 0
+    let western: bool = !valid_utf8(input)
+    while at < input.len() {
+        let b: u8 = input[at]
+        if b < 128 {
+            out.push_byte(lower(b))
+            at += 1
+            continue
+        }
+        let c = utf8_next(input, at)
+        let v: u32 = folded(if western { cp1252(b) } else { c.0 })
+        at += if western { 1u64 } else { c.1 }
+        if v != 0 { push_char(mut out, v) }
+    }
+}

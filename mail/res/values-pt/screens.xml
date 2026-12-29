@@ -1,0 +1,221 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="account">Conta</string>
+    <string name="account_added">Conta adicionada</string>
+    <string name="accounts">Contas</string>
+    <string name="add_account">Adicionar conta</string>
+    <string name="add_another">Adicionar outra conta</string>
+    <string name="add_label">Adicionar marcador</string>
+    <string name="all">Todas</string>
+    <string name="all_mail">Todos os e-mails</string>
+    <string name="all_notices">Avisar de todas as categorias</string>
+    <string name="all_notices_why">Não só da Principal</string>
+    <string name="allow">Permitir</string>
+    <string name="already_gone">Já saiu</string>
+    <string name="another_email">Outro e-mail</string>
+    <string name="attach">Anexar</string>
+    <string name="battery_title">E-mail na hora</string>
+    <string name="bcc">Cco</string>
+    <string name="cancel_send">Parar</string>
+    <string name="cc">Cc</string>
+    <string name="cc_bcc">Cc Cco</string>
+    <string name="collapsed">fechada</string>
+    <string name="color">Cor</string>
+    <string name="connect">Conectar</string>
+    <string name="connected">%1$s está conectada</string>
+    <string name="connecting">Conectando…</string>
+    <string name="copy_link">Copiar endereço</string>
+    <string name="create_password">Criar a senha no Google</string>
+    <string name="date">Data</string>
+    <string name="details">Detalhes</string>
+    <string name="discard">Descartar</string>
+    <string name="discard_ask">Descartar esta mensagem?</string>
+    <string name="done">Pronto</string>
+    <string name="downloading">Baixando…</string>
+    <string name="draft">Rascunho</string>
+    <string name="drafts">Rascunhos</string>
+    <string name="draft_saved">Rascunho salvo</string>
+    <string name="edit">Editar</string>
+    <string name="email_address">Endereço de e-mail</string>
+    <string name="empty_folder">Não há nada aqui</string>
+    <string name="empty_inbox">Nenhum e-mail aqui</string>
+    <string name="end_selection">Encerrar seleção</string>
+    <string name="expanded">aberta</string>
+    <string name="fix">Corrigir</string>
+    <string name="folders">Pastas e marcadores</string>
+    <string name="forums">Fóruns</string>
+    <string name="forward">Encaminhar</string>
+    <string name="from">De</string>
+    <string name="from_account">De %1$s. Trocar de conta</string>
+    <string name="gone">Esta mensagem não está mais aqui</string>
+    <string name="google_account">Conta do Google</string>
+    <string name="google_hints">Confira se você copiou a senha de app, não a de sempre, e se ela foi criada para esta conta. O administrador do trabalho pode ter desativado o IMAP.</string>
+    <string name="has_files">Com anexos</string>
+    <string name="images_always">Sempre mostrar as imagens</string>
+    <string name="images_always_why">Quem enviou pode saber que você abriu o e-mail</string>
+    <string name="images_hidden">Imagens não exibidas</string>
+    <string name="imap_host">Servidor de entrada (IMAP)</string>
+    <string name="imap_port">Porta IMAP</string>
+    <string name="inbox">Entrada</string>
+    <string name="labels">Marcadores</string>
+    <string name="link">Endereço do link</string>
+    <string name="mark_unread">Marcar como não lido</string>
+    <string name="maybe_sent">Pode ter sido enviado</string>
+    <string name="maybe_sent_why">A conexão caiu durante o envio: pode ter chegado. Não será enviado de novo sozinho; confirme com quem recebe.</string>
+    <string name="name">Nome</string>
+    <string name="new_mail_notices">Novos e-mails</string>
+    <string name="new_message">Escrever</string>
+    <string name="new_password">Nova senha de app</string>
+    <string name="no_app">Nenhum app pode abrir isto</string>
+    <string name="no_labels">Esta conta não tem marcadores</string>
+    <string name="no_match">Nada encontrado</string>
+    <string name="no_option">A opção não aparece</string>
+    <string name="no_option_two_step">As senhas de app precisam da verificação em duas etapas. Ative e tente de novo.</string>
+    <string name="no_option_work">Em uma conta de trabalho ou escola, o administrador pode ter bloqueado.</string>
+    <string name="no_password">Digite a senha</string>
+    <string name="no_recipient">(sem destinatário)</string>
+    <string name="no_subject_ask">Enviar sem assunto?</string>
+    <string name="notification_settings">Configurações de notificação</string>
+    <string name="notifications_off">As notificações estão desativadas</string>
+    <string name="not_saved">Não foi possível salvar</string>
+    <string name="not_sent">Não enviado</string>
+    <string name="not_spam">Não é spam</string>
+    <string name="not_the_letters">O que foi copiado não são as 16 letras. Copie de novo no Google ou digite aqui.</string>
+    <string name="off">Desativado</string>
+    <string name="on">Ativado</string>
+    <string name="open">Abrir</string>
+    <string name="open_google_again">Abrir o Google de novo</string>
+    <string name="password">Senha</string>
+    <string name="password_why">O Google pede uma senha separada para apps de e-mail. Leva um minuto, uma única vez.</string>
+    <string name="paste_connect">Colar e conectar</string>
+    <string name="primary">Principal</string>
+    <string name="promotions">Promoções</string>
+    <string name="refresh">Buscar novos e-mails</string>
+    <string name="refreshing">Buscando novos e-mails</string>
+    <string name="remove_account">Remover conta</string>
+    <string name="remove_ask">Remover %1$s?</string>
+    <string name="remove_file">Remover %1$s</string>
+    <string name="remove_label">Retirar marcador</string>
+    <string name="remove_why">Os e-mails ficam no servidor. O que este telefone salvou, inclusive rascunhos e mensagens não enviadas, é apagado.</string>
+    <string name="reply_all">Responder a todos</string>
+    <string name="reply_to">Responder para</string>
+    <string name="report_spam">Marcar como spam</string>
+    <string name="retry">Tentar de novo</string>
+    <string name="save">Salvar</string>
+    <string name="saved">Salvo</string>
+    <string name="save_draft">Salvar rascunho</string>
+    <string name="search_hint">Buscar em todos os e-mails</string>
+    <string name="searching_server">Buscando no servidor…</string>
+    <string name="select_all">Selecionar tudo</string>
+    <string name="send">Enviar</string>
+    <string name="send_again">Enviar de novo</string>
+    <string name="send_again_ask">Enviar de novo?</string>
+    <string name="send_again_why">A pessoa pode receber duas vezes.</string>
+    <string name="send_anyway">Enviar mesmo assim</string>
+    <string name="sending_now">Enviando…</string>
+    <string name="sent">Enviados</string>
+    <string name="servers">Servidores</string>
+    <string name="show_cc_bcc">Adicionar Cc e Cco</string>
+    <string name="show_images">Mostrar imagens</string>
+    <string name="show_quoted">Mostrar texto citado</string>
+    <string name="sixteen_letters">16 letras</string>
+    <string name="smtp_host">Servidor de saída (SMTP)</string>
+    <string name="smtp_port">Porta SMTP</string>
+    <string name="social">Social</string>
+    <string name="spam">Spam</string>
+    <string name="star">Marcar com estrela</string>
+    <string name="starred">Com estrela</string>
+    <string name="step_back">Volte para cá</string>
+    <string name="step_copy">Copie as 16 letras</string>
+    <string name="step_name">Dê o nome Bloody Mail</string>
+    <string name="subject">Assunto</string>
+    <string name="theme_about">Tema e sobre</string>
+    <string name="to">Para</string>
+    <string name="to_inbox">Mover para a entrada</string>
+    <string name="to_line">para %1$s</string>
+    <string name="trash">Lixeira</string>
+    <string name="try_again">Tentar de novo</string>
+    <string name="turn_on_two_step">Ativar verificação em duas etapas</string>
+    <string name="type_it">Digitar à mão</string>
+    <string name="undo">Desfazer</string>
+    <string name="unread">Não lido</string>
+    <string name="unstar">Remover estrela</string>
+    <string name="updates">Atualizações</string>
+    <string name="use_account">Escolha %1$s no Google</string>
+    <string name="welcome">Todos os seus e-mails em um só lugar</string>
+    <string name="which_account">Qual conta você quer adicionar?</string>
+    <string name="workspace">É uma conta do Google Workspace</string>
+    <string name="workspace_why">E-mail do trabalho ou escola que fica no Gmail</string>
+    <string name="write">Escrever</string>
+    <string name="write_here">Escreva sua mensagem</string>
+    <plurals name="archived">
+        <item quantity="one">Arquivado</item>
+        <item quantity="other">%d arquivados</item>
+    </plurals>
+    <plurals name="trashed">
+        <item quantity="one">Movido para a lixeira</item>
+        <item quantity="other">%d movidos para a lixeira</item>
+    </plurals>
+    <plurals name="spammed">
+        <item quantity="one">Marcado como spam</item>
+        <item quantity="other">%d marcados como spam</item>
+    </plurals>
+    <plurals name="to_inbox">
+        <item quantity="one">Movido para a entrada</item>
+        <item quantity="other">%d movidos para a entrada</item>
+    </plurals>
+    <plurals name="changed">
+        <item quantity="one">Pronto</item>
+        <item quantity="other">%d alterados</item>
+    </plurals>
+    <plurals name="selected">
+        <item quantity="one">%d selecionado</item>
+        <item quantity="other">%d selecionados</item>
+    </plurals>
+    <plurals name="messages">
+        <item quantity="one">%d mensagem</item>
+        <item quantity="other">%d mensagens</item>
+    </plurals>
+    <plurals name="sending">
+        <item quantity="one">Enviando %d mensagem…</item>
+        <item quantity="other">Enviando %d mensagens…</item>
+    </plurals>
+    <string-array name="notices">
+        <item>Na hora</item>
+        <item>A cada 15 minutos</item>
+        <item>A cada 30 minutos</item>
+        <item>Só ao abrir</item>
+    </string-array>
+    <string-array name="notices_short">
+        <item>Na hora</item>
+        <item>A cada 15 min</item>
+        <item>A cada 30 min</item>
+        <item>Ao abrir</item>
+    </string-array>
+    <string-array name="notices_why">
+        <item>Mantém uma conexão aberta; um pouco mais de bateria</item>
+        <item>Gasta pouca bateria</item>
+        <item>Gasta menos ainda</item>
+        <item>Nada em segundo plano</item>
+    </string-array>
+    <string-array name="colors">
+        <item>Vermelho</item>
+        <item>Azul</item>
+        <item>Verde</item>
+        <item>Laranja</item>
+        <item>Roxo</item>
+        <item>Turquesa</item>
+    </string-array>
+    <string name="was_sent">Foi enviado</string>
+    <string name="was_sent_ask">Remover daqui?</string>
+    <string name="attachment_lost">Não foi possível guardar e já não estão anexados: %s</string>
+    <plurals name="files_dropped">
+        <item quantity="one">Não foi possível anexar %d arquivo</item>
+        <item quantity="other">Não foi possível anexar %d arquivos</item>
+    </plurals>
+    <string name="text_cut">Este texto é longo demais para ser mostrado inteiro.</string>
+    <plurals name="earlier">
+        <item quantity="one">%d mensagem anterior</item>
+        <item quantity="other">%d mensagens anteriores</item>
+    </plurals>
+</resources>

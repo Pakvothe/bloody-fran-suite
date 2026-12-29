@@ -1,0 +1,263 @@
+/// HTML read the way a browser splits it: text, tags, attributes, comments and character references.
+namespace mail
+
+priv const H_END: u8 = 0
+priv const H_TEXT: u8 = 1
+priv const H_START: u8 = 2
+priv const H_CLOSE: u8 = 3
+priv const H_SKIP: u8 = 4
+priv const H_DOCTYPE: u8 = 5
+
+/// A piece of the page: the text, or the name of the tag, and where its attributes are.
+@derive(Copy)
+priv struct Piece {
+    kind: u8
+    from: u64 = 0
+    to: u64 = 0
+    attrs: u64 = 0
+    attrs_end: u64 = 0
+    closed: bool = false
+}
+
+@derive(Copy)
+priv struct Attr {
+    found: bool
+    name_from: u64 = 0
+    name_to: u64 = 0
+    from: u64 = 0
+    to: u64 = 0
+}
+
+/// The next attribute of a tag, leaving `at` after it. When there is none, `at` is at `>` or at the end.
+priv fn next_attr(data: [u8], mut at: u64) -> Attr {
+    while at < data.len() && (is_space(data[at]) || data[at] == '/') { at += 1 }
+    if at >= data.len() || data[at] == '>' { return Attr { found: false } }
+    let name_from: u64 = at
+    at += 1
+    while at < data.len() && !is_space(data[at]) && data[at] != '/' && data[at] != '>' && data[at] != '=' { at += 1 }
+    let name_to: u64 = at
+    while at < data.len() && is_space(data[at]) { at += 1 }
+    let a = Attr { found: true, name_from: name_from, name_to: name_to }
+    if at >= data.len() || data[at] != '=' { return a }
+    at += 1
+    while at < data.len() && is_space(data[at]) { at += 1 }
+    if at >= data.len() { return a }
+    let q: u8 = data[at]
+    if q == '"' || q == '\'' {
+        at += 1
+        a.from = at
+        while at < data.len() && data[at] != q { at += 1 }
+        a.to = at
+        if at < data.len() { at += 1 }
+    } else {
+        a.from = at
+        while at < data.len() && !is_space(data[at]) && data[at] != '>' { at += 1 }
+        a.to = at
+    }
+    a
+}
+
+priv fn past(data: [u8], mut at: u64, stop: u8) {
+    while at < data.len() && data[at] != stop { at += 1 }
+    if at < data.len() { at += 1 }
+}
+
+/// Past a comment that starts at `at` (after `<!--`).
+priv fn past_comment(data: [u8], mut at: u64) {
+    if at < data.len() && data[at] == '>' {
+        at += 1
+        return
+    }
+    if at_word(data, at, "->") {
+        at += 2
+        return
+    }
+    while at < data.len() {
+        if at_word(data, at, "-->") {
+            at += 3
+            return
+        }
+        if at_word(data, at, "--!>") {
+            at += 4
+            return
+        }
+        at += 1
+    }
+}
+
+/// The next piece. A tag cut by the end of the page is dropped.
+priv fn next_piece(data: [u8], mut at: u64) -> Piece {
+    if at >= data.len() { return Piece { kind: H_END } }
+    let start: u64 = at
+    if data[at] == '<' && at + 1 < data.len() {
+        let b: u8 = data[at + 1]
+        let close: bool = b == '/' && at + 2 < data.len() && is_alpha(data[at + 2])
+        if is_alpha(b) || close {
+            at += if close { 2 } else { 1 }
+            let from: u64 = at
+            while at < data.len() && !is_space(data[at]) && data[at] != '/' && data[at] != '>' { at += 1 }
+            let to: u64 = at
+            let attrs: u64 = at
+            while next_attr(data, mut at).found {}
+            if at >= data.len() { return Piece { kind: H_END } }
+            let self_closing: bool = data[at - 1] == '/' && at > to
+            at += 1
+            return Piece { kind: if close { H_CLOSE } else { H_START }, from: from, to: to, attrs: attrs, attrs_end: at, closed: self_closing }
+        }
+        if at_word(data, at, "<!--") {
+            at += 4
+            past_comment(data, mut at)
+            return Piece { kind: H_SKIP }
+        }
+        if b == '!' || b == '?' || b == '/' {
+            let doctype: bool = at_word(data, at, "<!doctype")
+            past(data, mut at, '>')
+            return Piece { kind: if doctype { H_DOCTYPE } else { H_SKIP } }
+        }
+    }
+    at += 1
+    while at < data.len() && data[at] != '<' { at += 1 }
+    Piece { kind: H_TEXT, from: start, to: at }
+}
+
+/// Past the content and end tag of an element whose content is not markup. Returns where the content ends.
+priv fn raw_content(data: [u8], mut at: u64, name: str) -> u64 {
+    while at < data.len() {
+        if data[at] == '<' && at + 1 < data.len() && data[at + 1] == '/' && at_word(data, at + 2, name) {
+            let after: u64 = at + 2 + name.len()
+            if after >= data.len() || is_space(data[after]) || data[after] == '/' || data[after] == '>' {
+                let end: u64 = at
+                at = after
+                while next_attr(data, mut at).found {}
+                if at < data.len() { at += 1 }
+                return end
+            }
+        }
+        at += 1
+    }
+    data.len()
+}
+
+/// Past an element and all it holds, counting others of its name inside.
+priv fn skip_element(data: [u8], mut at: u64, name: str) {
+    let deep: u64 = 1
+    while deep > 0 {
+        let p = next_piece(data, mut at)
+        if p.kind == H_END { return }
+        if p.kind != H_START && p.kind != H_CLOSE { continue }
+        if !is_word(data[p.from..p.to], name) { continue }
+        if p.kind == H_CLOSE { deep -= 1 }
+        else if !p.closed { deep += 1 }
+    }
+}
+
+priv const LATIN_NAMES: str = " nbsp iexcl cent pound curren yen brvbar sect uml copy ordf laquo not shy reg macr deg plusmn sup2 sup3 acute micro para middot cedil sup1 ordm raquo frac14 frac12 frac34 iquest Agrave Aacute Acirc Atilde Auml Aring AElig Ccedil Egrave Eacute Ecirc Euml Igrave Iacute Icirc Iuml ETH Ntilde Ograve Oacute Ocirc Otilde Ouml times Oslash Ugrave Uacute Ucirc Uuml Yacute THORN szlig agrave aacute acirc atilde auml aring aelig ccedil egrave eacute ecirc euml igrave iacute icirc iuml eth ntilde ograve oacute ocirc otilde ouml divide oslash ugrave uacute ucirc uuml yacute thorn yuml "
+
+/// The other names mail uses, each with its character.
+priv fn other_entity(name: [u8]) -> u32 {
+    if exact(name, "amp") || exact(name, "AMP") { '&' }
+    else if exact(name, "lt") || exact(name, "LT") { '<' }
+    else if exact(name, "gt") || exact(name, "GT") { '>' }
+    else if exact(name, "quot") || exact(name, "QUOT") { '"' }
+    else if exact(name, "apos") { '\'' }
+    else if exact(name, "ndash") { 0x2013 }
+    else if exact(name, "mdash") { 0x2014 }
+    else if exact(name, "lsquo") { 0x2018 }
+    else if exact(name, "rsquo") { 0x2019 }
+    else if exact(name, "sbquo") { 0x201A }
+    else if exact(name, "ldquo") { 0x201C }
+    else if exact(name, "rdquo") { 0x201D }
+    else if exact(name, "bdquo") { 0x201E }
+    else if exact(name, "bull") { 0x2022 }
+    else if exact(name, "hellip") { 0x2026 }
+    else if exact(name, "lsaquo") { 0x2039 }
+    else if exact(name, "rsaquo") { 0x203A }
+    else if exact(name, "euro") { 0x20AC }
+    else if exact(name, "trade") { 0x2122 }
+    else if exact(name, "larr") { 0x2190 }
+    else if exact(name, "rarr") { 0x2192 }
+    else if exact(name, "ensp") { 0x2002 }
+    else if exact(name, "emsp") { 0x2003 }
+    else if exact(name, "thinsp") { 0x2009 }
+    else if exact(name, "zwnj") { 0x200C }
+    else if exact(name, "zwj") { 0x200D }
+    else if exact(name, "lrm") { 0x200E }
+    else if exact(name, "rlm") { 0x200F }
+    else { 0 }
+}
+
+priv fn exact(data: [u8], word: str) -> bool {
+    if data.len() != word.len() { return false }
+    for i in 0..data.len() {
+        if data[i] != word.byte(i) { return false }
+    }
+    true
+}
+
+priv fn latin_entity(name: [u8]) -> u32 {
+    let at: u64 = 1
+    let code: u32 = 160
+    while at < LATIN_NAMES.len() {
+        let n: u64 = 0
+        while LATIN_NAMES.byte(at + n) != ' ' { n += 1 }
+        if n == name.len() {
+            let same: bool = for i in 0..n {
+                if LATIN_NAMES.byte(at + i) != name[i] { break false }
+            } else { true }
+            if same { return code }
+        }
+        at += n + 1
+        code += 1
+    }
+    0
+}
+
+/// The character reference at `at` (an `&`): its character and where it ends, or (0, at).
+/// In an attribute a name needs its `;`, so that `?a=1&copy=2` stays as written.
+priv fn reference(data: [u8], at: u64, attribute: bool) -> (u32, u64) {
+    let none: (u32, u64) = (0, at)
+    let i: u64 = at + 1
+    if i >= data.len() { return none }
+    if data[i] == '#' {
+        i += 1
+        let hex: bool = i < data.len() && lower(data[i]) == 'x'
+        if hex { i += 1 }
+        let v: u32 = 0
+        let from: u64 = i
+        while i < data.len() && (if hex { hex_value(data[i]) < 16 } else { is_digit(data[i]) }) {
+            if v <= 0x10FFFF { v = v * (if hex { 16u32 } else { 10 }) + hex_value(data[i]).to_u32() }
+            i += 1
+        }
+        if i == from { return none }
+        if i < data.len() && data[i] == ';' { i += 1 }
+        if v == 0 || v > 0x10FFFF { v = 0xFFFD }
+        if v >= 0x80 && v <= 0x9F { v = cp1252(v.to_u8()) }
+        return (v, i)
+    }
+    let from: u64 = i
+    while i < data.len() && i < from + 10 && is_alnum(data[i]) { i += 1 }
+    if i == from { return none }
+    let name: [u8] = data[from..i]
+    let semicolon: bool = i < data.len() && data[i] == ';'
+    if !semicolon && attribute { return none }
+    let v: u32 = other_entity(name)
+    if v == 0 { v = latin_entity(name) }
+    if v == 0 { return none }
+    (v, if semicolon { i + 1 } else { i })
+}
+
+priv fn unescape(data: [u8], attribute: bool, mut out: std.bytes.Bytes) {
+    let at: u64 = 0
+    while at < data.len() {
+        if data[at] == '&' {
+            let r = reference(data, at, attribute)
+            if r.1 > at {
+                push_char(mut out, r.0)
+                at = r.1
+                continue
+            }
+        }
+        out.push_byte(data[at])
+        at += 1
+    }
+}

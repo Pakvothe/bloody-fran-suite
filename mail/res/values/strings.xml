@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Bloody Mail</string>
+    <string name="sent_line">Sent: %s</string>
+    <string name="sent_by_me">Sent by me</string>
+    <string name="me">me</string>
+    <string name="no_subject">(no subject)</string>
+    <string name="channel_problems">Problems</string>
+    <string name="channel_push">Waiting for mail</string>
+    <string name="push_title">Waiting for new mail</string>
+    <string name="new_mail_hidden">New mail</string>
+    <string name="archive">Archive</string>
+    <string name="mark_read">Mark as read</string>
+    <string name="reply">Reply</string>
+    <string name="send_failed">Not sent: %1$s</string>
+    <string name="send_unsure">It may or may not have been sent: %1$s. Check with the recipient before sending it again.</string>
+    <string name="error_password">The server did not accept the password. Use a current app password.</string>
+    <string name="error_save">Could not save. The phone may be full.</string>
+    <string name="error_network">Could not connect. Check the network and try again.</string>
+    <string name="error_host">Server not found. Check the server name.</string>
+    <string name="error_secure">A secure connection was not possible, so nothing was sent.</string>
+    <string name="error_server">The server said: %1$s</string>
+    <string name="error_folder">There is no folder for that on the server.</string>
+    <string name="error_staging">An attachment could not be read. Open the message and add it again.</string>
+    <string name="error_address">That is not an email address.</string>
+    <string name="error_twice">That account is already added.</string>
+    <string name="error_bad_address">Check this address: %1$s</string>
+    <string name="error_no_recipient">Add at least one recipient.</string>
+    <string name="wrote">On %1$s, %2$s wrote:</string>
+    <string name="forwarded">---------- Forwarded message ----------\nFrom: %1$s\nDate: %2$s\nSubject: %3$s\nTo: %4$s</string>
+    <string name="battery_why">For mail to arrive at once, the phone must let Bloody Mail keep a connection open. Allow it to run without battery restrictions?</string>
+</resources>

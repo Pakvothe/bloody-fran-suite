@@ -1,0 +1,129 @@
+/// Encoded words in header text (RFC 2047, with the language of RFC 2231).
+namespace mail
+
+@derive(Copy)
+priv struct Word {
+    end: u64
+    cs_from: u64
+    cs_to: u64
+    quoted: bool
+    from: u64
+    to: u64
+}
+
+/// `=?charset?B|Q?text?=` at `at`.
+priv fn word_at(data: [u8], at: u64) -> Option<Word> {
+    if at + 7 > data.len() || data[at] != '=' || data[at + 1] != '?' { return .None }
+    let i: u64 = at + 2
+    let star: u64 = 0
+    while i < data.len() && data[i] != '?' && !is_space(data[i]) && i < at + 80 {
+        if data[i] == '*' && star == 0 { star = i }
+        i += 1
+    }
+    if i + 2 >= data.len() || data[i] != '?' || data[i + 2] != '?' { return .None }
+    let cs_to: u64 = if star == 0 { i } else { star }
+    let kind: u8 = lower(data[i + 1])
+    if kind != 'b' && kind != 'q' { return .None }
+    let from: u64 = i + 3
+    let end: u64 = from
+    while end < data.len() && data[end] != '?' { end += 1 }
+    if end + 1 >= data.len() || data[end + 1] != '=' { return .None }
+    .Some(Word { end: end + 2, cs_from: at + 2, cs_to: cs_to, quoted: kind == 'q', from: from, to: end })
+}
+
+priv fn word_bytes(data: [u8], w: Word, mut out: std.bytes.Bytes) {
+    if w.quoted { quoted_decode(data[w.from..w.to], true, mut out) }
+    else { base64_decode(data[w.from..w.to], mut out) }
+}
+
+/// Text of a header: UTF-8, or, when a charset is not known here, its name and the raw bytes.
+priv struct Decoded {
+    text: std.bytes.Bytes
+    unknown: std.bytes.Bytes
+}
+
+priv fn only_spaces(data: [u8], from: u64, to: u64) -> bool {
+    for i in from..to {
+        if !is_space(data[i]) { return false }
+    }
+    true
+}
+
+priv fn decode_words(data: [u8]) -> Decoded {
+    let text = std.bytes.Bytes.new()
+    let unknown = std.bytes.Bytes.new()
+    let scan: u64 = 0
+    while scan < data.len() {
+        if word_at(data, scan) is .Some(w) {
+            if charset(data[w.cs_from..w.cs_to]) == UNKNOWN_SET && unknown.len() == 0 { push_lower(mut unknown, data[w.cs_from..w.cs_to]) }
+            scan = w.end
+        } else {
+            scan += 1
+        }
+    }
+    // Adjacent words of one charset are decoded together: a character may be split between them.
+    let pending = std.bytes.Bytes.new()
+    let set: u8 = RAW_SET
+    let plain: u64 = 0
+    let after_word: bool = false
+    let at: u64 = 0
+    while at <= data.len() {
+        let found: Option<Word> = if at < data.len() { word_at(data, at) } else { .None }
+        if at < data.len() && found.is_none() {
+            at += 1
+            continue
+        }
+        let gap: bool = after_word && only_spaces(data, plain, at)
+        let next: u8 = if found is .Some(w) { charset(data[w.cs_from..w.cs_to]) } else { RAW_SET }
+        if unknown.len() == 0 && after_word && (!gap || next != set || found.is_none()) {
+            to_utf8(set, pending.view_of(), mut text)
+            pending.clear()
+        }
+        if !(gap && found.is_some()) {
+            if unknown.len() == 0 { raw_text(data[plain..at], mut text) }
+            else { text.push_bytes(data[plain..at]) }
+        }
+        let .Some(w) = found else { break }
+        if unknown.len() == 0 {
+            set = next
+            word_bytes(data, w, mut pending)
+        } else {
+            word_bytes(data, w, mut text)
+        }
+        after_word = true
+        at = w.end
+        plain = at
+    }
+    Decoded { text: text, unknown: unknown }
+}
+
+/// How many bytes at `at` are a character that breaks lines (.0) or turns the direction of the text (.1): with those a
+/// name can pretend to be another.
+priv fn unseen(data: [u8], at: u64) -> (u64, u64) {
+    if data[at] == 0xC2 && at + 1 < data.len() && data[at + 1] == 0x85 { return (2, 0) }
+    if data[at] != 0xE2 || at + 2 >= data.len() { return (0, 0) }
+    let a: u8 = data[at + 1]
+    let b: u8 = data[at + 2]
+    if a == 0x80 && (b == 0xA8 || b == 0xA9) { return (3, 0) }
+    if a == 0x80 && (b == 0x8E || b == 0x8F || (b >= 0xAA && b <= 0xAE)) { return (0, 3) }
+    if a == 0x81 && b >= 0xA6 && b <= 0xA9 { return (0, 3) }
+    (0, 0)
+}
+
+/// Appends without what would break a line or a `name\0address` record: controls become spaces, NUL is dropped.
+priv fn push_clean(mut out: std.bytes.Bytes, data: [u8]) {
+    let t = trimmed(data)
+    let i: u64 = t.0
+    while i < t.1 {
+        let b: u8 = data[i]
+        let odd = unseen(data, i)
+        if odd.0 + odd.1 > 0 {
+            if odd.0 > 0 { out.push_byte(' ') }
+            i += odd.0 + odd.1
+            continue
+        }
+        i += 1
+        if b == 0 { continue }
+        out.push_byte(if b < 32 || b == 127 { ' ' } else { b })
+    }
+}
