@@ -1,0 +1,8 @@
+0|na0/f1:1:file10.txt/f1:1:file2.txt/d0:1:zeta/f1:1:Árbol/d0:1:Alfa
+0|sd1/f5:1:a/f50:1:b/d0:1:.z
+0|ta0/f1:1:b.txt/f1:1:a.ZIP/f1:1:c.jpg
+1|cancion/Canción.mp3/otra
+2|fphoto.jpg/PHOTO.JPG/photo (2).jpg
+3|,11798545600/Jan/Feb/Mar/Apr/May/Jun/Jul/Aug/Sep/Oct/Nov/Dec/1500:1767225600/23000000:951782400
+4|/10/500/10/500/7
+5|2/5/9/1/9

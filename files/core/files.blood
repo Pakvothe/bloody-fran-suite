@@ -1,0 +1,557 @@
+/// Logic of Bloody Files: ordering, matching, names, sizes, dates, duplicates and rankings. Pure: Java passes the data.
+///
+/// Every input is a list of records separated by `/`, which no file name can contain. The first record is the header.
+///
+/// op 0, sort a listing. Header `KDH`: key n(ame) d(ate) s(ize) t(ype), direction a or d, hidden 0 or 1.
+///       Records `FSIZE:TIME:NAME`, F being d(ir) or f(ile). Answers the positions in display order, `2,0,1`.
+/// op 1, match names. Header: the query. Records: names. Answers the positions whose name has every word.
+/// op 2, free name. Header `FNAME`. Records: names already there. Answers NAME, or `NAME (2)` and so on.
+/// op 3, describe. Header `SCNOW`: decimal separator, 1 for a 24-hour clock, and local time in seconds. Then the twelve
+///       month names, and records `SIZE:TIME`, local seconds too; an empty SIZE has none. Answers one line of text per
+///       record, `1.5 MB · 3 Mar`, joined with `/`: the time for today, the year only when it is another one.
+/// op 4, duplicates. Header ignored. Records: keys starting with the size in digits. Answers the groups of equal keys,
+///       most wasted space first, `0,2;1,3`. Empty files never count.
+/// op 5, biggest. Header: how many. Records: sizes. Answers the positions of the biggest ones, biggest first.
+///
+/// Errors: -1 bad input, -5 output too small.
+namespace files
+
+pub enum Error { Bad }
+
+priv const MAX_RECORDS: u64 = 2000000
+priv const MAX_NAME: u64 = 255
+
+@derive(Copy) priv struct Span { from: u64, to: u64 }
+
+priv struct Item {
+    index: u64
+    dir: bool
+    size: u64
+    time: u64
+    name: Span
+    key: std.bytes.Bytes
+    ext: std.bytes.Bytes
+}
+
+priv fn records(d: [u8]) -> Vec<Span> fails { Error } {
+    let out: Vec<Span> = []
+    let from: u64 = 0
+    while true {
+        let to: u64 = std.bytes.find_byte(d, from, d.len(), '/')
+        out.push(Span { from, to })
+        if to == d.len() { break }
+        if out.len() > MAX_RECORDS { fail .Bad }
+        from = to + 1
+    }
+    out
+}
+
+/// Digits from `at`, saturating; `at` is left after them.
+priv fn digits(d: [u8], mut at: u64, to: u64) -> u64 fails { Error } {
+    let from: u64 = at
+    let n: u64 = 0
+    while at < to && d[at] >= '0' && d[at] <= '9' {
+        n = if n > 100000000000000000 { n } else { n * 10 + (d[at] - '0').to_u64() }
+        at += 1
+    }
+    if at == from { fail .Bad }
+    n
+}
+
+priv fn number(d: [u8], s: Span) -> u64 fails { Error } {
+    let at: u64 = s.from
+    let n = digits(d, mut at, s.to)?
+    if at != s.to { fail .Bad }
+    n
+}
+
+/// One UTF-8 character. A stray byte stands for itself, so damaged names still sort and match.
+priv fn decode(d: [u8], mut at: u64, to: u64) -> u32 {
+    let b: u32 = d[at].to_u32()
+    at += 1
+    let more: u64 = if b >= 0xF0 && b <= 0xF4 { 3 } else if b >= 0xE0 && b <= 0xEF { 2 } else if b >= 0xC2 && b <= 0xDF { 1 } else { 0 }
+    if more == 0 || at + more > to { return b }
+    let c: u32 = b & (0x3F >> more.to_u32())
+    for i in 0..more {
+        let t: u32 = d[at + i].to_u32()
+        if t & 0xC0 != 0x80 { return b }
+        c = (c << 6) | (t & 0x3F)
+    }
+    at += more
+    c
+}
+
+priv fn encode(mut out: std.bytes.Bytes, c: u32) {
+    if c < 0x80 {
+        out.push_byte(c.to_u8())
+    } else if c < 0x800 {
+        out.push_byte((0xC0 | (c >> 6)).to_u8())
+        out.push_byte((0x80 | (c & 0x3F)).to_u8())
+    } else if c < 0x10000 {
+        out.push_byte((0xE0 | (c >> 12)).to_u8())
+        out.push_byte((0x80 | ((c >> 6) & 0x3F)).to_u8())
+        out.push_byte((0x80 | (c & 0x3F)).to_u8())
+    } else {
+        out.push_byte((0xF0 | ((c >> 18) & 0x07)).to_u8())
+        out.push_byte((0x80 | ((c >> 12) & 0x3F)).to_u8())
+        out.push_byte((0x80 | ((c >> 6) & 0x3F)).to_u8())
+        out.push_byte((0x80 | (c & 0x3F)).to_u8())
+    }
+}
+
+/// Lower case for Latin, Greek and Cyrillic: what a case-insensitive card considers the same name.
+priv fn lower(c: u32) -> u32 {
+    if c >= 0x41 && c <= 0x5A { return c + 32 }
+    if c >= 0xC0 && c <= 0xDE && c != 0xD7 { return c + 32 }
+    if (c >= 0x100 && c <= 0x137) || (c >= 0x14A && c <= 0x177) { return c | 1 }
+    if (c >= 0x139 && c <= 0x148) || (c >= 0x179 && c <= 0x17E) { return if c & 1 == 1 { c + 1 } else { c } }
+    if c == 0x178 { return 0xFF }
+    if c >= 0x391 && c <= 0x3A9 { return c + 32 }
+    if c >= 0x410 && c <= 0x42F { return c + 32 }
+    if c >= 0x400 && c <= 0x40F { return c + 80 }
+    c
+}
+
+/// Lower case without accents; 0 drops a combining mark.
+priv fn fold(c: u32) -> u32 {
+    if c >= 0x300 && c <= 0x36F { return 0 }
+    let l: u32 = lower(c)
+    if l < 0xE0 || l > 0x17F { return l }
+    let base: u8 = if l <= 0xE5 { 'a' }
+        else if l == 0xE7 { 'c' }
+        else if l >= 0xE8 && l <= 0xEB { 'e' }
+        else if l >= 0xEC && l <= 0xEF { 'i' }
+        else if l == 0xF1 { 'n' }
+        else if (l >= 0xF2 && l <= 0xF6) || l == 0xF8 { 'o' }
+        else if l >= 0xF9 && l <= 0xFC { 'u' }
+        else if l == 0xFD || l == 0xFF { 'y' }
+        else if l < 0x100 { 0 }
+        else if l <= 0x105 { 'a' }
+        else if l <= 0x10D { 'c' }
+        else if l <= 0x111 { 'd' }
+        else if l <= 0x11B { 'e' }
+        else if l <= 0x123 { 'g' }
+        else if l <= 0x127 { 'h' }
+        else if l <= 0x133 { 'i' }
+        else if l <= 0x135 { 'j' }
+        else if l <= 0x138 { 'k' }
+        else if l <= 0x142 { 'l' }
+        else if l <= 0x14B { 'n' }
+        else if l <= 0x151 { 'o' }
+        else if l <= 0x153 { 0 }
+        else if l <= 0x159 { 'r' }
+        else if l <= 0x161 { 's' }
+        else if l <= 0x167 { 't' }
+        else if l <= 0x173 { 'u' }
+        else if l <= 0x175 { 'w' }
+        else if l <= 0x178 { 'y' }
+        else if l <= 0x17E { 'z' }
+        else { 's' }
+    if base == 0 { l } else { base.to_u32() }
+}
+
+priv fn folded(d: [u8], s: Span) -> std.bytes.Bytes {
+    let out = std.bytes.Bytes.with_capacity(s.to - s.from)
+    let at: u64 = s.from
+    while at < s.to {
+        let c: u32 = fold(decode(d, mut at, s.to))
+        if c != 0 { encode(mut out, c) }
+    }
+    out
+}
+
+priv fn is_digit(b: u8) -> bool { b >= '0' && b <= '9' }
+
+/// A key whose byte order is the natural order: a run of digits is written as its length and then its digits.
+priv fn natural(name: [u8]) -> std.bytes.Bytes {
+    let out = std.bytes.Bytes.with_capacity(name.len() + 4)
+    let at: u64 = 0
+    while at < name.len() {
+        if !is_digit(name[at]) {
+            out.push_byte(name[at])
+            at += 1
+            continue
+        }
+        let end: u64 = at
+        while end < name.len() && is_digit(name[end]) { end += 1 }
+        while at < end && name[at] == '0' { at += 1 }
+        let n: u64 = std.num.min(end - at, 65535)
+        out.push_byte('0')
+        out.push_u16_be(n.to_u16())
+        out.push_bytes(name[at..end])
+        at = end
+    }
+    out
+}
+
+/// Where the extension starts, with its dot; the end when there is none. `.hidden` has none.
+priv fn extension(name: [u8]) -> u64 {
+    let at: u64 = name.len()
+    while at > 1 {
+        at -= 1
+        if name[at] == '.' { return at }
+    }
+    name.len()
+}
+
+priv fn flip(o: std.Ordering, down: bool) -> std.Ordering {
+    if !down { return o }
+    match o {
+        .Less => .Greater
+        .Equal => .Equal
+        .Greater => .Less
+    }
+}
+
+priv fn by(a: u64, b: u64) -> std.Ordering {
+    if a < b { .Less } else if a > b { .Greater } else { .Equal }
+}
+
+priv fn push_list(mut out: std.bytes.Bytes, list: [u64]) {
+    for i in 0..list.len() {
+        if i > 0 { out.push_byte(',') }
+        out.push_u64(list[i])
+    }
+}
+
+pub fn sort(d: [u8]) -> std.bytes.Bytes fails { Error } {
+    let recs = records(d)?
+    let h: Span = recs[0]
+    if h.to - h.from != 3 { fail .Bad }
+    let key: u8 = d[h.from]
+    let down: bool = d[h.from + 1] == 'd'
+    let hidden: bool = d[h.from + 2] == '1'
+    let items: Vec<Item> = []
+    for i in 1..recs.len() {
+        let s: Span = recs[i]
+        // An empty listing is just the header.
+        if s.from == s.to { continue }
+        let at: u64 = s.from + 1
+        let size = digits(d, mut at, s.to)?
+        if at >= s.to || d[at] != ':' { fail .Bad }
+        at += 1
+        let time = digits(d, mut at, s.to)?
+        if at >= s.to || d[at] != ':' { fail .Bad }
+        at += 1
+        if !hidden && at < s.to && d[at] == '.' { continue }
+        let plain = folded(d, Span { from: at, to: s.to })
+        let ext = std.bytes.Bytes.new()
+        if key == 't' { ext.push_bytes(plain.view_of()[extension(plain.view_of())..plain.len()]) }
+        items.push(Item { index: i - 1, dir: d[s.from] == 'd', size, time, name: Span { from: at, to: s.to }, key: natural(plain.view_of()), ext })
+    }
+    let order: Vec<u64> = Vec.with_capacity(items.len())
+    for i in 0..items.len() { order.push(i) }
+    order.sort_by { a, b =>
+        if items[a].dir != items[b].dir {
+            if items[a].dir { std.Ordering.Less } else { std.Ordering.Greater }
+        } else {
+            let first: std.Ordering = match key {
+                'd' => by(items[a].time, items[b].time)
+                's' => if items[a].dir { std.Ordering.Equal } else { by(items[a].size, items[b].size) }
+                't' => std.bytes.cmp(items[a].ext.view_of(), items[b].ext.view_of())
+                _ => .Equal
+            }
+            if first != std.Ordering.Equal {
+                flip(first, down)
+            } else {
+                let name: std.Ordering = std.bytes.cmp(items[a].key.view_of(), items[b].key.view_of())
+                let same: std.Ordering = if name != std.Ordering.Equal { name } else {
+                    std.bytes.cmp(d[items[a].name.from..items[a].name.to], d[items[b].name.from..items[b].name.to])
+                }
+                // Ties of date, size or type read A to Z whatever the direction.
+                flip(same, down && key == 'n')
+            }
+        }
+    }
+    let out = std.bytes.Bytes.with_capacity(order.len() * 6)
+    for i in 0..order.len() { order[i] = items[order[i]].index }
+    push_list(mut out, order.view_of())
+    out
+}
+
+pub fn matching(d: [u8]) -> std.bytes.Bytes fails { Error } {
+    let recs = records(d)?
+    let query = folded(d, recs[0])
+    let words: Vec<Span> = []
+    let from: u64 = 0
+    while from < query.len() {
+        let to: u64 = std.bytes.find_byte(query.view_of(), from, query.len(), ' ')
+        if to > from { words.push(Span { from, to }) }
+        from = to + 1
+    }
+    let found: Vec<u64> = []
+    if !words.is_empty() {
+        for i in 1..recs.len() {
+            let name = folded(d, recs[i])
+            let all: bool = true
+            for w in words {
+                if std.bytes.find(name.view_of(), 0, name.len(), query.view_of()[w.from..w.to]) == name.len() {
+                    all = false
+                    break
+                }
+            }
+            if all { found.push(i - 1) }
+        }
+    }
+    let out = std.bytes.Bytes.new()
+    push_list(mut out, found.view_of())
+    out
+}
+
+priv fn lowered(d: [u8]) -> std.bytes.Bytes {
+    let out = std.bytes.Bytes.with_capacity(d.len())
+    let at: u64 = 0
+    while at < d.len() { encode(mut out, lower(decode(d, mut at, d.len()))) }
+    out
+}
+
+/// Cuts to at most `max` bytes without splitting a character.
+priv fn cut(d: [u8], max: u64) -> u64 {
+    if d.len() <= max { return d.len() }
+    let at: u64 = max
+    while at > 0 && d[at] & 0xC0 == 0x80 { at -= 1 }
+    at
+}
+
+priv fn there(sorted: [std.bytes.Bytes], name: [u8]) -> bool {
+    let low: u64 = 0
+    let high: u64 = sorted.len()
+    while low < high {
+        let mid: u64 = (low + high) / 2
+        match std.bytes.cmp(sorted[mid].view_of(), name) {
+            .Less => { low = mid + 1 }
+            .Greater => { high = mid }
+            .Equal => { return true }
+        }
+    }
+    false
+}
+
+pub fn free_name(d: [u8]) -> std.bytes.Bytes fails { Error } {
+    let recs = records(d)?
+    let h: Span = recs[0]
+    if h.to - h.from < 2 { fail .Bad }
+    let file: bool = d[h.from] == 'f'
+    let name: [u8] = d[h.from + 1..h.to]
+    let taken: Vec<std.bytes.Bytes> = []
+    for i in 1..recs.len() { taken.push(lowered(d[recs[i].from..recs[i].to])) }
+    taken.sort_by { a, b => std.bytes.cmp(a.view_of(), b.view_of()) }
+    let out = std.bytes.Bytes.new()
+    out.push_bytes(name)
+    if !there(taken.view_of(), lowered(name).view_of()) { return out }
+    let dot: u64 = if file { extension(name) } else { name.len() }
+    let stem: u64 = dot
+    let n: u64 = 2
+    // `photo (2)` goes on to `photo (3)`, not to `photo (2) (2)`.
+    if stem > 3 && name[stem - 1] == ')' {
+        let at: u64 = stem - 1
+        while at > 0 && is_digit(name[at - 1]) { at -= 1 }
+        if at >= 2 && at < stem - 1 && stem - at <= 10 && name[at - 1] == '(' && name[at - 2] == ' ' {
+            let end: u64 = at
+            n = digits(name, mut end, stem - 1)? + 1
+            stem = at - 2
+        }
+    }
+    let ext: [u8] = name[dot..name.len()]
+    for _ in 0..taken.len() + 1 {
+        let tail = std.bytes.Bytes.new()
+        tail.push_str(" (")
+        tail.push_u64(n)
+        tail.push_byte(')')
+        tail.push_bytes(ext[0..cut(ext, 32)])
+        let room: u64 = MAX_NAME - tail.len()
+        out.clear()
+        out.push_bytes(name[0..cut(name[0..stem], room)])
+        out.push_bytes(tail.view_of())
+        if !there(taken.view_of(), lowered(out.view_of()).view_of()) { return out }
+        n += 1
+    }
+    fail .Bad
+}
+
+/// `999 B`, `1.5 kB`, `23 MB`: powers of 1000, as Android's own settings count.
+priv fn push_size(mut out: std.bytes.Bytes, size: u64, separator: u8) {
+    if size < 1000 {
+        out.push_u64(size)
+        out.push_str(" B")
+        return
+    }
+    let units: [str; 5] = ["kB", "MB", "GB", "TB", "PB"]
+    let unit: u64 = 0
+    let scale: u64 = 1000
+    while unit < 4 && size / scale >= 1000 {
+        scale *= 1000
+        unit += 1
+    }
+    let tenth: u64 = scale / 10
+    let tenths: u64 = (size + tenth / 2) / tenth
+    if tenths < 100 {
+        out.push_u64(tenths / 10)
+        out.push_byte(separator)
+        out.push_u64(tenths % 10)
+    } else {
+        let whole: u64 = (size + scale / 2) / scale
+        if whole >= 1000 && unit < 4 {
+            unit += 1
+            out.push_byte('1')
+            out.push_byte(separator)
+            out.push_byte('0')
+        } else {
+            out.push_u64(whole)
+        }
+    }
+    out.push_byte(' ')
+    out.push_str(units[unit])
+}
+
+@derive(Copy) priv struct Day { year: u64, month: u64, day: u64 }
+
+/// Days since 1970 to a calendar date (Howard Hinnant's method, for dates after 1970).
+priv fn civil(days: u64) -> Day {
+    let z: u64 = days + 719468
+    let era: u64 = z / 146097
+    let doe: u64 = z - era * 146097
+    let yoe: u64 = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365
+    let doy: u64 = doe - (365 * yoe + yoe / 4 - yoe / 100)
+    let mp: u64 = (5 * doy + 2) / 153
+    let month: u64 = if mp < 10 { mp + 3 } else { mp - 9 }
+    let year: u64 = yoe + era * 400 + (if month <= 2 { 1 } else { 0 })
+    Day { year, month, day: doy - (153 * mp + 2) / 5 + 1 }
+}
+
+priv const LAST_TIME: u64 = 253402300799
+
+priv fn two(mut out: std.bytes.Bytes, n: u64) {
+    if n < 10 { out.push_byte('0') }
+    out.push_u64(n)
+}
+
+pub fn describe(d: [u8]) -> std.bytes.Bytes fails { Error } {
+    let recs = records(d)?
+    let h: Span = recs[0]
+    // The header and the twelve month names.
+    if h.to - h.from < 3 || recs.len() < 13 { fail .Bad }
+    let separator: u8 = d[h.from]
+    if separator != '.' && separator != ',' { fail .Bad }
+    let day_clock: bool = d[h.from + 1] == '1'
+    let now: u64 = std.num.min(number(d, Span { from: h.from + 2, to: h.to })?, LAST_TIME)
+    let today: u64 = now / 86400
+    let this_year: u64 = civil(today).year
+    let out = std.bytes.Bytes.with_capacity(recs.len() * 24)
+    for i in 13..recs.len() {
+        let s: Span = recs[i]
+        let colon: u64 = std.bytes.find_byte(d, s.from, s.to, ':')
+        if colon == s.to { fail .Bad }
+        let time: u64 = std.num.min(number(d, Span { from: colon + 1, to: s.to })?, LAST_TIME)
+        if i > 13 { out.push_byte('/') }
+        if colon > s.from {
+            push_size(mut out, number(d, Span { from: s.from, to: colon })?, separator)
+            out.push_str(" · ")
+        }
+        let days: u64 = time / 86400
+        if days == today {
+            let hour: u64 = time % 86400 / 3600
+            if day_clock {
+                two(mut out, hour)
+            } else {
+                out.push_u64((hour + 11) % 12 + 1)
+            }
+            out.push_byte(':')
+            two(mut out, time % 3600 / 60)
+            if !day_clock { out.push_str(if hour < 12 { " a.m." } else { " p.m." }) }
+        } else {
+            let date: Day = civil(days)
+            let month: Span = recs[date.month]
+            out.push_u64(date.day)
+            out.push_byte(' ')
+            out.push_bytes(d[month.from..month.to])
+            if date.year != this_year {
+                out.push_byte(' ')
+                out.push_u64(date.year)
+            }
+        }
+    }
+    out
+}
+
+@derive(Copy) priv struct Group { from: u64, to: u64, wasted: u64 }
+
+pub fn duplicates(d: [u8]) -> std.bytes.Bytes fails { Error } {
+    let recs = records(d)?
+    let order: Vec<u64> = []
+    let sizes: Vec<u64> = Vec.with_capacity(recs.len())
+    sizes.push(0)
+    for i in 1..recs.len() {
+        if recs[i].from == recs[i].to {
+            sizes.push(0)
+            continue
+        }
+        let at: u64 = recs[i].from
+        let size = digits(d, mut at, recs[i].to)?
+        sizes.push(size)
+        if size > 0 { order.push(i) }
+    }
+    order.sort_by { a, b => std.bytes.cmp(d[recs[a].from..recs[a].to], d[recs[b].from..recs[b].to]) }
+    let groups: Vec<Group> = []
+    let from: u64 = 0
+    while from < order.len() {
+        let first: Span = recs[order[from]]
+        let to: u64 = from + 1
+        while to < order.len() && std.bytes.cmp(d[recs[order[to]].from..recs[order[to]].to], d[first.from..first.to]) == std.Ordering.Equal { to += 1 }
+        if to - from > 1 {
+            let size: u64 = sizes[order[from]]
+            let extra: u64 = to - from - 1
+            let wasted: u64 = if size > std.u64.MAX / extra { std.u64.MAX } else { size * extra }
+            groups.push(Group { from, to, wasted })
+        }
+        from = to
+    }
+    groups.sort_by { a, b => by(b.wasted, a.wasted) }
+    let out = std.bytes.Bytes.new()
+    for g in 0..groups.len() {
+        if g > 0 { out.push_byte(';') }
+        for k in groups[g].from..groups[g].to {
+            if k > groups[g].from { out.push_byte(',') }
+            out.push_u64(order[k] - 1)
+        }
+    }
+    out
+}
+
+pub fn biggest(d: [u8]) -> std.bytes.Bytes fails { Error } {
+    let recs = records(d)?
+    let keep: u64 = number(d, recs[0])?
+    let sizes: Vec<u64> = []
+    let order: Vec<u64> = []
+    for i in 1..recs.len() {
+        if recs[i].from == recs[i].to { continue }
+        order.push(sizes.len())
+        sizes.push(number(d, recs[i])?)
+    }
+    order.sort_by { a, b => by(sizes[b], sizes[a]) }
+    let out = std.bytes.Bytes.new()
+    push_list(mut out, order.view_of()[0..std.num.min(keep, order.len())])
+    out
+}
+
+priv fn run(op: u32, input: [u8]) -> std.bytes.Bytes fails { Error } {
+    match op {
+        0 => sort(input)?
+        1 => matching(input)?
+        2 => free_name(input)?
+        3 => describe(input)?
+        4 => duplicates(input)?
+        5 => biggest(input)?
+        _ => fail .Bad
+    }
+}
+
+/// The only door from Java.
+@export("bloody_call")
+pub fn bloody_call(op: u32, input: [u8], mut output: [u8]) -> i32 {
+    let answer = run(op, input) catch { Error.Bad => return -1 }
+    if answer.len() > output.len() { return -5 }
+    let view: [u8] = answer.view_of()
+    for i in 0..view.len() { output[i] = view[i] }
+    view.len().to_i32()
+}
