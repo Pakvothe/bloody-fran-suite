@@ -60,6 +60,8 @@ public abstract class Reading extends BloodyActivity {
     int insetLeft, insetTop, insetRight, insetBottom;
 
     private FrameLayout root, layer;
+    /** This screen in the colors of the page, for what is drawn over it. */
+    private Context skin;
     View content;
     private LinearLayout top, bottom, overlay;
     private TextView title, percent, detail, back;
@@ -131,7 +133,14 @@ public abstract class Reading extends BloodyActivity {
         return (getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
     }
 
-    final void applyColors() { colors.set(prefs.page(), dark()); }
+    /** Page and bars go together: a dark page never lights up white bars, whatever the app wears. */
+    final void applyColors() {
+        colors.set(prefs.page(), dark());
+        Configuration same = new Configuration(getResources().getConfiguration());
+        same.uiMode = same.uiMode & ~Configuration.UI_MODE_NIGHT_MASK
+                | (luminance(colors.paper) < 0.5f ? Configuration.UI_MODE_NIGHT_YES : Configuration.UI_MODE_NIGHT_NO);
+        skin = new android.view.ContextThemeWrapper(createConfigurationContext(same), R.style.Bloody);
+    }
 
     private void build() {
         root = new FrameLayout(this);
@@ -141,45 +150,63 @@ public abstract class Reading extends BloodyActivity {
         root.addView(layer);
         content.setOnTouchListener(new Gestures());
 
-        top = new LinearLayout(this);
+        controls();
+
+        overlay = new LinearLayout(this);
+        overlay.setOrientation(LinearLayout.VERTICAL);
+        overlay.setBackgroundColor(getColor(R.color.bg));
+        overlay.setClickable(true);
+        overlay.setVisibility(View.GONE);
+        root.addView(overlay);
+
+        root.setOnApplyWindowInsetsListener((v, in) -> {
+            insets(in);
+            return in;
+        });
+        setContentView(root);
+    }
+
+    /** The bars and the brightness chip, between the page and the lists. */
+    private void controls() {
+        top = new LinearLayout(skin);
         top.setOrientation(LinearLayout.VERTICAL);
-        top.setBackgroundColor(getColor(R.color.surface));
-        markButton = Ui.iconButton(this, R.drawable.ic_mark, getString(R.string.bookmark_add), false, v -> {
+        top.setBackgroundColor(skin.getColor(R.color.surface));
+        markButton = Ui.iconButton(skin, R.drawable.ic_mark, getString(R.string.bookmark_add), false, v -> {
             toggleMark();
             refresh();
         });
-        LinearLayout bar = Ui.bar(this, "", v -> finish(), markButton,
-                Ui.iconButton(this, R.drawable.ic_type, getString(R.string.reading_settings), false, v -> openSettings()));
+        LinearLayout bar = Ui.bar(skin, "", v -> finish(), markButton,
+                Ui.iconButton(skin, R.drawable.ic_type, getString(R.string.reading_settings), false, v -> openSettings()));
         title = (TextView) bar.getChildAt(1);
         title.setTextSize(18);
         title.setEllipsize(TextUtils.TruncateAt.END);
         top.addView(bar);
-        root.addView(top, new FrameLayout.LayoutParams(-1, -2, Gravity.TOP));
+        root.addView(top, 1, new FrameLayout.LayoutParams(-1, -2, Gravity.TOP));
 
-        bottom = new LinearLayout(this);
+        bottom = new LinearLayout(skin);
         bottom.setOrientation(LinearLayout.VERTICAL);
-        GradientDrawable sheet = Ui.shape(this, getColor(R.color.surface), 24);
-        float r = Ui.dp(this, 24);
+        GradientDrawable sheet = Ui.shape(skin, skin.getColor(R.color.surface), 24);
+        float r = Ui.dp(skin, 24);
         sheet.setCornerRadii(new float[] {r, r, r, r, 0, 0, 0, 0});
         bottom.setBackground(sheet);
         bottom.setClickable(true);
-        LinearLayout numbers = new LinearLayout(this);
+        LinearLayout numbers = new LinearLayout(skin);
         numbers.setGravity(Gravity.CENTER_VERTICAL);
         numbers.setPadding(dp(20), dp(12), dp(16), 0);
-        percent = Ui.figure(this, "", 30);
+        percent = Ui.figure(skin, "", 30);
         numbers.addView(percent);
-        detail = Ui.detail(this, "");
+        detail = Ui.detail(skin, "");
         detail.setMaxLines(2);
         detail.setEllipsize(TextUtils.TruncateAt.END);
         detail.setPadding(dp(16), 0, 0, 0);
         numbers.addView(detail, new LinearLayout.LayoutParams(0, -2, 1));
         bottom.addView(numbers);
-        seek = new SeekBar(this);
+        seek = new SeekBar(skin);
         seek.setMax(1000);
         seek.setContentDescription(getString(R.string.go_to));
         seek.setPadding(dp(20), dp(14), dp(20), dp(14));
-        seek.setProgressTintList(android.content.res.ColorStateList.valueOf(getColor(R.color.accent)));
-        seek.setThumbTintList(android.content.res.ColorStateList.valueOf(getColor(R.color.accent)));
+        seek.setProgressTintList(android.content.res.ColorStateList.valueOf(skin.getColor(R.color.accent)));
+        seek.setThumbTintList(android.content.res.ColorStateList.valueOf(skin.getColor(R.color.accent)));
         seek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override public void onProgressChanged(SeekBar s, int p, boolean user) {
                 if (user) percent.setText(percentText(p / 1000f));
@@ -190,14 +217,14 @@ public abstract class Reading extends BloodyActivity {
             @Override public void onStopTrackingTouch(SeekBar s) { jumpTo(s.getProgress() / 1000f); }
         });
         bottom.addView(seek, new LinearLayout.LayoutParams(-1, dp(48)));
-        back = Ui.secondary(this, getString(R.string.back_to_place), v -> {
+        back = Ui.secondary(skin, getString(R.string.back_to_place), v -> {
             goBack();
             refresh();
         });
         LinearLayout.LayoutParams l = new LinearLayout.LayoutParams(-1, -2);
         l.setMargins(dp(16), 0, dp(16), dp(8));
         bottom.addView(back, l);
-        LinearLayout actions = new LinearLayout(this);
+        LinearLayout actions = new LinearLayout(skin);
         actions.setPadding(dp(16), 0, dp(16), dp(16));
         // Large letters on a narrow screen: one button above the other, so that no word is broken.
         Configuration shape = getResources().getConfiguration();
@@ -212,37 +239,38 @@ public abstract class Reading extends BloodyActivity {
         actions.addView(action(R.drawable.b_search, R.string.search, this::openSearch), second);
         bottom.addView(actions);
         FrameLayout.LayoutParams under = new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
-        root.addView(bottom, under);
+        root.addView(bottom, 2, under);
 
-        brightnessChip = new LinearLayout(this);
+        brightnessChip = new LinearLayout(skin);
         brightnessChip.setGravity(Gravity.CENTER);
         brightnessChip.setBackground(Ui.cardShape(this));
         brightnessChip.setPadding(dp(16), dp(10), dp(20), dp(10));
-        ImageView sun = new ImageView(this);
-        sun.setImageDrawable(Ui.icon(this, R.drawable.ic_sun, R.color.text, 24));
+        ImageView sun = new ImageView(skin);
+        sun.setImageDrawable(Ui.icon(skin, R.drawable.ic_sun, R.color.text, 24));
         brightnessChip.addView(sun);
-        brightnessValue = Ui.figure(this, "", 22);
+        brightnessValue = Ui.figure(skin, "", 22);
         brightnessValue.setPadding(dp(12), 0, 0, 0);
         brightnessChip.addView(brightnessValue);
         FrameLayout.LayoutParams chip = new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER_HORIZONTAL | Gravity.TOP);
         chip.topMargin = dp(96);
         brightnessChip.setVisibility(View.GONE);
-        root.addView(brightnessChip, chip);
+        root.addView(brightnessChip, 3, chip);
+        top.setVisibility(bars ? View.VISIBLE : View.GONE);
+        bottom.setVisibility(bars ? View.VISIBLE : View.GONE);
+    }
 
-        overlay = new LinearLayout(this);
-        overlay.setOrientation(LinearLayout.VERTICAL);
-        overlay.setBackgroundColor(getColor(R.color.bg));
-        overlay.setClickable(true);
-        overlay.setVisibility(View.GONE);
-        root.addView(overlay);
-
-        top.setVisibility(View.GONE);
-        bottom.setVisibility(View.GONE);
-        root.setOnApplyWindowInsetsListener((v, in) -> {
-            insets(in);
-            return in;
-        });
-        setContentView(root);
+    /** Another page color was chosen. */
+    private void recolor() {
+        applyColors();
+        root.removeView(top);
+        root.removeView(bottom);
+        root.removeView(brightnessChip);
+        controls();
+        if (book != null) title.setText(book.title);
+        root.requestApplyInsets();
+        immerse();
+        refresh();
+        repaint();
     }
 
     private void insets(WindowInsets in) {
@@ -274,8 +302,8 @@ public abstract class Reading extends BloodyActivity {
     }
 
     private TextView action(int icon, int name, Runnable run) {
-        TextView t = Ui.secondary(this, getString(name), v -> run.run());
-        t.setCompoundDrawablesRelative(Ui.icon(this, icon, R.color.text, 22), null, null, null);
+        TextView t = Ui.secondary(skin, getString(name), v -> run.run());
+        t.setCompoundDrawablesRelative(Ui.icon(skin, icon, R.color.text, 22), null, null, null);
         t.setCompoundDrawablePadding(dp(8));
         t.setGravity(Gravity.CENTER);
         // The drawable stays beside the words, not at the edge of the button.
@@ -296,7 +324,7 @@ public abstract class Reading extends BloodyActivity {
 
     private void immerse() {
         Window w = getWindow();
-        boolean light = !bars && luminance(colors.paper) > 0.5f || bars && getResources().getBoolean(R.bool.light_bars);
+        boolean light = !bars && luminance(colors.paper) > 0.5f || bars && skin.getResources().getBoolean(R.bool.light_bars);
         if (Build.VERSION.SDK_INT >= 30) {
             w.setDecorFitsSystemWindows(false);
             WindowInsetsController c = w.getInsetsController();
@@ -333,7 +361,7 @@ public abstract class Reading extends BloodyActivity {
         catchBack(overlay.getVisibility() == View.VISIBLE || canGoBack());
         if (!bars || book == null) return;
         boolean marked = marked();
-        markButton.setImageDrawable(Ui.icon(this, marked ? R.drawable.ic_marked : R.drawable.ic_mark, marked ? R.color.accent : R.color.text, 24));
+        markButton.setImageDrawable(Ui.icon(skin, marked ? R.drawable.ic_marked : R.drawable.ic_mark, marked ? R.color.accent : R.color.text, 24));
         markButton.setContentDescription(getString(marked ? R.string.bookmark_remove : R.string.bookmark_add));
         float f = progress();
         percent.setText(percentText(f));
@@ -610,9 +638,7 @@ public abstract class Reading extends BloodyActivity {
         CharSequence[] colorNames = {getString(R.string.auto), getString(R.string.b_light), getString(R.string.sepia), getString(R.string.b_dark)};
         s.view(Ui.segments(this, colorNames, prefs.page(), i -> {
             prefs.set("page", i);
-            applyColors();
-            immerse();
-            repaint();
+            recolor();
         }));
         CharSequence[] onOff = {getString(R.string.on), getString(R.string.off)};
         s.view(label(R.string.volume_keys));

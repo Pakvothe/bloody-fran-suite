@@ -14,8 +14,8 @@ They run on Android 10 or newer, including 32-bit phones with 1 GB of memory.
 | [Bloody Calendar](calendar/) | Agenda, day, week and month over the phone's calendars | [0.1.0](https://github.com/Pakvothe/bloody-fran-suite/releases/tag/calendar-v0.1.0) |
 | [Bloody Phone](phone/) | Calls, recents, contacts and keypad | [0.1.0](https://github.com/Pakvothe/bloody-fran-suite/releases/tag/phone-v0.1.0) |
 | [Bloody Messages](messages/) | SMS and MMS | [0.1.0](https://github.com/Pakvothe/bloody-fran-suite/releases/tag/messages-v0.1.0) |
+| [Bloody Reader](reader/) | EPUB and PDF books | [0.1.0](https://github.com/Pakvothe/bloody-fran-suite/releases/tag/reader-v0.1.0) |
 | [Bloody Gallery](gallery/) | Photos and videos on the phone | [0.1.1](https://github.com/Pakvothe/bloody-fran-suite/releases/tag/gallery-v0.1.1) |
-| Bloody Reader | EPUB and PDF | Planned |
 | Bloody Music | Local music and audiobooks | Planned |
 | Bloody Recorder | Voice notes | Planned |
 | Bloody Scanner | QR codes, and documents to PDF | Planned |

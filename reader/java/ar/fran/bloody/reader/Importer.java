@@ -143,6 +143,10 @@ final class Importer {
     private static File copy(Context c, ContentResolver r, Uri uri) throws IOException {
         File folder = books(c);
         folder.mkdirs();
+        // What a copy cut short by the system left behind.
+        File[] left = folder.listFiles((at, name) -> name.startsWith("new-") && name.endsWith(".tmp"));
+        long old = System.currentTimeMillis() - 60 * 60 * 1000;
+        if (left != null) for (File f : left) if (f.lastModified() < old) f.delete();
         File out = File.createTempFile("new-", ".tmp", folder);
         boolean done = false;
         try (InputStream in = r.openInputStream(uri); OutputStream to = new FileOutputStream(out)) {
