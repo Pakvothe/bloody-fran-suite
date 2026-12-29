@@ -1,9 +1,12 @@
 # Bloody Messages
 
-SMS and MMS, as the phone's default messaging app. Part of Bloody Fran Suite (MIT). No ads, no accounts, no internet
-permission.
+**Your SMS, clean and quick.** Copy a code with one tap, answer from the notification, and see at once when something was not sent.
 
-## What it does today
+[Download 0.1.0](https://github.com/Pakvothe/bloody-fran-suite/releases/tag/messages-v0.1.0) · Android 10 or newer · 466 / 734 KB (64 / 32-bit) · [the whole suite](../README.md)
+
+![Conversations, a chat and the light theme. Sample messages](../docs/messages.webp)
+
+## What it does
 
 - Conversations with unread marks, contact names and photos; long press to add the contact, block or delete.
 - Receives SMS and MMS. A message is written to the phone's own message store before anything else happens.
@@ -24,20 +27,16 @@ While it is not the default messaging app it shows the history read only, with o
 
 ## Measured
 
-Version 0.1.0 on a Galaxy S24 Ultra (Android 17):
+Two real phones: a Nokia 1 (Android 10, 32-bit, 1 GB of memory, 480 × 854) and a Galaxy S24 Ultra (Android 17, 1440 × 3120).
 
-| | |
-|---|---|
-| Cold start, median of 5 | 127 ms |
-| Memory of its own | 14 MB |
-| Screen buffers | 22 MB |
-| Services and wake locks after leaving | 0 |
-| Download, 64 / 32 bits | 466 / 734 KB |
+| | Nokia 1 | Galaxy S24 Ultra |
+|---|---|---|
+| Opens in (cold start, median of 5) | 618 ms | 127 ms |
+| Memory: its own + the screen's images | 14 + 3 MB | 14 + 22 MB |
+| Frames drawn while idle | 0 | not measured |
+| Services left after leaving | 0 | 0 |
 
-Measured without permissions, so with no conversations on screen. SMS and receiving MMS were tried on an Android 10 emulator;
-sending an MMS has not been proven with a real carrier.
-
-On a Nokia 1 (Android 10, 32 bits, 1 GB of memory, 480 x 854): cold start in 618 ms (median of 5), 14 MB of its own plus 3 MB of graphics, no frames while idle and no services after leaving. Also without permissions.
+Without permissions, so with no conversations on screen. SMS and receiving MMS were tried on an Android 10 emulator; sending an MMS has not been proven with a real carrier. The picture on the screen adds memory that depends on the phone more than on the app.
 
 ## Permissions
 

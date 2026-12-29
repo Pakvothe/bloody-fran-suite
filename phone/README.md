@@ -1,6 +1,12 @@
 # Bloody Phone
 
-The phone app: calls, recents, contacts and keypad. 407 KB on 64-bit phones, 563 KB on 32-bit ones. Android 10 or newer.
+**Calls, the way a phone should do them.** Recents, contacts and a keypad that finds people as you type, with big clear buttons during a call.
+
+[Download 0.1.1](https://github.com/Pakvothe/bloody-fran-suite/releases/tag/phone-v0.1.1) · Android 10 or newer · 407 / 563 KB (64 / 32-bit) · [the whole suite](../README.md)
+
+![Recents, contacts and the keypad. Sample contacts](../docs/phone.webp)
+
+## What it does
 
 - Becomes the default phone app and shows the calls: incoming full screen or as a notification with Answer and Decline, and the call screen with mute, keypad tones, speaker and Bluetooth, hold, add call, swap, merge and conference.
 - The phone itself keeps ringing: the ringtone, do not disturb and vibration stay as you set them.
@@ -33,16 +39,13 @@ Refuse one and the rest keeps working: without contacts, calls show the number. 
 
 ## Measured
 
-Version 0.1.0 on a Galaxy S24 Ultra (Android 17):
+Two real phones: a Nokia 1 (Android 10, 32-bit, 1 GB of memory, 480 × 854) and a Galaxy S24 Ultra (Android 17, 1440 × 3120).
 
-| | |
-|---|---|
-| Cold start, median of 5 | 147 ms |
-| Memory of its own | 15 MB |
-| Screen buffers | 22 MB |
-| Services and wake locks after leaving | 0 |
-| Download, 64 / 32 bits | 407 / 563 KB |
+| | Nokia 1 | Galaxy S24 Ultra |
+|---|---|---|
+| Opens in (cold start, median of 5) | 741 ms | 147 ms |
+| Memory: its own + the screen's images | 13 + 3 MB | 15 + 22 MB |
+| Frames drawn while idle | 0 | not measured |
+| Services left after leaving | 0 | 0 |
 
-Measured without permissions, so with an empty call list. Calls have been tried only on an Android 10 emulator, simulated.
-
-On a Nokia 1 (Android 10, 32 bits, 1 GB of memory, 480 x 854): cold start in 741 ms (median of 5), 13 MB of its own plus 3 MB of graphics, no frames while idle and no services after leaving. Also without permissions.
+Without permissions, so with an empty list. Calls have been tried only on an Android 10 emulator, simulated. The picture on the screen adds memory that depends on the phone more than on the app.

@@ -1,6 +1,12 @@
 # Bloody Gallery
 
-The photos and videos on the phone. About 410 KB, on Android 10 or newer.
+**Just your photos, quickly.** By date and by album, with sharp zoom, video, crop and rotate. Nothing leaves the phone.
+
+[Download 0.1.1](https://github.com/Pakvothe/bloody-fran-suite/releases/tag/gallery-v0.1.1) · Android 10 or newer · 407 / 403 KB (64 / 32-bit) · [the whole suite](../README.md)
+
+![Photos by date, the viewer and the light theme. Sample pictures](../docs/gallery.webp)
+
+## What it does
 
 - **Photos** by date, with a header per day. Pinch to change the number of columns; a wider screen gets more. The bar on the right jumps through months.
 - **Albums** (folders), with the camera first, sorted by newest, name or size.
@@ -36,18 +42,13 @@ No internet.
 
 ## Measured
 
-Version 0.1.0 on a Galaxy S24 Ultra (Android 17), with a real photo library:
+Two real phones: a Nokia 1 (Android 10, 32-bit, 1 GB of memory, 480 × 854) and a Galaxy S24 Ultra (Android 17, 1440 × 3120).
 
-| | |
-|---|---|
-| Cold start, median of 5 | 156 ms |
-| Memory of its own, after scrolling the photos | 46 MB, 20 MB of them thumbnails at most |
-| Memory of its own, in the background | 20 MB |
-| Screen buffers while scrolling | 151 MB |
-| Fast scrolling | 326 frames, 1 late; 90% ready in 6 ms |
-| Services at rest | 0 |
-| Download, 64 / 32 bits | 407 / 403 KB |
+| | Nokia 1 | Galaxy S24 Ultra |
+|---|---|---|
+| Opens in (cold start, median of 5) | 562 ms | 156 ms |
+| Memory: its own + the screen's images | 19 + 4 MB | 46 + 151 MB |
+| Frames drawn while idle | 0 | not measured |
+| Services left after leaving | 0 | 0 |
 
-The screen buffers depend on the phone, not on the app: this one has a 1440 x 3120 screen, and a small phone needs a fraction of that. The thumbnail cache also shrinks on phones with little memory.
-
-It also runs on a Nokia 1 (Android 10, 32 bits, 1 GB of memory), but only its permission request has been tried there, so it has not been measured.
+The Nokia had 40 sample photos and was measured on opening. The S24 Ultra had a real library and was measured while scrolling: up to 20 MB of its own are thumbnails, and it goes down to 20 MB in the background. Fast scrolling there: 326 frames, 1 late. The picture on the screen adds memory that depends on the phone more than on the app.

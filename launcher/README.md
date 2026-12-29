@@ -1,6 +1,12 @@
 # Bloody Fran Launcher
 
-A home screen for phones and tablets: a big clock, your favorite apps, and a drawer with search. No ads, no accounts, no internet permission. It is the successor of [Fran Launcher](https://github.com/Pakvothe/fran-launcher) and installs next to it, as a different app: try it, then remove the old one. Settings do not carry over.
+**A home screen that gets out of your way.** A big clock, the apps you use most right next to your thumb, and everything else one swipe up. No ads, no accounts, no internet permission.
+
+[Download 2.0.5](https://github.com/Pakvothe/bloody-fran-suite/releases/tag/launcher-v2.0.5) · Android 10 or newer, phones and tablets · 434 / 350 KB (64 / 32-bit) · [the whole suite](../README.md)
+
+![Home, the app drawer and the light theme](../docs/launcher.webp)
+
+## What it does
 
 - **Big clock** with the date and the time of day. Tap the time for alarms, the date for the calendar.
 - **Favorites by usage**: the app you use most sits next to your thumb, with a bigger name. It shows today's screen time and a notification count, and does not reshuffle for small differences. Or keep your own order: long-press a favorite to move it.
@@ -27,21 +33,21 @@ Android 10 or newer. It takes its starting favorites and its work apps from what
 
 ## Measured
 
-Version 2.0 on a Galaxy S24 Ultra (Android 17, 1440×3120, 80 icons or so), installed next to the home screen in use:
+Two real phones: a Nokia 1 (Android 10, 32-bit, 1 GB of memory, 480 × 854, 28 apps) and a Galaxy S24 Ultra (Android 17, 1440 × 3120, about 80 icons).
 
-| | |
-|---|---|
-| Cold start, median of 7 | 149 ms (first frame 27 ms after the activity starts). 185 ms right after installing, with the welcome open |
-| Total memory (PSS) | 92-102 MB once settled at rest, 129-138 MB right after using the drawer |
-| of which graphics | 66-103 MB: full-screen buffers and textures of a very large screen |
-| Native and Java heap | 15 and 3 MB at rest |
-| Screen redraws while idle | 0 (the clock once a minute, one short animation when rest mode starts) |
-| Services, alarms and wake locks of its own | none; the notification listener runs only if you grant it |
-| APK, 64 / 32-bit | 434 / 350 KB |
+| | Nokia 1 | Galaxy S24 Ultra |
+|---|---|---|
+| Opens in (cold start, median) | 559 ms | 149 ms |
+| Memory: its own + the screen's images | 23 + 5 MB | about 26 + 66 MB at rest |
+| Screen redraws while idle | the clock, once a minute | the clock, once a minute |
+| Services, alarms and wake locks of its own | none | none |
 
-**The high numbers come from the S24 Ultra**: its screen is huge and it has memory to spare, so Android keeps big buffers for whatever is on screen. The same launcher on a small phone should need a fraction of that; it is built to run well on any phone with Android 10 or newer, including modest ones.
+The large number on the S24 Ultra is its screen: Android keeps several full-size images of whatever is on it. Right after using the drawer the total there was 129 to 138 MB. The notification listener runs only if you grant it. Battery use over a day has not been measured. The Nokia numbers are from 2.0.4 and those of the S24 Ultra from 2.0.
 
-Against Fran Launcher 1.1, on the same phone: each restarted, then the same tour (open the drawer, scroll it, go back, twice), one run each:
+<details>
+<summary>Against Fran Launcher 1.1, search speed and what each version improved</summary>
+
+On the S24 Ultra: each restarted, then the same tour (open the drawer, scroll it, go back, twice), one run each:
 
 | | 2.0.2 | 2.0.1 | 1.1 |
 |---|---|---|---|
@@ -78,6 +84,8 @@ On a Nokia 1 (28 apps, Android 10, 32 bits, 1 GB of memory, 480 x 854): version 
 
 Cold start of 2.0.4: 559 ms (median of 5; 826 in 2.0.3). The first tour right after a cold start had 10 slow frames of 263. Up to 2.0.3 every start opened the files of all the installed apps just to read their names: 64 MB in total here, now 21.
 
+</details>
+
 ## Code
 
 - `core/launcher.blood`: name folding and A-Z order, search, the order of favorites by use, and the lossless packing of icons (a QOI stream). `bloody_call` ops are documented at the top of the file.
@@ -95,5 +103,7 @@ launcher/test/fakeapps.sh 200   # an APK with 200 entries, to try long lists on 
 ```
 
 ## Credits and license
+
+It is the successor of [Fran Launcher](https://github.com/Pakvothe/fran-launcher) and installs next to it, as a different app: try it, then remove the old one. Settings do not carry over.
 
 MIT, see [LICENSE](../LICENSE). The [Outfit](https://github.com/Outfitio/Outfit-Fonts) font is under the SIL Open Font License, included in [res/raw/ofl.txt](res/raw/ofl.txt). Menus use the suite's Inter ([common/FONTS-LICENSE.txt](../common/FONTS-LICENSE.txt)).

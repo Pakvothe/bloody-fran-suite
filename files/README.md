@@ -1,6 +1,12 @@
 # Bloody Files
 
-A file manager. 379 KB on 64-bit phones, 443 KB on 32-bit ones. No internet access.
+**Find it, move it, zip it, or see what is eating your space.** A complete file manager that is careful with what is yours, without internet access.
+
+[Download 0.1.1](https://github.com/Pakvothe/bloody-fran-suite/releases/tag/files-v0.1.1) · Android 10 or newer · 379 / 443 KB (64 / 32-bit) · [the whole suite](../README.md)
+
+![The first screen, a folder and the light theme](../docs/files.webp)
+
+## What it does
 
 - The first screen shows how full internal storage, SD cards and USB drives are, with shortcuts to the usual folders.
 - Folders first; sorted by name, date, size or type, either way. Names sort as people read them: `file2` before `file10`, accents and case ignored.
@@ -39,17 +45,13 @@ Other apps get to read a file only when you open or share it, through a read-onl
 
 ## Measured
 
-Version 0.1.0 on a Galaxy S24 Ultra (Android 17), on its first screen, before files access is granted:
+Two real phones: a Nokia 1 (Android 10, 32-bit, 1 GB of memory, 480 × 854) and a Galaxy S24 Ultra (Android 17, 1440 × 3120).
 
-| | |
-|---|---|
-| Cold start, median of 5 | 144 ms |
-| Memory of its own | 17 MB |
-| Screen buffers | 22 MB |
-| Frames drawn while idle | 0 |
-| Services at rest | 0 |
-| Download, 64 / 32 bits | 379 / 443 KB |
+| | Nokia 1 | Galaxy S24 Ultra |
+|---|---|---|
+| Opens in (cold start, median of 5) | 591 ms | 144 ms |
+| Memory: its own + the screen's images | 12 + 3 MB | 17 + 22 MB |
+| Frames drawn while idle | 0 | 0 |
+| Services left after leaving | 0 | 0 |
 
-The screen buffers depend on the phone, not on the app: this one has a 1440 x 3120 screen, and a small phone needs a fraction of that.
-
-On a Nokia 1 (Android 10, 32 bits, 1 GB of memory, 480 x 854): cold start in 591 ms (median of 5), 12 MB of its own plus 3 MB of graphics, no frames while idle and no services after leaving. Also before files access is granted.
+On its first screen, before giving it access to the files. The picture on the screen adds memory that depends on the phone more than on the app.

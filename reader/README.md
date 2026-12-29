@@ -1,6 +1,12 @@
 # Bloody Reader
 
-EPUB and PDF books. 458 KB on 64-bit phones, 894 KB on 32-bit ones. Android 10 or newer.
+**Open the book and read.** EPUB and PDF, your page always kept, dark pages for the night, and no store trying to sell you the next one.
+
+[Download 0.1.0](https://github.com/Pakvothe/bloody-fran-suite/releases/tag/reader-v0.1.0) · Android 10 or newer · 458 / 894 KB (64 / 32-bit) · [the whole suite](../README.md)
+
+![The shelf, a page at night and by day. Sample books](../docs/reader.webp)
+
+## What it does
 
 - A shelf with covers; the last book is on top and opens by itself when you come back.
 - EPUB: serif or sans, text size, margins, line spacing, justification with hyphenation. Contents, footnotes and links with a way back, search, pictures.
@@ -17,19 +23,16 @@ Protected (DRM) books are not opened. Not there yet: page turning animations, hi
 
 ## Measured
 
-Version 0.1.0 on a Galaxy S24 Ultra (Android 17):
+Two real phones: a Nokia 1 (Android 10, 32-bit, 1 GB of memory, 480 × 854) and a Galaxy S24 Ultra (Android 17, 1440 × 3120).
 
-| | |
-|---|---|
-| Cold start, median of 5 | 129 ms |
-| Memory of its own | 13 MB |
-| Screen buffers | 22 MB |
-| Services and wake locks after leaving | 0 |
-| Download, 64 / 32 bits | 458 / 894 KB |
+| | Nokia 1 | Galaxy S24 Ultra |
+|---|---|---|
+| Opens in (cold start, median of 5) | 513 ms | 129 ms |
+| Memory: its own + the screen's images | 13 + 3 MB | 13 + 22 MB |
+| Frames drawn while idle | 0 | not measured |
+| Services left after leaving | 0 | 0 |
 
-Measured on an empty shelf; an open book, above all a scanned PDF, takes more.
-
-On a Nokia 1 (Android 10, 32 bits, 1 GB of memory, 480 x 854): cold start in 513 ms (median of 5), 13 MB of its own plus 3 MB of graphics, no frames while idle and no services after leaving. Also with an empty shelf.
+With an empty shelf; an open book, above all a scanned PDF, takes more. The picture on the screen adds memory that depends on the phone more than on the app.
 
 ## Permissions
 

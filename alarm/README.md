@@ -1,6 +1,12 @@
 # Bloody Alarm
 
-Alarms, timers, stopwatch and world clock. About 360 KB on 64-bit phones, 490 KB on 32-bit ones. Nothing runs while nothing rings.
+**Alarms, timers, stopwatch and world clock in one light app.** Nothing runs until something has to ring.
+
+[Download 0.1.1](https://github.com/Pakvothe/bloody-fran-suite/releases/tag/alarm-v0.1.1) · Android 10 or newer · 362 / 490 KB (64 / 32-bit) · [the whole suite](../README.md)
+
+![Alarms, a timer and the light theme](../docs/alarm.webp)
+
+## What it does
 
 - **Alarms**: once or on chosen weekdays, with a label, any alarm sound or silence, vibration, volume that rises over 40 seconds and a snooze of 1 to 30 minutes. The list says how long until each one rings. A repeating alarm can skip just its next ring. Deleting can be undone.
 - **Ringing**: a full screen over the lock screen (a banner while you are using the phone, gone while that screen is in front) with big Stop and Snooze buttons; the volume keys snooze. If nobody answers in 10 minutes it goes quiet and leaves a "missed alarm" notification. During a call it vibrates and plays softly. If the chosen sound cannot be played it uses the default one, and if that fails too it beeps. Things that ring together share one screen.
@@ -35,17 +41,13 @@ No internet, storage, contacts or phone permissions. The app warns on screen, wi
 
 ## Measured
 
-Version 0.1.0 on a Galaxy S24 Ultra (Android 17), with no alarm set:
+Two real phones: a Nokia 1 (Android 10, 32-bit, 1 GB of memory, 480 × 854) and a Galaxy S24 Ultra (Android 17, 1440 × 3120).
 
-| | |
-|---|---|
-| Cold start, median of 5 | 120 ms |
-| Memory of its own | 15 MB |
-| Screen buffers | 41 MB |
-| Frames drawn while idle | 0 |
-| Services and wake locks when nothing rings | 0 |
-| Download, 64 / 32 bits | 362 / 490 KB |
+| | Nokia 1 | Galaxy S24 Ultra |
+|---|---|---|
+| Opens in (cold start, median of 5) | 640 ms | 120 ms |
+| Memory: its own + the screen's images | 17 + 4 MB | 15 + 41 MB |
+| Frames drawn while idle | 0 | 0 |
+| Services left after leaving | 0 | 0 |
 
-The screen buffers depend on the phone, not on the app: this one has a 1440 x 3120 screen, and a small phone needs a fraction of that.
-
-On a Nokia 1 (Android 10, 32 bits, 1 GB of memory, 480 x 854): cold start in 640 ms (median of 5), 17 MB of its own plus 4 MB of graphics, no frames while idle and no services after leaving.
+With no alarm set. The picture on the screen adds memory that depends on the phone more than on the app.

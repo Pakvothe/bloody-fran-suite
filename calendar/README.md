@@ -1,6 +1,12 @@
 # Bloody Calendar
 
-A light view of the calendars already on the phone. Accounts, syncing and invitations stay with the system: the app has no account and no network. The APK is 423 KB on 64-bit phones and 579 KB on 32-bit ones.
+**Your week at a glance, without another account.** It shows the calendars already on your phone, Google included, and lets the system do the syncing.
+
+[Download 0.1.0](https://github.com/Pakvothe/bloody-fran-suite/releases/tag/calendar-v0.1.0) · Android 10 or newer · 423 / 579 KB (64 / 32-bit) · [the whole suite](../README.md)
+
+![Week, month and agenda](../docs/calendar.webp)
+
+## What it does
 
 - Agenda (scrolls on without end), day, week and month. Swipe to change period, "Today" to come back, tap the title to jump to a date. On wide screens the month and its list are side by side.
 - An event shows its time, place (opens in maps), description with links, calendar, guests and reminders, with a "Join" button for Meet, Zoom and Teams links. Invitations can be answered.
@@ -40,21 +46,16 @@ Closed, the app does nothing. With the widget, the system wakes it when the cale
 
 ## Measured
 
-Version 0.1.0 on a Galaxy S24 Ultra (Android 17), with a full Google calendar:
+Two real phones: a Nokia 1 (Android 10, 32-bit, 1 GB of memory, 480 × 854) and a Galaxy S24 Ultra (Android 17, 1440 × 3120).
 
-| | |
-|---|---|
-| Cold start, median of 5 | 176 ms |
-| Memory of its own | 21 MB |
-| Screen buffers | 78 MB |
-| Scrolling the agenda | 1 late frame in 234 |
-| Frames drawn while idle | 0 |
-| Services at rest | 0 |
-| Download, 64 / 32 bits | 423 / 579 KB |
+| | Nokia 1 | Galaxy S24 Ultra |
+|---|---|---|
+| Opens in (cold start, median of 5) | 540 ms | 176 ms |
+| Memory: its own + the screen's images | 17 + 3 MB | 21 + 78 MB |
+| Frames drawn while idle | 0 | 0 |
+| Services left after leaving | 0 | 0 |
 
-The screen buffers depend on the phone, not on the app: this one has a 1440 x 3120 screen, and a small phone needs a fraction of that.
-
-It also runs on a Nokia 1 (Android 10, 32 bits, 1 GB of memory), but only its permission request has been tried there, so it has not been measured.
+The S24 Ultra had a full Google calendar and showed 1 late frame in 234 while scrolling the agenda. The Nokia had no events. The picture on the screen adds memory that depends on the phone more than on the app.
 
 ## Code
 
