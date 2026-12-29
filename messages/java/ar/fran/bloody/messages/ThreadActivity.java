@@ -448,7 +448,7 @@ public final class ThreadActivity extends Screen {
             remove.setImageDrawable(Ui.icon(this, ar.fran.bloody.R.drawable.b_close, ar.fran.bloody.R.color.text, 16));
             FrameLayout.LayoutParams l = new FrameLayout.LayoutParams(dp(48), dp(48), Gravity.TOP | Gravity.END);
             box.addView(remove, l);
-            LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(dp(96), dp(72));
+            LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(dp(108), dp(72));
             p.setMarginEnd(dp(8));
             stripHolder.addView(box, p);
         }
@@ -471,6 +471,7 @@ public final class ThreadActivity extends Screen {
         field.setText("");
         attachments.clear();
         strip();
+        count();
         Drafts.set(this, who, Store.addresses(to), "", new ArrayList<>());
         toEnd = true;
         upper = Long.MAX_VALUE;
