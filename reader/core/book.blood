@@ -1,0 +1,529 @@
+/// The files around the chapters: container, package, table of contents, protection, encodings and search.
+namespace reader
+
+priv const MAX_MANIFEST: u64 = 20000
+priv const MAX_SPINE: u64 = 5000
+priv const MAX_TOC: u64 = 5000
+priv const MAX_QUERY: u64 = 100
+priv const MAX_HITS: u64 = 200
+
+priv struct Target {
+    external: bool = false
+    path: str
+    fragment: str
+}
+
+/// One line without tabs, breaks or doubled spaces, at most `max` characters.
+priv fn flat(s: str, max: u64) -> str {
+    let out: str = ""
+    let used: u64 = 0
+    let space: bool = false
+    for c in s.chars() {
+        if c <= 32 {
+            space = used > 0
+            continue
+        }
+        if used >= max { break }
+        if space {
+            out.push(" ")
+            used += 1
+            space = false
+        }
+        std.text.push_scalar(mut out, c)
+        used += 1
+    }
+    out
+}
+
+priv fn hex_value(c: u8) -> u8 {
+    if c >= '0' && c <= '9' { return c - '0' }
+    let l: u8 = lower(c)
+    if l >= 'a' && l <= 'f' { l - 'a' + 10 } else { 255 }
+}
+
+priv fn unpercent(s: str) -> str {
+    let b: std.bytes.Bytes = std.bytes.Bytes.with_capacity(s.len())
+    let i: u64 = 0
+    while i < s.len() {
+        let c: u8 = s.byte(i)
+        if c == '%' && i + 2 < s.len() && hex_value(s.byte(i + 1)) < 16 && hex_value(s.byte(i + 2)) < 16 {
+            b.push_byte(hex_value(s.byte(i + 1)) * 16 + hex_value(s.byte(i + 2)))
+            i += 3
+        } else {
+            b.push_byte(c)
+            i += 1
+        }
+    }
+    std.bytes.Bytes.into_str_lossy(move b)
+}
+
+/// The entry `href` names, seen from the file `base`. An empty path: not something inside the book.
+priv fn resolve(base: str, href: str) -> Target {
+    let none: Target = Target { path: "", fragment: "" }
+    let h: str = std.text.trim(href.clone())
+    if h.is_empty() || h.len() > 2000 { return none }
+    let hash: u64 = h.find("#") catch { _ => h.len() }
+    let fragment: str = if hash < h.len() { unpercent(h[hash + 1..h.len()].clone()) } else { "" }
+    let link: str = h[0..hash].clone()
+    let query: u64 = link.find("?") catch { _ => link.len() }
+    link = link[0..query].clone()
+    // A colon before the first slash is a scheme.
+    let colon: u64 = link.find(":") catch { _ => link.len() }
+    let slash: u64 = link.find("/") catch { _ => link.len() }
+    if colon < slash {
+        let l: str = lowered(link)
+        let out: bool = l.starts_with("http:") || l.starts_with("https:") || l.starts_with("mailto:")
+        return Target { external: out, path: "", fragment: "" }
+    }
+    link = unpercent(link)
+    if link.is_empty() { return Target { path: base.clone(), fragment: flat(fragment, 200) } }
+    if link.starts_with("/") || link.contains("\\") { return none }
+    for i in 0..link.len() {
+        if link.byte(i) < 32 { return none }
+    }
+    let parts: Vec<str> = []
+    for part in base.split("/") { parts.push(part.clone()) }
+    let _ = parts.pop() catch { _ => "" }
+    for part in link.split("/") {
+        if part.is_empty() || part == "." { continue }
+        if part == ".." {
+            if parts.is_empty() { return none }
+            let _ = parts.pop() catch { _ => "" }
+        } else {
+            if parts.len() >= 32 { return none }
+            parts.push(part.clone())
+        }
+    }
+    Target { path: std.text.join(parts, "/"), fragment: flat(fragment, 200) }
+}
+
+priv fn record(mut out: std.bytes.Bytes, kind: str, value: str) {
+    out.push_str(kind)
+    out.push_byte('\t')
+    out.push_str(value)
+    out.push_byte('\n')
+}
+
+/// Where the package is, from `META-INF/container.xml`.
+priv fn container(d: [u8]) -> str {
+    let at: u64 = 0
+    while at < d.len() {
+        if next_tok(d, mut at) is .Open { name, attrs, .. } {
+            if name == "rootfile" {
+                let path: str = attr(attrs.view_of(), "full-path")
+                if !path.is_empty() { return resolve("", path).path.clone() }
+            }
+        }
+    }
+    ""
+}
+
+priv struct Item {
+    id: str
+    path: str
+    kind: str
+    properties: str
+}
+
+/// The text of an element, up to its end tag.
+priv fn inner(d: [u8], mut at: u64, end: str) -> str {
+    let out: str = ""
+    while at < d.len() {
+        match next_tok(d, mut at) {
+            .Text { from, to } => if out.len() < 2000 { out.push(decoded(d, from, std.num.min(to, from + 4000))) },
+            .Raw { from, to } => if out.len() < 2000 { out.push(text_of(d, from, std.num.min(to, from + 4000))) },
+            .Close { name } => if name == end { break },
+            // Markup inside a heading or a label is kept as spaces.
+            .Open { .. } => if out.len() < 2000 { out.push(" ") },
+            .Skip => {},
+            .Done => break,
+        }
+    }
+    flat(out, 300)
+}
+
+priv fn item_at(items: [Item], id: str) -> Option<u64> {
+    let low: u64 = 0
+    let high: u64 = items.len()
+    while low < high {
+        let mid: u64 = (low + high) / 2
+        if items[mid].id < id { low = mid + 1 } else { high = mid }
+    }
+    if low < items.len() && items[low].id == id { .Some(low) } else { .None }
+}
+
+/// The package: title, author, language, direction, cover, contents and reading order.
+priv fn package_of(path: str, d: [u8]) -> std.bytes.Bytes {
+    let items: Vec<Item> = []
+    let order: Vec<str> = []
+    let linear: Vec<bool> = []
+    let title: str = ""
+    let author: str = ""
+    let lang: str = ""
+    let cover_id: str = ""
+    let toc_id: str = ""
+    let rtl: bool = false
+    let at: u64 = 0
+    while at < d.len() {
+        if next_tok(d, mut at) is .Open { name, attrs, closed } {
+            let a: [Attr] = attrs.view_of()
+            match name {
+                "title" => if !closed {
+                    let t: str = inner(d, mut at, "title")
+                    if title.is_empty() { title = t }
+                },
+                "creator" => if !closed {
+                    let t: str = inner(d, mut at, "creator")
+                    if author.is_empty() { author = t } else if !t.is_empty() && author.len() < 200 {
+                        author.push(", ")
+                        author.push(t)
+                    }
+                },
+                "language" => if !closed {
+                    let t: str = inner(d, mut at, "language")
+                    if lang.is_empty() { lang = t }
+                },
+                "meta" => if attr(a, "name") == "cover" { cover_id = attr(a, "content") },
+                "item" => {
+                    let href: str = attr(a, "href")
+                    let r: Target = resolve(path, href)
+                    if !r.path.is_empty() && items.len() < MAX_MANIFEST {
+                        items.push(Item { id: attr(a, "id"), path: r.path.clone(), kind: attr(a, "media-type"), properties: attr(a, "properties") })
+                    }
+                },
+                "spine" => {
+                    toc_id = attr(a, "toc")
+                    rtl = attr(a, "page-progression-direction") == "rtl"
+                },
+                "itemref" => if order.len() < MAX_SPINE {
+                    order.push(attr(a, "idref"))
+                    linear.push(attr(a, "linear") != "no")
+                },
+                _ => {},
+            }
+        }
+    }
+    items.sort_by { (x: Item, y: Item) -> Ordering => x.id.cmp(y.id) }
+    let nav: str = ""
+    let ncx: str = ""
+    let cover: str = ""
+    let guess: str = ""
+    for item in items {
+        let words: str = " ${item.properties} "
+        if words.contains(" nav ") { nav = item.path.clone() }
+        if words.contains(" cover-image ") { cover = item.path.clone() }
+        if item.kind == "application/x-dtbncx+xml" && ncx.is_empty() { ncx = item.path.clone() }
+        if guess.is_empty() && item.kind.starts_with("image/") && (lowered(item.id).contains("cover") || lowered(item.path).contains("cover")) {
+            guess = item.path.clone()
+        }
+    }
+    if item_at(items.view_of(), toc_id) is .Some(i) { ncx = items[i].path.clone() }
+    if cover.is_empty() {
+        if item_at(items.view_of(), cover_id) is .Some(i) {
+            if items[i].kind.starts_with("image/") { cover = items[i].path.clone() }
+        }
+    }
+    if cover.is_empty() { cover = guess }
+    let out: std.bytes.Bytes = std.bytes.Bytes.new()
+    record(mut out, "t", title)
+    record(mut out, "c", author)
+    record(mut out, "l", flat(lang, 20))
+    record(mut out, "d", if rtl { "rtl" } else { "ltr" })
+    record(mut out, "v", cover)
+    record(mut out, "n", nav)
+    record(mut out, "x", ncx)
+    for i in 0..order.len() {
+        if item_at(items.view_of(), order[i]) is .Some(k) {
+            out.push_str("s\t")
+            out.push_str(items[k].path)
+            out.push_str(if linear[i] { "\t1\n" } else { "\t0\n" })
+        }
+    }
+    out
+}
+
+priv fn entry(mut out: std.bytes.Bytes, depth: u64, title: str, to: Target) {
+    out.push_u64(std.num.clamp(depth, 1, 8) - 1)
+    out.push_byte('\t')
+    out.push_str(title)
+    out.push_byte('\t')
+    out.push_str(to.path)
+    out.push_byte('\t')
+    out.push_str(to.fragment)
+    out.push_byte('\n')
+}
+
+/// The table of contents, from an EPUB 3 nav document or an EPUB 2 NCX.
+priv fn contents(path: str, d: [u8]) -> std.bytes.Bytes {
+    let out: std.bytes.Bytes = std.bytes.Bytes.new()
+    let count: u64 = 0
+    // NCX
+    let depth: u64 = 0
+    let label: str = ""
+    // Nav
+    let in_nav: bool = false
+    let found: bool = false
+    let lists: u64 = 0
+    let ncx: bool = false
+    let at: u64 = 0
+    while at < d.len() && count < MAX_TOC {
+        match next_tok(d, mut at) {
+            .Open { name, attrs, closed } => {
+                let a: [Attr] = attrs.view_of()
+                match name {
+                    "navmap" => ncx = true,
+                    "navpoint" => depth += 1,
+                    "text" => if ncx && !closed { label = inner(d, mut at, "text") },
+                    "content" => if ncx && depth > 0 {
+                        let r: Target = resolve(path, attr(a, "src"))
+                        if !r.path.is_empty() && !label.is_empty() {
+                            entry(mut out, depth, label, r)
+                            count += 1
+                        }
+                        label = ""
+                    },
+                    "nav" => {
+                        let words: str = " ${attr(a, "epub:type")} "
+                        in_nav = !found && (words.contains(" toc ") || attr(a, "role") == "doc-toc")
+                    },
+                    "ol" => if in_nav { lists += 1 },
+                    "a" => if in_nav && !closed {
+                        let href: str = attr(a, "href")
+                        let t: str = inner(d, mut at, "a")
+                        let r: Target = resolve(path, href)
+                        if !r.path.is_empty() && !t.is_empty() {
+                            entry(mut out, lists, t, r)
+                            count += 1
+                            found = true
+                        }
+                    },
+                    _ => {},
+                }
+            },
+            .Close { name } => {
+                if name == "navpoint" && depth > 0 { depth -= 1 }
+                if name == "ol" && lists > 0 { lists -= 1 }
+                if name == "nav" { in_nav = false }
+            },
+            .Text { .. } | .Raw { .. } | .Skip | .Done => {},
+        }
+    }
+    out
+}
+
+/// The stylesheets an XHTML document links, one per line. Java passes only its head.
+priv fn stylesheets(path: str, d: [u8]) -> std.bytes.Bytes {
+    let out: std.bytes.Bytes = std.bytes.Bytes.new()
+    let at: u64 = 0
+    let count: u64 = 0
+    while at < d.len() && count < 16 {
+        if next_tok(d, mut at) is .Open { name, attrs, .. } {
+            if name == "link" && lowered(attr(attrs.view_of(), "rel")) == "stylesheet" {
+                let href: str = attr(attrs.view_of(), "href")
+                let r: Target = resolve(path, href)
+                if !r.path.is_empty() {
+                    out.push_str(r.path)
+                    out.push_byte('\n')
+                    count += 1
+                }
+            }
+            if name == "body" { break }
+        }
+    }
+    out
+}
+
+/// `open`, `fonts` (only the fonts are scrambled, which is not protection) or `protected`.
+priv fn protection(d: [u8]) -> str {
+    let fonts: bool = false
+    let at: u64 = 0
+    while at < d.len() {
+        if next_tok(d, mut at) is .Open { name, attrs, .. } {
+            if name == "encryptionmethod" {
+                let a: str = attr(attrs.view_of(), "algorithm")
+                if a != "http://www.idpf.org/2008/embedding" && a != "http://ns.adobe.com/pdf/enc#RC" { return "protected" }
+                fonts = true
+            }
+        }
+    }
+    if fonts { "fonts" } else { "open" }
+}
+
+/// The value after `key=` in the first bytes, lowercase.
+priv fn declared(head: [u8], key: str) -> str {
+    let at: u64 = seek(head, 0, key)
+    if at >= head.len() { return "" }
+    at += key.len()
+    while at < head.len() && (head[at] == '"' || head[at] == '\'' || head[at] == ' ') { at += 1 }
+    let end: u64 = at
+    while end < head.len() && end - at < 40 && head[end] != '"' && head[end] != '\'' && head[end] != ' ' && head[end] != ';'
+        && head[end] != '>' && head[end] != '/' && head[end] != '?' { end += 1 }
+    name_of(head, at, end)
+}
+
+priv fn is_utf8(d: [u8]) -> bool {
+    std.bytes.validate_utf8(d) catch { _ => return false }
+    true
+}
+
+/// How to decode a document: byte order mark, declaration, meta tag, then whether it is valid UTF-8.
+/// `utf-8` means it can be used as it is; `utf-8-lossy` that it says UTF-8 and is not quite.
+priv fn encoding(d: [u8]) -> str {
+    if d.len() >= 2 && d[0] == 0xFF && d[1] == 0xFE { return "utf-16le" }
+    if d.len() >= 2 && d[0] == 0xFE && d[1] == 0xFF { return "utf-16be" }
+    let bom: bool = d.len() >= 3 && d[0] == 0xEF && d[1] == 0xBB && d[2] == 0xBF
+    let head: [u8] = d[0..std.num.min(d.len(), 1024)]
+    let label: str = ""
+    if !bom {
+        label = declared(head, "encoding=")
+        if label.is_empty() { label = declared(head, "charset=") }
+    }
+    if label.is_empty() || label == "utf-8" || label == "utf8" || label.starts_with("utf-16") {
+        if is_utf8(d) { return "utf-8" }
+        if label.is_empty() && !bom { return "windows-1252" }
+        return "utf-8-lossy"
+    }
+    label
+}
+
+// Search
+
+/// A letter without case or accent; 0 for what a search does not see.
+priv fn fold(c: u32) -> u32 {
+    if c < 128 {
+        if c >= 65 && c <= 90 { return c + 32 }
+        if c == 10 || c == 9 || c == 13 { return 32 }
+        return c
+    }
+    if c == 0xAD || (c >= 0x300 && c <= 0x36F) { return 0 }
+    if c == 0xA0 || c == 0x2003 { return 32 }
+    if c == 0x2018 || c == 0x2019 { return 39 }
+    if c == 0x201C || c == 0x201D { return 34 }
+    if c >= 0xC0 && c <= 0xFF {
+        let l: u32 = if c < 0xE0 && c != 0xD7 && c != 0xDF { c + 32 } else { c }
+        return match l {
+            224 | 225 | 226 | 227 | 228 | 229 => 97,
+            231 => 99,
+            232 | 233 | 234 | 235 => 101,
+            236 | 237 | 238 | 239 => 105,
+            241 => 110,
+            242 | 243 | 244 | 245 | 246 | 248 => 111,
+            249 | 250 | 251 | 252 => 117,
+            253 | 255 => 121,
+            _ => l,
+        }
+    }
+    // Latin Extended-A comes in pairs of capital and small; the letter is what they look like without the mark.
+    if c >= 0x100 && c <= 0x17F {
+        let plain: str = "aaaaaaccccccccddddeeeeeeeeeegggggggghhhhiiiiiiiiiiiijjkkklllllllllllnnnnnnnnnoooooooorrrrrrssssssssttttttuuuuuuuuuuuuwwyyyzzzzzzs"
+        return plain.byte((c - 0x100).to_u64()).to_u32()
+    }
+    if c >= 0x391 && c <= 0x3A9 { return c + 32 }
+    if c >= 0x410 && c <= 0x42F { return c + 32 }
+    if c == 0x401 || c == 0x451 { return 0x435 }
+    c
+}
+
+/// Where `query` appears in a chapter: `position\tlength\tbefore\tfound\tafter` per line.
+priv fn search(c: Chapter, query: str) -> std.bytes.Bytes {
+    let needle: Vec<u32> = []
+    for q in query.chars() {
+        let f: u32 = fold(q)
+        if f != 0 && needle.len() < MAX_QUERY { needle.push(f) }
+    }
+    let out: std.bytes.Bytes = std.bytes.Bytes.new()
+    let n: u64 = needle.len()
+    if n == 0 { return out }
+    // Knuth, Morris and Pratt: one pass, whatever the book repeats.
+    let back: Vec<u64> = []
+    back.push(0)
+    let k: u64 = 0
+    for i in 1..n {
+        while k > 0 && needle[i] != needle[k] { k = back[k - 1] }
+        if needle[i] == needle[k] { k += 1 }
+        back.push(k)
+    }
+    let text: str = c.text.to_str() catch { _ => return out }
+    let scalars: Vec<u32> = []
+    for scalar in text.chars() {
+        let one: u32 = scalar
+        scalars.push(one)
+    }
+    // The positions of the last `n` characters seen, to know where a match began.
+    let starts: Vec<u64> = []
+    for i in 0..n { starts.push(0) }
+    let units: u64 = 0
+    let seen: u64 = 0
+    let hits: u64 = 0
+    k = 0
+    for i in 0..scalars.len() {
+        let f: u32 = fold(scalars[i])
+        let width: u64 = if scalars[i] >= 0x10000 { 2 } else { 1 }
+        if f != 0 {
+            starts[seen % n] = i * 4294967296 + units
+            seen += 1
+            while k > 0 && f != needle[k] { k = back[k - 1] }
+            if f == needle[k] { k += 1 }
+            if k == n {
+                let start: u64 = starts[(seen - n) % n]
+                let first: u64 = start / 4294967296
+                let at: u64 = start % 4294967296
+                out.push_u64(at)
+                out.push_byte('\t')
+                out.push_u64(units + width - at)
+                out.push_byte('\t')
+                excerpt(mut out, scalars.view_of(), if first > 40 { first - 40 } else { 0 }, first)
+                out.push_byte('\t')
+                excerpt(mut out, scalars.view_of(), first, i + 1)
+                out.push_byte('\t')
+                excerpt(mut out, scalars.view_of(), i + 1, std.num.min(scalars.len(), i + 61))
+                out.push_byte('\n')
+                hits += 1
+                if hits >= MAX_HITS { break }
+                k = 0
+            }
+        }
+        units += width
+    }
+    out
+}
+
+priv fn excerpt(mut out: std.bytes.Bytes, scalars: [u32], from: u64, to: u64) {
+    for i in from..to {
+        let c: u32 = scalars[i]
+        let _ = out.push_scalar(if c < 32 || c == 0xFFFC || c == 0x2003 { 32 } else { c })
+    }
+}
+
+/// Where a saved position is now: at `offset` if the snippet is still there, else at the nearest place it appears.
+/// Positions and the answer count UTF-16 units.
+priv fn relocate(offset: u64, snippet: str, text: str) -> u64 {
+    if snippet.is_empty() { return offset }
+    let units: u64 = 0
+    let at: u64 = 0
+    let best: u64 = offset
+    let distance: u64 = 0xFFFFFFFF
+    let first: u8 = snippet.byte(0)
+    for c in text.chars() {
+        let width: u64 = if c >= 0x80 { if c >= 0x800 { if c >= 0x10000 { 4 } else { 3 } } else { 2 } } else { 1 }
+        if (c >= 0x80 || c.to_u8() == first) && at + snippet.len() <= text.len() {
+            let matches: bool = true
+            for i in 0..snippet.len() {
+                if text.byte(at + i) != snippet.byte(i) {
+                    matches = false
+                    break
+                }
+            }
+            if matches {
+                let d: u64 = if units > offset { units - offset } else { offset - units }
+                if d < distance {
+                    distance = d
+                    best = units
+                }
+            }
+        }
+        at += width
+        units += if c >= 0x10000 { 2 } else { 1 }
+    }
+    best
+}

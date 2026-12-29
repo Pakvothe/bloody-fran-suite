@@ -1,0 +1,294 @@
+/// The small part of CSS that changes how a book reads. Selectors: element, `.class`, `element.class`, `#id` and comma
+/// lists; anything else is ignored whole, since applying part of a rule is worse than not applying it.
+namespace reader
+
+priv const MAX_RULES: u64 = 5000
+priv const UNSET: i64 = -1000000
+
+/// Lengths are hundredths of an em, sizes percent, flags 0 or 1.
+@derive(Copy) priv struct Decl {
+    align: i64 = -1000000
+    indent: i64 = -1000000
+    left: i64 = -1000000
+    right: i64 = -1000000
+    before: i64 = -1000000
+    after: i64 = -1000000
+    size: i64 = -1000000
+    italic: i64 = -1000000
+    bold: i64 = -1000000
+    underline: i64 = -1000000
+    strike: i64 = -1000000
+    sup: i64 = -1000000
+    sub: i64 = -1000000
+    caps: i64 = -1000000
+    pre: i64 = -1000000
+    hidden: i64 = -1000000
+    break_before: i64 = -1000000
+    break_after: i64 = -1000000
+    rtl: i64 = -1000000
+    nohyphen: i64 = -1000000
+}
+
+priv struct Rule {
+    selector: str
+    decl: Decl
+}
+
+priv fn pick(old: i64, new: i64) -> i64 { if new == UNSET { old } else { new } }
+
+priv fn merged(a: Decl, b: Decl) -> Decl {
+    Decl {
+        align: pick(a.align, b.align), indent: pick(a.indent, b.indent), left: pick(a.left, b.left),
+        right: pick(a.right, b.right), before: pick(a.before, b.before), after: pick(a.after, b.after),
+        size: pick(a.size, b.size), italic: pick(a.italic, b.italic), bold: pick(a.bold, b.bold),
+        underline: pick(a.underline, b.underline), strike: pick(a.strike, b.strike), sup: pick(a.sup, b.sup),
+        sub: pick(a.sub, b.sub), caps: pick(a.caps, b.caps), pre: pick(a.pre, b.pre), hidden: pick(a.hidden, b.hidden),
+        break_before: pick(a.break_before, b.break_before), break_after: pick(a.break_after, b.break_after),
+        rtl: pick(a.rtl, b.rtl), nohyphen: pick(a.nohyphen, b.nohyphen),
+    }
+}
+
+/// `1.5em`, `24px`, `10%` in hundredths of an em; `percent` is what 100% is worth. UNSET for anything else.
+priv fn length(v: str, percent: i64) -> i64 {
+    let negative: bool = false
+    let n: i64 = 0
+    let scale: i64 = 100
+    let dot: bool = false
+    let digits: u64 = 0
+    let at: u64 = 0
+    while at < v.len() {
+        let c: u8 = v.byte(at)
+        if c == '-' && at == 0 {
+            negative = true
+        } else if c == '+' && at == 0 {
+        } else if c == '.' && !dot {
+            dot = true
+        } else if c >= '0' && c <= '9' {
+            digits += 1
+            if !dot {
+                if n < 1000000 { n = n * 10 + (c - '0').to_i64() * 100 }
+            } else {
+                scale /= 10
+                n += (c - '0').to_i64() * scale
+            }
+        } else {
+            break
+        }
+        at += 1
+    }
+    if digits == 0 { return UNSET }
+    let unit: str = v[at..v.len()].clone()
+    let out: i64 = match unit {
+        "em" | "rem" => n,
+        "ex" => n / 2,
+        "%" => n * percent / 10000,
+        "px" => n / 16,
+        "pt" => n / 12,
+        "" => if n == 0 { 0 } else { return UNSET },
+        _ => return UNSET,
+    }
+    if negative { 0 - out } else { out }
+}
+
+priv fn clamped(v: i64, low: i64, high: i64) -> i64 { if v == UNSET { v } else { std.num.clamp(v, low, high) } }
+
+priv fn font_size(v: str) -> i64 {
+    match v {
+        "xx-small" | "x-small" => 70,
+        "small" | "smaller" => 85,
+        "medium" => 100,
+        "large" | "larger" => 115,
+        "x-large" => 130,
+        "xx-large" | "xxx-large" => 150,
+        _ => {
+            // Absolute sizes are the reader's choice, not the book's.
+            if v.ends_with("px") || v.ends_with("pt") { return UNSET }
+            let l: i64 = length(v, 10000)
+            if l == UNSET || l <= 0 { UNSET } else { clamped(l, 70, 200) }
+        },
+    }
+}
+
+priv fn flag(on: bool) -> i64 { if on { 1 } else { 0 } }
+
+priv fn margin(v: str) -> i64 { clamped(length(v, 3000), 0, 600) }
+
+priv fn vertical(v: str) -> i64 { clamped(length(v, 3000), 0, 200) }
+
+priv fn declare(mut d: Decl, name: str, value: str) {
+    match name {
+        "text-align" => d.align = match value {
+            "left" | "start" => 1,
+            "center" => 2,
+            "right" | "end" => 3,
+            "justify" => 4,
+            _ => d.align,
+        },
+        "text-indent" => d.indent = clamped(length(value, 3000), 0, 500),
+        "margin-left" | "padding-left" => d.left = margin(value),
+        "margin-right" | "padding-right" => d.right = margin(value),
+        "margin-top" => d.before = vertical(value),
+        "margin-bottom" => d.after = vertical(value),
+        "margin" => {
+            let parts: Vec<str> = []
+            for p in value.split(" ") {
+                if !p.is_empty() && parts.len() < 4 { parts.push(p.clone()) }
+            }
+            if parts.is_empty() { return }
+            let top: u64 = 0
+            let right: u64 = if parts.len() > 1 { 1 } else { 0 }
+            let bottom: u64 = if parts.len() > 2 { 2 } else { 0 }
+            let left: u64 = if parts.len() > 3 { 3 } else { right }
+            d.before = vertical(parts[top])
+            d.right = margin(parts[right])
+            d.after = vertical(parts[bottom])
+            d.left = margin(parts[left])
+        },
+        "font-style" => d.italic = flag(value == "italic" || value == "oblique"),
+        "font-weight" => d.bold = flag(value == "bold" || value == "bolder" || value == "600" || value == "700" || value == "800" || value == "900"),
+        "font-size" => d.size = font_size(value),
+        "text-decoration" | "text-decoration-line" => {
+            d.underline = flag(value.contains("underline"))
+            d.strike = flag(value.contains("line-through"))
+        },
+        "vertical-align" => {
+            d.sup = flag(value == "super")
+            d.sub = flag(value == "sub")
+        },
+        "font-variant" | "font-variant-caps" => d.caps = flag(value.contains("small-caps")),
+        "white-space" => d.pre = flag(value == "pre" || value == "pre-wrap"),
+        "display" => d.hidden = flag(value == "none"),
+        "page-break-before" | "break-before" => d.break_before = flag(value == "always" || value == "page" || value == "left" || value == "right"),
+        "page-break-after" | "break-after" => d.break_after = flag(value == "always" || value == "page" || value == "left" || value == "right"),
+        "direction" => d.rtl = flag(value == "rtl"),
+        "hyphens" | "-epub-hyphens" | "-webkit-hyphens" | "adobe-hyphenate" => d.nohyphen = flag(value == "none"),
+        _ => {},
+    }
+}
+
+/// The declarations between braces or in a `style` attribute.
+priv fn declarations(body: str) -> Decl {
+    let d: Decl = .{}
+    for part in body.split(";") {
+        let colon: u64 = part.find(":") catch { _ => continue }
+        let name: str = lowered(std.text.trim(part[0..colon].clone()))
+        let value: str = lowered(std.text.trim(part[colon + 1..part.len()].clone()))
+        if value.ends_with("!important") { value = std.text.trim(value[0..value.len() - 10].clone()) }
+        declare(mut d, name, value)
+    }
+    d
+}
+
+priv fn lowered(s: str) -> str {
+    let b: std.bytes.Bytes = std.bytes.Bytes.with_capacity(s.len())
+    for i in 0..s.len() { b.push_byte(lower(s.byte(i))) }
+    std.bytes.Bytes.into_str_lossy(move b)
+}
+
+/// True for the selectors that are applied.
+priv fn simple(s: str) -> bool {
+    if s.is_empty() || s.len() > 80 { return false }
+    let marks: u64 = 0
+    for i in 0..s.len() {
+        let c: u8 = s.byte(i)
+        if c == '.' || c == '#' {
+            marks += 1
+            if i > 0 && c == '#' { return false }
+        } else if is_space(c) || c == '>' || c == '+' || c == '~' || c == '[' || c == ':' || c == '*' || c == '(' {
+            return false
+        }
+    }
+    marks <= 1
+}
+
+/// Where `selector` is, or where it goes.
+priv fn place(rules: [Rule], selector: str) -> u64 {
+    let low: u64 = 0
+    let high: u64 = rules.len()
+    while low < high {
+        let mid: u64 = (low + high) / 2
+        if rules[mid].selector < selector { low = mid + 1 } else { high = mid }
+    }
+    low
+}
+
+/// Adds the rules of a stylesheet. The same selector written twice becomes one, so matching stays cheap.
+priv fn add_css(mut rules: Vec<Rule>, d: [u8]) {
+    // Comments out first, so braces inside them do not count.
+    let clean: std.bytes.Bytes = std.bytes.Bytes.with_capacity(d.len())
+    let at: u64 = 0
+    while at < d.len() {
+        let slash: u64 = seek(d, at, "/*")
+        clean.push_bytes(d[at..slash])
+        if slash >= d.len() { break }
+        clean.push_byte(' ')
+        at = std.num.min(seek(d, slash + 2, "*/") + 2, d.len())
+    }
+    let css: [u8] = clean.view_of()
+    let n: u64 = css.len()
+    let p: u64 = 0
+    while p < n {
+        while p < n && (is_space(css[p]) || css[p] == '}' || css[p] == ';') { p += 1 }
+        if p >= n { break }
+        if css[p] == '@' {
+            // `@media` and the like, with whatever they hold.
+            let depth: u64 = 0
+            while p < n {
+                let c: u8 = css[p]
+                p += 1
+                if c == '{' { depth += 1 }
+                if c == '}' && depth > 0 {
+                    depth -= 1
+                    if depth == 0 { break }
+                }
+                if c == ';' && depth == 0 { break }
+            }
+            continue
+        }
+        let open: u64 = std.bytes.find_byte(css, p, n, '{')
+        if open >= n { break }
+        let close: u64 = std.bytes.find_byte(css, open + 1, n, '}')
+        // A rule much longer than any real one is skipped, not parsed.
+        if close - open < 4096 && open - p < 4096 {
+            let selectors: str = text_of(css, p, open)
+            let decl: Decl = declarations(text_of(css, open + 1, close))
+            for one in selectors.split(",") {
+                let s: str = std.text.trim(one.clone())
+                if !simple(s) { continue }
+                let i: u64 = place(rules.view_of(), s)
+                if i < rules.len() && rules[i].selector == s {
+                    rules[i].decl = merged(rules[i].decl, decl)
+                } else if rules.len() < MAX_RULES {
+                    rules.insert(i, Rule { selector: s, decl }) catch { std.NotFound { .. } => {} }
+                }
+            }
+        }
+        p = close + 1
+    }
+}
+
+priv fn found(rules: [Rule], selector: str) -> Option<Decl> {
+    let i: u64 = place(rules, selector)
+    if i < rules.len() && rules[i].selector == selector { .Some(rules[i].decl) } else { .None }
+}
+
+/// What the stylesheets say about an element: by name, then class, then both, then id.
+priv fn cascade(rules: [Rule], name: str, classes: str, id: str) -> Decl {
+    let d: Decl = .{}
+    if rules.is_empty() { return d }
+    if found(rules, name) is .Some(x) { d = merged(d, x) }
+    let names: Vec<str> = []
+    for c in classes.split(" ") {
+        if !c.is_empty() && names.len() < 16 { names.push(c.clone()) }
+    }
+    for c in names {
+        if found(rules, ".$c") is .Some(x) { d = merged(d, x) }
+    }
+    for c in names {
+        if found(rules, "$name.$c") is .Some(x) { d = merged(d, x) }
+    }
+    if !id.is_empty() {
+        if found(rules, "#$id") is .Some(x) { d = merged(d, x) }
+    }
+    d
+}

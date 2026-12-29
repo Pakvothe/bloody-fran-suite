@@ -1,0 +1,163 @@
+namespace reader
+
+priv fn answer(op: u32, input: str) -> str {
+    let out = run(op, std.bytes.of_str(input).view_of()) catch { Error.Bad => return "bad" }
+    out.to_str() catch { _ => "not text" }
+}
+
+priv fn check(op: u32, input: str, want: str) {
+    let got = answer(op, input)
+    if got != want { let _ = dbg("$op $input = $got, want $want") }
+    assert got == want
+}
+
+/// The chapter op with no CSS file, from the start.
+priv fn chapter(xhtml: str) -> str { answer(6, "a/c.xhtml\n0\n\n0\n$xhtml") }
+
+priv fn text_in(answer: str) -> str {
+    let at: u64 = answer.find("\nT\n") catch { _ => return "no text" }
+    answer[at + 3..answer.len()].clone()
+}
+
+priv fn has(answer: str, part: str) {
+    if !answer.contains(part) { let _ = dbg("missing $part in $answer") }
+    assert answer.contains(part)
+}
+
+test "encodings by mark, declaration and content" {
+    check(1, "<?xml version=\"1.0\" encoding=\"ISO-8859-15\"?><a/>", "iso-8859-15")
+    check(1, "<html><meta charset=\"windows-1251\">", "windows-1251")
+    check(1, "<html>é</html>", "utf-8")
+    check(1, "<?xml version=\"1.0\" encoding=\"UTF-8\"?>", "utf-8")
+    let latin: Vec<u8> = ['<', 'p', '>', 0xE9]
+    assert encoding(latin.view_of()) == "windows-1252"
+    let wide: Vec<u8> = [0xFF, 0xFE, 60, 0]
+    assert encoding(wide.view_of()) == "utf-16le"
+}
+
+test "container and package" {
+    check(2, "junk<?xml?><container><rootfiles><rootfile full-path=\"OEBPS/content.opf\"/></rootfiles></container>", "OEBPS/content.opf")
+    check(2, "<container/>", "")
+    let opf: str = "<package><metadata><dc:title>The  Sea</dc:title><dc:creator>Ana &amp; Co</dc:creator><dc:language>es</dc:language><meta name=\"cover\" content=\"i\"/></metadata><manifest><item id=\"c2\" href=\"b%20c.xhtml\" media-type=\"application/xhtml+xml\"/><item id=\"c1\" href=\"text/a.xhtml\" media-type=\"application/xhtml+xml\"/><item id=\"i\" href=\"img/x.jpg\" media-type=\"image/jpeg\"/><item id=\"n\" href=\"nav.xhtml\" properties=\"nav\" media-type=\"application/xhtml+xml\"/></manifest><spine toc=\"none\"><itemref idref=\"c1\"/><itemref idref=\"c2\" linear=\"no\"/><itemref idref=\"gone\"/></spine></package>"
+    check(3, "OEBPS/p.opf\n$opf", "t\tThe Sea\nc\tAna & Co\nl\tes\nd\tltr\nv\tOEBPS/img/x.jpg\nn\tOEBPS/nav.xhtml\nx\t\ns\tOEBPS/text/a.xhtml\t1\ns\tOEBPS/b c.xhtml\t0\n")
+}
+
+test "contents from NCX and from nav" {
+    check(4, "o/toc.ncx\n<ncx><navMap><navPoint><navLabel><text>One</text></navLabel><content src=\"a.html#x\"/><navPoint><navLabel><text>Two</text></navLabel><content src=\"b.html\"/></navPoint></navPoint></navMap></ncx>",
+        "0\tOne\to/a.html\tx\n1\tTwo\to/b.html\t\n")
+    check(4, "o/nav.xhtml\n<nav epub:type=\"landmarks\"><ol><li><a href=\"c\">Cover</a></li></ol></nav><nav epub:type=\"toc\"><ol><li><a href=\"a.html\">Part <b>I</b></a><ol><li><a href=\"a.html#2\">Two</a></li></ol></li></ol></nav>",
+        "0\tPart I\to/a.html\t\n1\tTwo\to/a.html\t2\n")
+}
+
+test "paths never leave the book" {
+    assert resolve("a/b.html", "../../x").path == ""
+    assert resolve("a/b.html", "/etc/x").path == ""
+    assert resolve("a/b.html", "..\\x").path == ""
+    assert resolve("a/b.html", "%2e%2e/%2e%2e/x").path == ""
+    assert resolve("a/b.html", "../c%20d.png?v=1#e").path == "c d.png"
+    assert resolve("a/b.html", "#n1").path == "a/b.html"
+    assert resolve("a/b.html", "https://x.org").external
+    assert !resolve("a/b.html", "javascript:alert(1)").external
+}
+
+test "stylesheets of a head" {
+    check(5, "a/c.xhtml\n<head><link rel=\"stylesheet\" href=\"../s.css\"/><link rel=\"icon\" href=\"i\"/></head>", "s.css\n")
+}
+
+test "text of a chapter" {
+    let got: str = chapter("<html lang=\"en\"><head><title>x</title></head><body><h1>Title</h1><p>Some   <em>fine</em>\n words &amp; more&nbsp;x&#8212;</p><ul><li>one</li></ul><script>bad()</script><p></p></body></html>")
+    assert text_in(got) == "Title\nSome fine words & more\u{A0}x—\n• one\n"
+    has(got, "H\t38\t0\t38\t0\t0\ten\n")
+    has(got, "B\t0\t5\t1\t1\t")
+    has(got, "S\t11\t15\t2\t100\t0\n")
+}
+
+test "damaged markup degrades to text" {
+    assert text_in(chapter("<p class=x>a < b & c<br><b>bold</i> end")) == "a < b & c\nbold end\n"
+    assert text_in(chapter("<p>one<p>two<div>three")) == "one\ntwo\nthree\n"
+    assert text_in(chapter("<p title=\"never closed>kept</p>")) != "no text"
+    assert text_in(chapter("<!DOCTYPE x [<!ENTITY a \"aaaa\">]><p>&a;</p>")) == "&a;\n"
+    assert text_in(chapter("<table><tr><th>a</th><th><p>b</p></th></tr><tr><td>c</td></tr></table>")) == "a\u{2003}\u{2003}b\nc\n"
+}
+
+test "css, links, images and anchors" {
+    let css: str = "p.c, #z { text-align: center; text-indent: 1.5em } .h{display:none} div p { display: none } @media print { p { display:none } }"
+    let doc: str = "<p class=\"c\">hi <a href=\"d.xhtml#n\">there</a></p><p class=\"h\">gone</p><p id=\"here\">after<img src=\"i/a.png\" alt=\"A\"/></p>"
+    let got: str = answer(6, "a/c.xhtml\n0\nhere\n${css.len()}\n$css$doc")
+    assert text_in(got) == "hi there\nafter\u{FFFC}\n"
+    has(got, "H\t16\t0\t16\t10\t0\t\n")
+    has(got, "B\t0\t8\t0\t0\t2\t150\t")
+    has(got, "S\t3\t8\t0\t100\t1\nL\t1\t0\ta/d.xhtml#n\n")
+    has(got, "I\t14\ta/i/a.png\tA\n")
+}
+
+test "a long chapter comes in windows and long blocks are cut" {
+    let doc: str = ""
+    for i in 0..3000 { doc.push("<p>paragraph number with several words in it</p>") }
+    let first: str = chapter(doc)
+    assert first.len() < 200000
+    assert first.starts_with("H\t126000\t0\t50400\t")
+    let later: str = answer(6, "a/c.xhtml\n100000\n\n0\n$doc")
+    assert later.starts_with("H\t126000\t50400\t100800\t")
+    let word: str = "<p>"
+    for i in 0..3000 { word.push("abcd") }
+    let cut: str = chapter(word)
+    has(cut, "B\t0\t3000\t")
+    has(cut, "B\t3001\t6001\t")
+}
+
+test "hostile nesting and tags stay linear" {
+    let doc: str = ""
+    for i in 0..100000 { doc.push("<div>") }
+    doc.push("deep")
+    assert text_in(chapter(doc)) == "deep\n"
+    let many: str = ""
+    for i in 0..100000 { many.push("<a ") }
+    assert chapter(many).starts_with("H\t")
+}
+
+test "which books are locked" {
+    check(8, "<encryption><EncryptionMethod Algorithm=\"http://www.idpf.org/2008/embedding\"/></encryption>", "fonts")
+    check(8, "<e><EncryptionMethod Algorithm=\"http://www.w3.org/2001/04/xmlenc#aes128-cbc\"/></e>", "protected")
+    check(8, "<e/>", "open")
+}
+
+test "search ignores case and accents" {
+    check(7, "c\nCANCION\n\n0\n<p>Una 😀 canción,</p><p>Canci\u{00AD}ón.</p>",
+        "7\t7\tUna 😀 \tcanción\t, Canci\u{00AD}ón. \n16\t8\tUna 😀 canción, \tCanci\u{00AD}ón\t. \n")
+    check(7, "c\nnot there\n\n0\n<p>Text</p>", "")
+    check(7, "c\n\n\n0\n<p>Text</p>", "")
+}
+
+test "a saved position follows its words" {
+    check(9, "6\nworld\nhello world", "6")
+    check(9, "2\nworld\nhello big world", "10")
+    check(9, "3\nabsent\nhello", "3")
+    check(9, "0\né b\na 😀 é b", "5")
+}
+
+test "bad requests are refused" {
+    check(6, "nothing", "bad")
+    check(6, "p\n0\n\n999\n<p>", "bad")
+    check(99, "a\nb", "bad")
+}
+
+@overflow(wrap)
+priv fn scramble(x: u64) -> u64 { x * 6364136223846793005 + 1442695040888963407 }
+
+test "random input never traps" {
+    let seed: u64 = 7
+    let pieces: Vec<str> = ["<", ">", "/", "p", "a", " ", "=", "\"", "'", "&", "#", ";", "!", "-", "[", "]", "?", "{", "}", ".", ":", "%", "é", "😀", "\n", "img src", "href", "style", "</", "<!--"]
+    for round in 0..600 {
+        let doc: str = ""
+        for i in 0..(round % 90) {
+            seed = scramble(seed)
+            doc.push(pieces[(seed >> 33) % pieces.len()])
+        }
+        for op in 1..10 {
+            let _ = answer(op.to_u32(), doc)
+            let _ = answer(op.to_u32(), "p\n0\n\n0\n$doc")
+        }
+        let _ = answer(6, "p\n5\nx\n${doc.len()}\n$doc$doc")
+    }
+}

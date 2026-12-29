@@ -1,0 +1,93 @@
+/// The logic of Bloody Reader: the files of an EPUB turned into what a page is drawn from. Pure: Java reads the zip,
+/// decodes each file to UTF-8 and passes it in.
+///
+/// `bloody_call(op, input, output)`. Errors: -1 bad input, -5 output too small.
+///
+/// 1 encoding    a file -> its label (`utf-8`, `utf-8-lossy`, `utf-16le`, `windows-1252`, or what it declares)
+/// 2 container   `META-INF/container.xml` -> the path of the package
+/// 3 package     `path\nopf` -> lines `t` title, `c` author, `l` language, `d` direction, `v` cover, `n` nav, `x` ncx,
+///               then `s\tpath\tlinear` per document in reading order
+/// 4 contents    `path\nnav or ncx` -> `depth\ttitle\tpath\tfragment` per entry
+/// 5 stylesheets `path\nhead of an XHTML` -> the paths it links
+/// 6 chapter     `path\nposition\nid\ncss length\n` css xhtml -> the window that holds the position, or the id:
+///               `H\tunits\tfrom\tto\tid position+1\trtl\tlanguage`,
+///               `B\tfrom\tto\tkind\tlevel\talign\tindent\tleft\tright\tbefore\tafter\tsize\tflags\tinline` per block,
+///               `S\tfrom\tto\tflags\tsize%\tlink`, `L\tlink\texternal\ttarget`, `I\tposition\tpath\talt`,
+///               then a line `T` and the text of the window
+/// 7 search      `path\nquery\nid\ncss length\n` css xhtml -> `position\tlength\tbefore\tfound\tafter` per match
+/// 8 protection  `META-INF/encryption.xml` -> `open`, `fonts` or `protected`
+/// 9 position    `position\nsnippet\ntext` -> the position the snippet is at now
+namespace reader
+
+pub enum Error { Bad }
+
+/// Java never sends more than this.
+priv const MAX_INPUT: u64 = 8000000
+
+priv fn words(d: [u8], from: u64, to: u64) -> str fails { Error } {
+    let b: std.bytes.Bytes = std.bytes.Bytes.with_capacity(to - from)
+    b.push_bytes(d[from..to])
+    std.bytes.Bytes.into_str(move b) catch { _ => fail .Bad }
+}
+
+/// The line at `at`, which is left after it.
+priv fn header(d: [u8], mut at: u64) -> str fails { Error } {
+    if at > d.len() { fail .Bad }
+    let end: u64 = std.bytes.find_byte(d, at, d.len(), '\n')
+    if end >= d.len() || end - at > 4096 { fail .Bad }
+    let line: str = words(d, at, end)?
+    at = end + 1
+    line
+}
+
+priv fn count(s: str) -> u64 fails { Error } {
+    std.num.parse_u64(s) catch { _ => fail .Bad }
+}
+
+priv fn bytes_of(s: str) -> std.bytes.Bytes {
+    let b: std.bytes.Bytes = std.bytes.Bytes.new()
+    b.push_str(s)
+    b
+}
+
+priv fn run(op: u32, d: [u8]) -> std.bytes.Bytes fails { Error } {
+    if d.len() > MAX_INPUT { fail .Bad }
+    if op == 1 { return bytes_of(encoding(d)) }
+    if op == 2 { return bytes_of(container(d)) }
+    if op == 8 { return bytes_of(protection(d)) }
+    let at: u64 = 0
+    let first: str = header(d, mut at)?
+    if op == 3 { return package_of(first, d[at..d.len()]) }
+    if op == 4 { return contents(first, d[at..d.len()]) }
+    if op == 5 { return stylesheets(first, d[at..d.len()]) }
+    if op == 9 {
+        let snippet: str = header(d, mut at)?
+        let text: str = words(d, at, d.len())?
+        let out: std.bytes.Bytes = std.bytes.Bytes.new()
+        out.push_u64(relocate(count(first)?, snippet, text))
+        return out
+    }
+    if op != 6 && op != 7 { fail .Bad }
+    let second: str = header(d, mut at)?
+    let id: str = header(d, mut at)?
+    let size: str = header(d, mut at)?
+    let css: u64 = count(size)?
+    if css > d.len() - at { fail .Bad }
+    let rules: Vec<Rule> = []
+    add_css(mut rules, d[at..at + css])
+    let c: Chapter = read_chapter(first, mut rules, d[at + css..d.len()], id)
+    if op == 7 { return search(c, second) }
+    let position: u64 = count(second)?
+    if c.anchored { position = c.anchor }
+    emit(c, position)
+}
+
+/// The only door from Java.
+@export("bloody_call")
+pub fn bloody_call(op: u32, input: [u8], mut output: [u8]) -> i32 {
+    let answer = run(op, input) catch { Error.Bad => return -1 }
+    if answer.len() > output.len() { return -5 }
+    let view: [u8] = answer.view_of()
+    for i in 0..view.len() { output[i] = view[i] }
+    view.len().to_i32()
+}

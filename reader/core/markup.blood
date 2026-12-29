@@ -1,0 +1,179 @@
+/// A tolerant reader of XML and XHTML: it never fails on content, it degrades to text. Every scan moves forward, so
+/// hostile input costs linear time.
+namespace reader
+
+priv const MAX_ATTRS: u64 = 64
+priv const MAX_VALUE: u64 = 8192
+priv const MAX_NAME: u64 = 64
+
+priv struct Attr {
+    name: str
+    value: str
+}
+
+priv enum Tok {
+    Text { from: u64, to: u64 }
+    Raw { from: u64, to: u64 }
+    Open { name: str, attrs: Vec<Attr>, closed: bool }
+    Close { name: str }
+    Skip
+    Done
+}
+
+priv fn is_space(c: u8) -> bool { c == ' ' || c == '\n' || c == '\t' || c == '\r' || c == 12 }
+
+priv fn lower(c: u8) -> u8 { if c >= 'A' && c <= 'Z' { c + 32 } else { c } }
+
+priv fn is_letter(c: u8) -> bool { (lower(c) >= 'a' && lower(c) <= 'z') || c >= 128 }
+
+priv fn starts_at(d: [u8], at: u64, s: str) -> bool {
+    if at + s.len() > d.len() { return false }
+    for i in 0..s.len() {
+        if lower(d[at + i]) != s.byte(i) { return false }
+    }
+    true
+}
+
+/// Where `s` (lowercase) next appears, or the end.
+priv fn seek(d: [u8], from: u64, s: str) -> u64 {
+    let at: u64 = from
+    while at < d.len() {
+        at = std.bytes.find_byte(d, at, d.len(), s.byte(0))
+        if at >= d.len() || starts_at(d, at, s) { break }
+        at += 1
+    }
+    at
+}
+
+/// The bytes of `d[from..to]` as text; invalid UTF-8 (a character cut by a limit) is replaced.
+priv fn text_of(d: [u8], from: u64, to: u64) -> str {
+    let b: std.bytes.Bytes = std.bytes.Bytes.new()
+    b.push_bytes(d[from..to])
+    std.bytes.Bytes.into_str_lossy(move b)
+}
+
+/// A name in lowercase, at most `MAX_NAME` long.
+priv fn name_of(d: [u8], from: u64, to: u64) -> str {
+    let b: std.bytes.Bytes = std.bytes.Bytes.new()
+    let end: u64 = std.num.min(to, from + MAX_NAME)
+    for i in from..end { b.push_byte(lower(d[i])) }
+    std.bytes.Bytes.into_str_lossy(move b)
+}
+
+/// The part after a namespace prefix.
+priv fn local(name: str) -> str {
+    let colon: u64 = name.find(":") catch { _ => return name.clone() }
+    name[colon + 1..name.len()].clone()
+}
+
+/// The next token from `at`, which is left after it.
+priv fn next_tok(d: [u8], mut at: u64) -> Tok {
+    let n: u64 = d.len()
+    if at >= n { return .Done }
+    let from: u64 = at
+    if d[at] != '<' {
+        at = std.bytes.find_byte(d, at, n, '<')
+        return .Text { from, to: at }
+    }
+    let c: u8 = if at + 1 < n { d[at + 1] } else { 0 }
+    if c == '!' {
+        if starts_at(d, at, "<!--") {
+            let end: u64 = seek(d, at + 4, "-->")
+            at = std.num.min(end + 3, n)
+            return .Skip
+        }
+        if starts_at(d, at, "<![cdata[") {
+            let end: u64 = seek(d, at + 9, "]]>")
+            at = std.num.min(end + 3, n)
+            return .Raw { from: from + 9, to: end }
+        }
+        // A doctype, with its internal subset: nothing in it is ever read or expanded.
+        let depth: u64 = 0
+        at += 2
+        while at < n {
+            let x: u8 = d[at]
+            at += 1
+            if x == '[' { depth += 1 }
+            if x == ']' && depth > 0 { depth -= 1 }
+            if x == '>' && depth == 0 { break }
+        }
+        return .Skip
+    }
+    if c == '?' {
+        let end: u64 = std.bytes.find_byte(d, at + 2, n, '>')
+        at = std.num.min(end + 1, n)
+        return .Skip
+    }
+    let closing: bool = c == '/'
+    let p: u64 = if closing { at + 2 } else { at + 1 }
+    if p >= n || !is_letter(d[p]) {
+        // A bare `<` is text.
+        at = std.bytes.find_byte(d, at + 1, n, '<')
+        return .Text { from, to: at }
+    }
+    let q: u64 = p
+    while q < n && !is_space(d[q]) && d[q] != '>' && d[q] != '/' && d[q] != '<' { q += 1 }
+    let name: str = local(name_of(d, p, q))
+    let attrs: Vec<Attr> = []
+    let closed: bool = false
+    while q < n {
+        let x: u8 = d[q]
+        if x == '>' {
+            q += 1
+            break
+        }
+        // An unfinished tag: the next one starts here.
+        if x == '<' { break }
+        if x == '/' {
+            closed = true
+            q += 1
+            continue
+        }
+        if is_space(x) || x == '"' || x == '\'' || x == '=' {
+            q += 1
+            continue
+        }
+        closed = false
+        let a: u64 = q
+        while q < n && !is_space(d[q]) && d[q] != '=' && d[q] != '>' && d[q] != '<' && d[q] != '/' { q += 1 }
+        let key: str = name_of(d, a, q)
+        while q < n && is_space(d[q]) { q += 1 }
+        let value: str = ""
+        if q < n && d[q] == '=' {
+            q += 1
+            while q < n && is_space(d[q]) { q += 1 }
+            if q < n && (d[q] == '"' || d[q] == '\'') {
+                let quote: u8 = d[q]
+                q += 1
+                let v: u64 = q
+                // A quote that never closes must not swallow the book.
+                let limit: u64 = std.num.min(n, q + MAX_VALUE)
+                q = std.bytes.find_byte(d, q, limit, quote)
+                value = decoded(d, v, q)
+                if q < limit { q += 1 }
+            } else {
+                let v: u64 = q
+                while q < n && !is_space(d[q]) && d[q] != '>' && d[q] != '<' { q += 1 }
+                value = decoded(d, v, std.num.min(q, v + MAX_VALUE))
+            }
+        }
+        if attrs.len() < MAX_ATTRS { attrs.push(Attr { name: key, value }) }
+    }
+    at = q
+    if closing { .Close { name } } else { .Open { name, attrs, closed } }
+}
+
+priv fn attr(attrs: [Attr], name: str) -> str {
+    for i in 0..attrs.len() {
+        if attrs[i].name == name { return attrs[i].value.clone() }
+    }
+    ""
+}
+
+/// Elements with no content and no end tag.
+priv fn is_void(name: str) -> bool {
+    match name {
+        "br" | "hr" | "img" | "meta" | "link" | "input" | "area" | "col" | "base" | "wbr" | "source" | "embed" | "param" => true,
+        _ => false,
+    }
+}

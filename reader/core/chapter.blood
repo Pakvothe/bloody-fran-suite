@@ -1,0 +1,658 @@
+/// One XHTML document as a run list: blocks of text, the styles inside them, images and links. Positions count UTF-16
+/// units, what Java counts.
+namespace reader
+
+priv const MAX_DEPTH: u64 = 64
+priv const MAX_LINKS: u64 = 5000
+priv const MAX_IMAGES: u64 = 5000
+/// A block longer than this is cut at a space, and at the hard limit anywhere: a layout of megabytes would freeze.
+priv const SOFT_BLOCK: u64 = 2000
+priv const HARD_BLOCK: u64 = 3000
+
+priv const PARA: u8 = 0
+priv const HEADING: u8 = 1
+priv const PREFORMATTED: u8 = 2
+priv const RULE: u8 = 4
+priv const PICTURE: u8 = 5
+
+priv const F_RTL: u32 = 1
+priv const F_NOHYPHEN: u32 = 2
+priv const F_CONTINUED: u32 = 4
+priv const F_BREAK_BEFORE: u32 = 8
+priv const F_HEADING: u32 = 16
+
+@derive(Copy) priv struct Style {
+    align: i64 = 0
+    indent: i64 = 0
+    left: i64 = 0
+    right: i64 = 0
+    before: i64 = 0
+    after: i64 = 0
+    size: i64 = 100
+    italic: bool = false
+    bold: bool = false
+    underline: bool = false
+    strike: bool = false
+    sup: bool = false
+    sub: bool = false
+    mono: bool = false
+    caps: bool = false
+    pre: bool = false
+    rtl: bool = false
+    nohyphen: bool = false
+    hidden: bool = false
+    link: u64 = 0
+    break_after: bool = false
+}
+
+priv struct Frame {
+    name: str
+    style: Style
+    block: bool
+    ordered: bool
+    number: u64
+}
+
+@derive(Copy) priv struct Block {
+    from: u64
+    to: u64
+    from_byte: u64
+    to_byte: u64
+    kind: u8
+    level: u8
+    style: Style
+    flags: u32
+}
+
+@derive(Copy) priv struct Run {
+    from: u64
+    to: u64
+    flags: u32
+    size: i64
+    link: u64
+}
+
+priv struct Picture {
+    at: u64
+    path: str
+    alt: str
+}
+
+priv struct Link {
+    external: bool
+    target: str
+}
+
+priv struct Chapter {
+    text: std.bytes.Bytes
+    units: u64 = 0
+    blocks: Vec<Block>
+    runs: Vec<Run>
+    pictures: Vec<Picture>
+    links: Vec<Link>
+    lang: str
+    rtl: bool = false
+    anchor: u64 = 0
+    anchored: bool = false
+}
+
+/// What is being written.
+priv struct Pen {
+    open: bool = false
+    block: Block
+    pictures: u64 = 0
+    characters: u64 = 0
+    space: bool = false
+    run: Run
+    running: bool = false
+    marker: str
+    continued: bool = false
+    broken: bool = false
+    want: str
+    waiting: bool = false
+    cells: u64 = 0
+    /// Just after the gap between two cells: no space of their own.
+    gap: bool = false
+}
+
+priv fn inline_flags(s: Style) -> u32 {
+    let f: u32 = 0
+    if s.bold { f += 1 }
+    if s.italic { f += 2 }
+    if s.underline { f += 4 }
+    if s.strike { f += 8 }
+    if s.sup { f += 16 }
+    if s.sub { f += 32 }
+    if s.mono { f += 64 }
+    if s.caps { f += 128 }
+    f
+}
+
+priv fn open_block(mut c: Chapter, mut p: Pen, s: Style, kind: u8, level: u8) {
+    if p.open { return }
+    let flags: u32 = 0
+    if s.rtl { flags += F_RTL }
+    if s.nohyphen { flags += F_NOHYPHEN }
+    if p.continued { flags += F_CONTINUED }
+    if p.broken { flags += F_BREAK_BEFORE }
+    if kind == HEADING { flags += F_HEADING }
+    p.block = Block { from: c.units, to: c.units, from_byte: c.text.len(), to_byte: c.text.len(), kind, level, style: s, flags }
+    p.open = true
+    p.broken = false
+    p.continued = false
+    p.pictures = 0
+    p.characters = 0
+    p.space = false
+}
+
+priv fn end_run(mut c: Chapter, mut p: Pen) {
+    if !p.running { return }
+    p.running = false
+    p.run.to = c.units
+    if p.run.to > p.run.from { c.runs.push(p.run) }
+}
+
+priv fn close_block(mut c: Chapter, mut p: Pen) {
+    if !p.open { return }
+    end_run(mut c, mut p)
+    p.open = false
+    p.space = false
+    let b: Block = p.block
+    b.to = c.units
+    b.to_byte = c.text.len()
+    if b.to == b.from { return }
+    if p.pictures == 1 && p.characters == 0 && b.kind != RULE { b.kind = PICTURE }
+    c.blocks.push(b)
+    c.text.push_byte('\n')
+    c.units += 1
+}
+
+/// Writes one character in the style `s`; `block` is the style the block around it has.
+priv fn put(mut c: Chapter, mut p: Pen, s: Style, scalar: u32) {
+    let flags: u32 = inline_flags(s)
+    let size: i64 = s.size * 100 / std.num.max(p.block.style.size, 1)
+    let plain: bool = flags == inline_flags(p.block.style) && size == 100 && s.link == 0
+    // A run ends before the space that follows it, so links and underlines stop at their last letter.
+    if p.running && (p.run.flags != flags || p.run.size != size || p.run.link != s.link) { end_run(mut c, mut p) }
+    if p.space && !p.gap && c.units > p.block.from {
+        c.text.push_byte(' ')
+        c.units += 1
+    }
+    p.space = false
+    p.gap = scalar == 0x2003
+    if !p.running && (!plain || flags != 0) {
+        p.run = Run { from: c.units, to: c.units, flags, size, link: s.link }
+        p.running = true
+    }
+    if p.waiting {
+        p.waiting = false
+        c.anchor = c.units
+        c.anchored = true
+    }
+    let _ = c.text.push_scalar(scalar)
+    c.units += if scalar >= 0x10000 { 2 } else { 1 }
+}
+
+/// Cuts a block that grew too long; what follows continues it.
+priv fn split(mut c: Chapter, mut p: Pen) {
+    let s: Style = p.block.style
+    let kind: u8 = p.block.kind
+    let level: u8 = p.block.level
+    close_block(mut c, mut p)
+    p.continued = true
+    open_block(mut c, mut p, s, kind, level)
+}
+
+/// Text inside a block, with white space collapsed unless it is preformatted.
+priv fn write(mut c: Chapter, mut p: Pen, s: Style, block: Style, kind: u8, level: u8, words: str) {
+    for scalar in words.chars() {
+        let blank: bool = scalar == 32 || scalar == 9 || scalar == 10 || scalar == 13 || scalar == 12
+        if blank && !s.pre {
+            if p.open { p.space = true }
+            continue
+        }
+        if scalar == 13 || scalar == 0 || scalar == 0xFEFF { continue }
+        if !p.open {
+            open_block(mut c, mut p, block, kind, level)
+            if !p.marker.is_empty() {
+                let marker: str = p.marker.clone()
+                p.marker = ""
+                for m in marker.chars() { put(mut c, mut p, p.block.style, m) }
+            }
+        }
+        put(mut c, mut p, s, scalar)
+        p.characters += 1
+        if c.units - p.block.from >= SOFT_BLOCK {
+            let edge: bool = if s.pre { scalar == 10 } else { scalar == 32 }
+            if edge || c.units - p.block.from >= HARD_BLOCK { split(mut c, mut p) }
+        }
+    }
+}
+
+/// How an element looks with no stylesheet.
+priv fn defaults(name: str, parent: Style) -> Style {
+    let s: Style = parent
+    s.before = 0
+    s.after = 0
+    s.break_after = false
+    match name {
+        "p" => s.after = 50,
+        "h1" | "h2" | "h3" | "h4" | "h5" | "h6" => {
+            s.bold = true
+            s.size = match name { "h1" => 160, "h2" => 140, "h3" => 125, "h4" => 115, "h5" => 105, _ => 100 }
+            s.before = 100
+            s.after = 60
+            s.indent = 0
+        },
+        "blockquote" => {
+            s.left += 150
+            s.right += 150
+            s.before = 50
+            s.after = 50
+        },
+        "pre" => {
+            s.pre = true
+            s.mono = true
+            s.size = s.size * 85 / 100
+            s.indent = 0
+            s.align = 1
+            s.after = 50
+        },
+        "li" | "dd" => {
+            s.left += 150
+            s.indent = 0
+            s.after = 20
+        },
+        "dt" => s.bold = true,
+        "ul" | "ol" | "dl" | "table" | "figure" => {
+            s.before = 30
+            s.after = 50
+        },
+        "figcaption" | "caption" => {
+            s.size = s.size * 90 / 100
+            s.align = 2
+            s.indent = 0
+        },
+        "center" => s.align = 2,
+        "em" | "i" | "cite" | "dfn" | "var" | "address" => s.italic = true,
+        "b" | "strong" | "th" => s.bold = true,
+        "u" | "ins" => s.underline = true,
+        "s" | "del" | "strike" => s.strike = true,
+        "sup" => s.sup = true,
+        "sub" => s.sub = true,
+        "code" | "kbd" | "tt" | "samp" => s.mono = true,
+        "small" => s.size = s.size * 85 / 100,
+        "big" => s.size = s.size * 115 / 100,
+        _ => {},
+    }
+    s
+}
+
+priv fn is_block(name: str) -> bool {
+    match name {
+        "p" | "h1" | "h2" | "h3" | "h4" | "h5" | "h6" | "div" | "blockquote" | "pre" | "li" | "ul" | "ol" | "dl" | "dt" | "dd"
+        | "table" | "tr" | "section" | "article" | "aside" | "nav" | "header" | "footer" | "figure" | "figcaption" | "caption"
+        | "center" | "body" | "address" | "main" | "hr" => true,
+        _ => false,
+    }
+}
+
+/// Elements whose content is not read at all.
+priv fn is_dropped(name: str) -> bool {
+    match name {
+        "script" | "title" | "audio" | "video" | "iframe" | "object" | "template" | "noscript" | "rt" | "rp" => true,
+        _ => false,
+    }
+}
+
+priv fn styled(rules: [Rule], base: Style, name: str, attrs: [Attr]) -> Style {
+    let s: Style = base
+    let d: Decl = cascade(rules, name, attr(attrs, "class"), attr(attrs, "id"))
+    let inline: str = attr(attrs, "style")
+    if !inline.is_empty() { d = merged(d, declarations(inline)) }
+    if d.align != UNSET { s.align = d.align }
+    if d.indent != UNSET { s.indent = d.indent }
+    if d.left != UNSET { s.left += d.left }
+    if d.right != UNSET { s.right += d.right }
+    if d.before != UNSET { s.before = d.before }
+    if d.after != UNSET { s.after = d.after }
+    if d.size != UNSET { s.size = std.num.clamp(s.size * d.size / 100, 70, 200) }
+    if d.italic != UNSET { s.italic = d.italic == 1 }
+    if d.bold != UNSET { s.bold = d.bold == 1 }
+    if d.underline != UNSET { s.underline = d.underline == 1 }
+    if d.strike != UNSET { s.strike = d.strike == 1 }
+    if d.sup == 1 { s.sup = true }
+    if d.sub == 1 { s.sub = true }
+    if d.caps != UNSET { s.caps = d.caps == 1 }
+    if d.pre != UNSET { s.pre = d.pre == 1 }
+    if d.hidden == 1 { s.hidden = true }
+    if d.rtl != UNSET { s.rtl = d.rtl == 1 }
+    let dir: str = attr(attrs, "dir")
+    if dir == "rtl" { s.rtl = true }
+    if dir == "ltr" { s.rtl = false }
+    if d.nohyphen != UNSET { s.nohyphen = d.nohyphen == 1 }
+    if d.break_after == 1 { s.break_after = true }
+    // Nested margins stop eating the line.
+    s.left = std.num.min(s.left, 900)
+    s.right = std.num.min(s.right, 600)
+    s
+}
+
+/// True when the element asks to start a page.
+priv fn breaks_before(rules: [Rule], name: str, attrs: [Attr]) -> bool {
+    let d: Decl = cascade(rules, name, attr(attrs, "class"), attr(attrs, "id"))
+    let inline: str = attr(attrs, "style")
+    if !inline.is_empty() { d = merged(d, declarations(inline)) }
+    d.break_before == 1
+}
+
+/// The innermost element that makes a block, for the look of the text written now.
+priv fn around(stack: [Frame]) -> (Style, u8, u8) {
+    let i: u64 = stack.len()
+    while i > 0 {
+        i -= 1
+        if stack[i].block {
+            let name: str = stack[i].name.clone()
+            if name.len() == 2 && name.byte(0) == 'h' && name.byte(1) >= '1' && name.byte(1) <= '6' {
+                return (stack[i].style, HEADING, name.byte(1) - '0')
+            }
+            if name == "pre" { return (stack[i].style, PREFORMATTED, 0) }
+            return (stack[i].style, PARA, 0)
+        }
+    }
+    (.{}, PARA, 0)
+}
+
+/// Text found between tags, in the style of the element that holds it.
+priv fn say(mut c: Chapter, mut p: Pen, stack: [Frame], words: str) {
+    let style: Style = if stack.is_empty() { .{} } else { stack[stack.len() - 1].style }
+    if style.hidden { return }
+    let (block, kind, level) = around(stack)
+    write(mut c, mut p, style, block, kind, level, words)
+}
+
+/// Where the innermost open element called `name` is, not looking past `stop`.
+priv fn opened(stack: [Frame], name: str, stop: str) -> Option<u64> {
+    let i: u64 = stack.len()
+    while i > 0 {
+        i -= 1
+        if stack[i].name == name { return .Some(i) }
+        if !stop.is_empty() && stack[i].name == stop { break }
+    }
+    .None
+}
+
+priv fn link_to(mut c: Chapter, base: str, href: str) -> u64 {
+    if href.is_empty() || c.links.len() >= MAX_LINKS { return 0 }
+    let r: Target = resolve(base, href)
+    if r.external {
+        c.links.push(Link { external: true, target: flat(href, 2000) })
+    } else {
+        if r.path.is_empty() { return 0 }
+        c.links.push(Link { external: false, target: "${r.path}#${r.fragment}" })
+    }
+    c.links.len()
+}
+
+priv fn number_marker(n: u64) -> str { "$n. " }
+
+/// Reads the document at `path`, with the rules of its stylesheets. `want` is the id to look for.
+priv fn read_chapter(path: str, mut rules: Vec<Rule>, d: [u8], want: str) -> Chapter {
+    let c: Chapter = Chapter {
+        text: std.bytes.Bytes.with_capacity(d.len() / 2), blocks: [], runs: [], pictures: [], links: [], lang: "",
+    }
+    let nothing: Block = Block { from: 0, to: 0, from_byte: 0, to_byte: 0, kind: PARA, level: 0, style: .{}, flags: 0 }
+    let p: Pen = Pen { block: nothing, run: Run { from: 0, to: 0, flags: 0, size: 100, link: 0 }, marker: "", want: want.clone() }
+    let stack: Vec<Frame> = []
+    let over: u64 = 0
+    let dropped: str = ""
+    let at: u64 = 0
+    while at < d.len() {
+        let tok: Tok = next_tok(d, mut at)
+        if !dropped.is_empty() {
+            if tok is .Close { name } {
+                if name == dropped { dropped = "" }
+            }
+            continue
+        }
+        match tok {
+            .Text { from, to } => say(mut c, mut p, stack.view_of(), decoded(d, from, to)),
+            // CDATA is text as it is written.
+            .Raw { from, to } => say(mut c, mut p, stack.view_of(), text_of(d, from, to)),
+            .Open { name, attrs, closed } => {
+                let parent: Style = if stack.is_empty() { .{} } else { stack[stack.len() - 1].style }
+                let xml_lang: str = attr(attrs.view_of(), "xml:lang")
+                if (name == "html" || name == "body") && c.lang.is_empty() {
+                    c.lang = if xml_lang.is_empty() { attr(attrs.view_of(), "lang") } else { xml_lang }
+                }
+                if name == "style" {
+                    let end: u64 = seek(d, at, "</style")
+                    add_css(mut rules, d[at..end])
+                    at = end
+                    continue
+                }
+                if is_dropped(name) {
+                    if !closed { dropped = name.clone() }
+                    continue
+                }
+                if name == "head" {
+                    // Only its styles matter.
+                    continue
+                }
+                let s: Style = styled(rules.view_of(), defaults(name, parent), name, attrs.view_of())
+                if (name == "html" || name == "body") && s.rtl { c.rtl = true }
+                let id: str = attr(attrs.view_of(), "id")
+                if id.is_empty() && name == "a" { id = attr(attrs.view_of(), "name") }
+                if !p.want.is_empty() && !c.anchored && id == p.want { p.waiting = true }
+                if name == "math" {
+                    let alt: str = attr(attrs.view_of(), "alttext")
+                    let (block, kind, level) = around(stack.view_of())
+                    write(mut c, mut p, parent, block, kind, level, alt)
+                    if !closed { dropped = name.clone() }
+                    continue
+                }
+                if name == "br" {
+                    if p.open && !s.hidden {
+                        p.space = false
+                        put(mut c, mut p, parent, 10)
+                    }
+                    continue
+                }
+                if name == "img" || name == "image" {
+                    let src: str = attr(attrs.view_of(), "src")
+                    if src.is_empty() { src = attr(attrs.view_of(), "xlink:href") }
+                    if src.is_empty() { src = attr(attrs.view_of(), "href") }
+                    let r: Target = resolve(path, src)
+                    let alt: str = flat(attr(attrs.view_of(), "alt"), 300)
+                    if s.hidden { continue }
+                    let (block, kind, level) = around(stack.view_of())
+                    if !r.external && !r.path.is_empty() && c.pictures.len() < MAX_IMAGES {
+                        open_block(mut c, mut p, block, kind, level)
+                        put(mut c, mut p, parent, 0xFFFC)
+                        c.pictures.push(Picture { at: c.units - 1, path: r.path, alt })
+                        p.pictures += 1
+                    } else {
+                        write(mut c, mut p, parent, block, kind, level, alt)
+                    }
+                    continue
+                }
+                if name == "a" {
+                    let href: str = attr(attrs.view_of(), "href")
+                    if !href.is_empty() { s.link = link_to(mut c, path, href) }
+                }
+                let block: bool = is_block(name)
+                if block {
+                    // HTML closes a paragraph, an item, a row or a cell by opening the next.
+                    if opened(stack.view_of(), "p", "") is .Some(i) {
+                        stack.truncate(i)
+                        close_block(mut c, mut p)
+                    }
+                    let stop: str = if name == "li" { "ul" } else if name == "tr" { "table" } else { "" }
+                    if name == "li" || name == "tr" {
+                        let top: u64 = stack.len()
+                        while top > 0 {
+                            top -= 1
+                            if stack[top].name == stop || stack[top].name == "ol" { break }
+                            if stack[top].name == name {
+                                stack.truncate(top)
+                                break
+                            }
+                        }
+                    }
+                    if p.cells > 0 && name != "tr" && name != "table" {
+                        // Paragraphs inside a table cell stay on their row.
+                        if p.open { p.space = true }
+                    } else {
+                        close_block(mut c, mut p)
+                    }
+                    if breaks_before(rules.view_of(), name, attrs.view_of()) { p.broken = true }
+                }
+                if name == "hr" {
+                    if !s.hidden {
+                        open_block(mut c, mut p, s, RULE, 0)
+                        put(mut c, mut p, s, 32)
+                        close_block(mut c, mut p)
+                    }
+                    continue
+                }
+                if name == "tr" { p.cells = 1 }
+                if (name == "td" || name == "th") && p.open && !s.hidden {
+                    p.space = false
+                    put(mut c, mut p, p.block.style, 0x2003)
+                    put(mut c, mut p, p.block.style, 0x2003)
+                }
+                if closed || is_void(name) { continue }
+                if stack.len() >= MAX_DEPTH {
+                    over += 1
+                    continue
+                }
+                if name == "li" && !s.hidden {
+                    let marker: str = "• "
+                    let i: u64 = stack.len()
+                    while i > 0 {
+                        i -= 1
+                        if stack[i].name == "ul" { break }
+                        if stack[i].name == "ol" {
+                            stack[i].number += 1
+                            marker = number_marker(stack[i].number)
+                            break
+                        }
+                    }
+                    p.marker = marker
+                }
+                let start: u64 = 0
+                if name == "ol" {
+                    let from: str = attr(attrs.view_of(), "start")
+                    let first: u64 = std.num.parse_u64(from) catch { _ => 1 }
+                    start = std.num.clamp(first, 1, 100000) - 1
+                }
+                let ordered: bool = name == "ol"
+                stack.push(Frame { name: name.clone(), style: s, block, ordered, number: start })
+            },
+            .Close { name } => {
+                if over > 0 {
+                    over -= 1
+                    continue
+                }
+                if opened(stack.view_of(), name, "") is .Some(i) {
+                    let ends_block: bool = stack[i].block
+                    let breaks: bool = stack[i].style.break_after
+                    stack.truncate(i)
+                    if name == "tr" || name == "table" { p.cells = 0 }
+                    if ends_block {
+                        if p.cells > 0 {
+                            if p.open { p.space = true }
+                        } else {
+                            close_block(mut c, mut p)
+                        }
+                        if breaks { p.broken = true }
+                    }
+                }
+            },
+            .Skip | .Done => {},
+        }
+    }
+    close_block(mut c, mut p)
+    if p.waiting {
+        c.anchor = c.units
+        c.anchored = true
+    }
+    c
+}
+
+// Windows
+
+priv const WINDOW_UNITS: u64 = 60000
+priv const WINDOW_BLOCKS: u64 = 1200
+
+/// The first block of the window that holds position `at`, and the first one after it.
+priv fn window(blocks: [Block], at: u64) -> (u64, u64) {
+    let first: u64 = 0
+    let n: u64 = blocks.len()
+    let i: u64 = 0
+    while i < n {
+        if i > first && (blocks[i].from - blocks[first].from >= WINDOW_UNITS || i - first >= WINDOW_BLOCKS) {
+            if blocks[i].from > at { return (first, i) }
+            first = i
+        }
+        i += 1
+    }
+    (first, n)
+}
+
+priv fn line(mut out: std.bytes.Bytes, kind: str, fields: [u64]) {
+    out.push_str(kind)
+    for i in 0..fields.len() {
+        out.push_byte('\t')
+        out.push_u64(fields[i])
+    }
+}
+
+/// The records of one window and, after a line `T`, its text.
+priv fn emit(c: Chapter, at: u64) -> std.bytes.Bytes {
+    let (first, after) = window(c.blocks.view_of(), at)
+    let from: u64 = if first < c.blocks.len() { c.blocks[first].from } else { 0 }
+    let to: u64 = if after < c.blocks.len() { c.blocks[after].from } else { c.units }
+    let from_byte: u64 = if first < c.blocks.len() { c.blocks[first].from_byte } else { 0 }
+    let to_byte: u64 = if after < c.blocks.len() { c.blocks[after].from_byte } else { c.text.len() }
+    let out: std.bytes.Bytes = std.bytes.Bytes.with_capacity(to_byte - from_byte + (after - first) * 48 + 256)
+    let anchor: u64 = if c.anchored { c.anchor + 1 } else { 0 }
+    let dir: u64 = if c.rtl { 1 } else { 0 }
+    line(mut out, "H", [c.units, from, to, anchor, dir])
+    out.push_byte('\t')
+    out.push_str(flat(c.lang, 20))
+    out.push_byte('\n')
+    for i in first..after {
+        let b: Block = c.blocks[i]
+        let s: Style = b.style
+        line(mut out, "B", [b.from, b.to, b.kind.to_u64(), b.level.to_u64(), s.align.to_u64(), s.indent.to_u64(), s.left.to_u64(),
+            s.right.to_u64(), s.before.to_u64(), s.after.to_u64(), s.size.to_u64(), b.flags.to_u64(), inline_flags(s).to_u64()])
+        out.push_byte('\n')
+    }
+    // Runs are in order: the ones of this window are together.
+    for r in c.runs {
+        if r.from < from || r.from >= to { continue }
+        line(mut out, "S", [r.from, r.to, r.flags.to_u64(), r.size.to_u64(), r.link])
+        out.push_byte('\n')
+        if r.link > 0 {
+            let l: u64 = r.link - 1
+            line(mut out, "L", [r.link, if c.links[l].external { 1 } else { 0 }])
+            out.push_byte('\t')
+            out.push_str(c.links[l].target)
+            out.push_byte('\n')
+        }
+    }
+    for i in 0..c.pictures.len() {
+        let at: u64 = c.pictures[i].at
+        if at < from || at >= to { continue }
+        line(mut out, "I", [at])
+        out.push_byte('\t')
+        out.push_str(c.pictures[i].path)
+        out.push_byte('\t')
+        out.push_str(c.pictures[i].alt)
+        out.push_byte('\n')
+    }
+    out.push_str("T\n")
+    out.push_bytes(c.text.view_of()[from_byte..to_byte])
+    out
+}
