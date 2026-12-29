@@ -272,6 +272,8 @@ final class Stage extends View implements MediaWatcher.Listener, ClockTicker.Lis
 
     /** Gives back the drawer's list and icons when memory runs short. */
     void trim(int level) {
+        // Never under the finger: an open (or opening) drawer is in use.
+        if (drawerOpen || dragDrawer) return;
         ActivityManager am = getContext().getSystemService(ActivityManager.class);
         boolean small = am != null && am.isLowRamDevice();
         // Leaving for another app happens all the time: only small phones rebuild the drawer every time for it.
