@@ -1,0 +1,178 @@
+/// The subset of RFC 5545 rules the editor offers: every N days, weeks (on some weekdays), months or years, for ever,
+/// until a date or a number of times. Anything else is left exactly as it was written.
+namespace calendar
+
+priv const DAYS: [str; 7] = ["MO", "TU", "WE", "TH", "FR", "SA", "SU"]
+priv const FREQUENCIES: [str; 4] = ["DAILY", "WEEKLY", "MONTHLY", "YEARLY"]
+
+pub struct Rule {
+    freq: u64 = 0
+    interval: i64 = 1
+    weekdays: u64 = 0
+    count: i64 = 0
+    until: str = ""
+    week_start: u64 = 0
+}
+
+priv fn day_index(name: str) -> u64 fails { Error } {
+    for i in 0..7u64 { if DAYS[i] == name { return i } }
+    fail .Unsupported
+}
+
+pub fn parse_rule(text: str) -> Rule fails { Error } {
+    if text.len() > 1000 { fail .TooBig }
+    let rule: Rule = .{}
+    let seen: bool = false
+    for part in text.split(";") {
+        if part.is_empty() { continue }
+        let pair: Vec<str> = part.split("=")
+        if pair.len() != 2 { fail .Syntax }
+        let value: str = pair[1].clone()
+        if pair[0] == "FREQ" {
+            let found: bool = false
+            for i in 0..4u64 {
+                if FREQUENCIES[i] == value {
+                    rule.freq = i
+                    found = true
+                }
+            }
+            if !found { fail .Unsupported }
+            seen = true
+        } else if pair[0] == "INTERVAL" {
+            rule.interval = number(value)?
+            if rule.interval < 1 || rule.interval > 999 { fail .Unsupported }
+        } else if pair[0] == "COUNT" {
+            rule.count = number(value)?
+            if rule.count < 1 { fail .Unsupported }
+        } else if pair[0] == "UNTIL" {
+            rule.until = value
+        } else if pair[0] == "WKST" {
+            rule.week_start = day_index(value)?
+        } else if pair[0] == "BYDAY" {
+            for d in value.split(",") { rule.weekdays = rule.weekdays | (1u64 << day_index(d)?) }
+        } else {
+            fail .Unsupported
+        }
+    }
+    if !seen { fail .Syntax }
+    if rule.weekdays != 0 && rule.freq != 1 { fail .Unsupported }
+    if rule.count != 0 && !rule.until.is_empty() { fail .Unsupported }
+    rule
+}
+
+pub fn build_rule(rule: Rule) -> str fails { Error } {
+    if rule.freq > 3 || rule.week_start > 6 { fail .Syntax }
+    let out: str = "FREQ=${FREQUENCIES[rule.freq]}"
+    if rule.count > 0 { out.push(";COUNT=${rule.count}") }
+    else if !rule.until.is_empty() { out.push(";UNTIL=${rule.until}") }
+    if rule.interval > 1 { out.push(";INTERVAL=${rule.interval}") }
+    if rule.freq == 1 && rule.weekdays != 0 {
+        out.push(";BYDAY=")
+        let first: bool = true
+        for i in 0..7u64 {
+            if (rule.weekdays >> i) & 1 == 1 {
+                if !first { out.push(",") }
+                out.push(DAYS[i])
+                first = false
+            }
+        }
+        if rule.week_start != 0 { out.push(";WKST=${DAYS[rule.week_start]}") }
+    }
+    out
+}
+
+priv fn describe(text: str) -> str fails { Error } {
+    let r = parse_rule(text)?
+    "${r.freq},${r.interval},${r.weekdays},${r.count},${r.until},${r.week_start}"
+}
+
+priv fn assemble(input: str) -> str fails { Error } {
+    let v: Vec<str> = input.split(",")
+    if v.len() != 6 { fail .Syntax }
+    let freq: i64 = number(v[0])?
+    let weekdays: i64 = number(v[2])?
+    let week_start: i64 = number(v[5])?
+    if freq < 0 || freq > 3 || weekdays < 0 || weekdays > 127 || week_start < 0 || week_start > 6 { fail .Syntax }
+    build_rule(.{
+        freq: freq.to_u64()
+        interval: number(v[1])?
+        weekdays: weekdays.to_u64()
+        count: number(v[3])?
+        until: v[4].clone()
+        week_start: week_start.to_u64()
+    })?
+}
+
+/// Ends a rule at `until` and returns what remains of it for a new event. Every other part stays as written,
+/// so it also works for rules outside the subset.
+priv fn split_rule(input: str) -> str fails { Error } {
+    let v: Vec<str> = input.split("\t")
+    if v.len() != 3 { fail .Syntax }
+    if v[0].len() > 1000 || v[1].is_empty() { fail .Syntax }
+    let before: i64 = number(v[2])?
+    let head: str = ""
+    let tail: str = ""
+    let left: bool = true
+    for part in v[0].split(";") {
+        if part.is_empty() { continue }
+        let kept: str = part.clone()
+        if part.starts_with("COUNT=") {
+            let total: i64 = number(part[6..part.len()])?
+            if total <= before { left = false }
+            kept = "COUNT=${total - before}"
+        } else if !part.starts_with("UNTIL=") {
+            if !head.is_empty() { head.push(";") }
+            head.push(part)
+        }
+        if !tail.is_empty() { tail.push(";") }
+        tail.push(kept)
+    }
+    if head.is_empty() { fail .Syntax }
+    head.push(";UNTIL=${v[1]}")
+    if !left { tail = "" }
+    "$head\t$tail"
+}
+
+/// How many times the rule happens, starting on `start`, before the day `split`.
+pub fn occurrences_before(rule: Rule, start: i64, split: i64) -> i64 fails { Error } {
+    if split <= start { return 0 }
+    let first: Date = civil_from_days(start)
+    let found: i64 = 0
+    let weekdays: u64 = if rule.weekdays == 0 { 1u64 << weekday(start).to_u64() } else { rule.weekdays }
+    let week_start: i64 = start - modulo(weekday(start) - rule.week_start.to_i64(), 7)
+    let steps: u64 = 0
+    loop (k: i64 = 0) {
+        steps += 1
+        if steps > MAX_STEPS { fail .TooBig }
+        if rule.freq == 0 {
+            if start + k * rule.interval >= split { break }
+            found += 1
+        } else if rule.freq == 1 {
+            let week: i64 = week_start + 7 * k * rule.interval
+            if week >= split { break }
+            for offset in 0..7u64 {
+                let day: i64 = week + offset.to_i64()
+                if day >= start && day < split && (weekdays >> weekday(day).to_u64()) & 1 == 1 { found += 1 }
+            }
+        } else {
+            let months: i64 = first.month - 1 + k * rule.interval * (if rule.freq == 3 { 12 } else { 1 })
+            let year: i64 = first.year + months / 12
+            let month: i64 = months % 12 + 1
+            if days_from_civil(year, month, 1) >= split { break }
+            // The 31st and the 29th of February are skipped where they do not exist.
+            if first.day <= month_length(year, month) && days_from_civil(year, month, first.day) < split { found += 1 }
+        }
+        if rule.count > 0 && found >= rule.count { return rule.count }
+        continue(k + 1)
+    }
+    found
+}
+
+priv fn count_before(input: str) -> str fails { Error } {
+    let v: Vec<str> = input.split("\t")
+    if v.len() != 3 { fail .Syntax }
+    let rule = parse_rule(v[0])?
+    let start: i64 = number(v[1])?
+    let split: i64 = number(v[2])?
+    "${occurrences_before(rule, start, split)?}"
+}

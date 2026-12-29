@@ -1,0 +1,155 @@
+namespace calendar
+
+priv fn shown(op: u32, text: str) -> str {
+    let a = run(op, text) catch {
+        Error.Syntax => return "syntax"
+        Error.Unsupported => return "unsupported"
+        Error.TooBig => return "big"
+    }
+    a
+}
+
+priv fn table(op: u32, rows: [(str, str)]) {
+    for r in rows {
+        let got = shown(op, r.0)
+        if got != r.1 { let _ = dbg("${r.0} = $got, want ${r.1}") }
+        assert got == r.1
+    }
+}
+
+priv fn day(y: i64, m: i64, d: i64) -> i64 { days_from_civil(y, m, d) }
+
+test "dates" {
+    assert day(1970, 1, 1) == 0
+    assert weekday(0) == 3
+    assert weekday(-1) == 2
+    for n in [-800000i64, -1, 0, 59, 60, 11016, 20000, 2900000] {
+        let d = civil_from_days(n)
+        assert days_from_civil(d.year, d.month, d.day) == n
+    }
+}
+
+test "month grid" {
+    table(0, [
+        // December 2026 starts on a Tuesday.
+        ("2026,12,1", "${day(2026, 11, 30)},5"), ("2026,12,7", "${day(2026, 11, 29)},5"), ("2026,2,7", "${day(2026, 2, 1)},4")
+        ("2026,8,1", "${day(2026, 7, 27)},6"), ("2024,2,1", "${day(2024, 1, 29)},5"), ("2026,13,1", "syntax")
+        ("2026,1,0", "syntax"), ("2026,1", "syntax"), ("x,1,1", "syntax"), ("99999999999,1,1", "big")
+    ])
+}
+
+test "overlapping columns" {
+    table(1, [
+        ("", ""), ("60,120", "0,1,1"), ("60,120;120,180", "0,1,1;0,1,1"), ("60,120;90,150", "0,2,1;1,2,1")
+        // The third one fits under the first, and the second keeps one column.
+        ("60,120;60,240;120,180", "1,2,1;0,2,1;1,2,1")
+        // Three at once, then one that can take the two free columns.
+        ("0,300;0,60;0,60;120,180", "0,3,1;1,3,1;2,3,1;1,3,2")
+        ("60,60;70,100", "0,2,1;1,2,1"), ("60", "syntax"), ("a,b", "syntax")
+    ])
+}
+
+test "rows of bars" {
+    table(2, [("", ""), ("1,3;4,5", "0;0"), ("1,3;3,5;6,6", "0;1;0"), ("2,2;1,5", "1;0"), ("5,1", "0"), ("1", "syntax")])
+}
+
+test "events by day" {
+    table(3, [
+        ("10,20", "")
+        ("10,20;12,12,0,600;12,12,0,540;12,12,1,0;11,13,0,900", "11:3;12:2,3,1,0;13:3")
+        ("10,12;5,11,0,60;12,99,1,0;13,13,0,0", "10:0;11:0;12:1")
+        ("10,2000", "big"), ("", "syntax"), ("10,20;1,2,3", "syntax")
+    ])
+}
+
+test "read rules" {
+    table(4, [
+        ("FREQ=DAILY", "0,1,0,0,,0"), ("FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,FR;WKST=SU", "1,2,17,0,,6")
+        ("FREQ=MONTHLY;COUNT=3", "2,1,0,3,,0"), ("FREQ=YEARLY;UNTIL=20271231", "3,1,0,0,20271231,0")
+        ("FREQ=MONTHLY;BYDAY=2TU", "unsupported"), ("FREQ=HOURLY", "unsupported"), ("FREQ=MONTHLY;BYMONTHDAY=1", "unsupported")
+        ("FREQ=DAILY;COUNT=1;UNTIL=20270101", "unsupported"), ("FREQ=DAILY;INTERVAL=0", "unsupported")
+        ("INTERVAL=2", "syntax"), ("FREQ", "syntax"), ("", "syntax"), ("FREQ=DAILY;COUNT=x", "syntax")
+    ])
+}
+
+test "write rules and read them back" {
+    table(5, [
+        ("1,2,17,0,,6", "FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,FR;WKST=SU"), ("0,1,0,5,,0", "FREQ=DAILY;COUNT=5")
+        ("2,1,0,0,20270101T030000Z,0", "FREQ=MONTHLY;UNTIL=20270101T030000Z"), ("4,1,0,0,,0", "syntax"), ("0,1", "syntax")
+    ])
+    for freq in 0..4u64 {
+        for count in [0i64, 7] {
+            let text = shown(5, "$freq,3,0,$count,,0")
+            assert shown(4, text) == "$freq,3,0,$count,,0"
+        }
+    }
+}
+
+test "split a rule" {
+    table(6, [
+        ("FREQ=DAILY\t20270101\t4", "FREQ=DAILY;UNTIL=20270101\tFREQ=DAILY")
+        ("FREQ=DAILY;COUNT=10\t20270101\t4", "FREQ=DAILY;UNTIL=20270101\tFREQ=DAILY;COUNT=6")
+        ("FREQ=DAILY;COUNT=4\t20270101\t4", "FREQ=DAILY;UNTIL=20270101\t")
+        ("FREQ=MONTHLY;BYDAY=2TU;UNTIL=20300101\t20270101\t4", "FREQ=MONTHLY;BYDAY=2TU;UNTIL=20270101\tFREQ=MONTHLY;BYDAY=2TU;UNTIL=20300101")
+        ("FREQ=DAILY\t\t4", "syntax"), ("UNTIL=1\t2\t3", "syntax"), ("FREQ=DAILY", "syntax")
+    ])
+}
+
+priv fn counted(rule: str, start: i64, split: i64) -> str { shown(7, "$rule\t$start\t$split") }
+
+test "occurrences before a day" {
+    // 2026-12-01 is a Tuesday.
+    let tue = day(2026, 12, 1)
+    assert counted("FREQ=DAILY", tue, tue) == "0"
+    assert counted("FREQ=DAILY;INTERVAL=3", tue, tue + 10) == "4"
+    assert counted("FREQ=DAILY;COUNT=2", tue, tue + 10) == "2"
+    assert counted("FREQ=WEEKLY", tue, tue + 14) == "2"
+    assert counted("FREQ=WEEKLY;BYDAY=MO,TU,TH", tue, tue + 7) == "3"
+    assert counted("FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,TU", tue, tue + 21) == "3"
+    assert counted("FREQ=MONTHLY", day(2026, 1, 31), day(2026, 8, 1)) == "4"
+    assert counted("FREQ=MONTHLY;INTERVAL=2", day(2026, 11, 15), day(2027, 3, 16)) == "3"
+    assert counted("FREQ=YEARLY", day(2024, 2, 29), day(2033, 1, 1)) == "3"
+    assert counted("FREQ=MONTHLY;BYDAY=2TU", tue, tue + 40) == "unsupported"
+    assert counted("FREQ=DAILY", 0, 999999999) == "big"
+}
+
+test "video links" {
+    table(8, [
+        ("", ""), ("Lunch at https://example.com/x", ""), ("Join: https://meet.google.com/abc-defg-hij.", "https://meet.google.com/abc-defg-hij")
+        ("<a href=\"https://us02web.zoom.us/j/123?pwd=a&amp;b=1\">zoom</a>", "https://us02web.zoom.us/j/123?pwd=a&b=1")
+        ("https://zoom.us/pricing https://zoom.us/j/9", "https://zoom.us/j/9")
+        ("Reunión ☎ https://teams.microsoft.com/l/meetup-join/19%3ameeting_x/0)", "https://teams.microsoft.com/l/meetup-join/19%3ameeting_x/0")
+        ("https://teams.live.com/meet/99", "https://teams.live.com/meet/99"), ("https://meet.google.com/", ""), ("https://", "")
+        ("https://evil.com/zoom.us/j/1", ""), ("https://notzoom.us/j/1", "")
+    ])
+}
+
+test "search" {
+    table(9, [
+        ("reunion${RS}Reunión de equipo${RS}Cena${RS}REUNIÓN", "0,2"), ("equipo reu${RS}Reunión de equipo${RS}equipo", "0")
+        ("  ${RS}a", ""), ("", ""), ("ñandu${RS}ÑANDÚ 🎉${RS}nandu", "0,1"), ("cafe${RS}cafe\u{301}", "0"), ("x${RS}${RS}x", "1")
+    ])
+}
+
+test "random input never traps" {
+    let seed: u64 = 12345
+    let alphabet: str = "FREQ=DAILY;,0123456789\t:https://zoom.us/j/é \u{1e}-"
+    for _ in 0..4000 {
+        let input: std.bytes.Bytes = std.bytes.Bytes.new()
+        seed = next(seed)
+        let length: u64 = seed % 48
+        for _ in 0..length {
+            seed = next(seed)
+            input.push_byte(alphabet.byte(seed % alphabet.len()))
+        }
+        seed = next(seed)
+        let out: Vec<u8> = []
+        for _ in 0..64 { out.push(0) }
+        let got: i32 = bloody_call((seed % 11).to_u32(), input.view_of(), mut out.items.slice_mut(0, 64))
+        assert got >= -5 && got <= 64
+    }
+}
+
+priv fn next(seed: u64) -> u64 {
+    (seed % 1000000007) * 48271 % 2147483647
+}

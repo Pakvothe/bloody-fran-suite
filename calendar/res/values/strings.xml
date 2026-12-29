@@ -1,0 +1,137 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Bloody Calendar</string>
+    <string name="agenda">Agenda</string>
+    <string name="day">Day</string>
+    <string name="week">Week</string>
+    <string name="month">Month</string>
+    <string name="today">Today</string>
+    <string name="tomorrow">Tomorrow</string>
+    <string name="more">More options</string>
+    <string name="back">Back</string>
+    <string name="go_to_date">Go to date</string>
+    <string name="new_event">New event</string>
+    <string name="edit_event">Edit event</string>
+    <string name="edit">Edit</string>
+    <string name="save">Save</string>
+    <string name="allow">Allow access</string>
+    <string name="need_access">To show your events the app needs to read the phone\'s calendar. Nothing leaves the phone.</string>
+    <string name="need_write">Without permission to write, events can only be viewed</string>
+    <string name="need_notifications">Without permission for notifications there are no reminders</string>
+    <string name="earlier">Show earlier events</string>
+    <string name="later">Show more after %s</string>
+    <string name="no_events">No events</string>
+    <string name="no_upcoming">Nothing coming up</string>
+    <string name="no_title">(No title)</string>
+    <string name="all_day">All day</string>
+    <string name="from_time">From %s</string>
+    <string name="until_time">Until %s</string>
+    <string name="hour_grid">Hours. Tap to add an event</string>
+    <string name="failed">The calendar didn\'t answer. Try again</string>
+    <string name="gone">That event no longer exists</string>
+    <string name="not_saved">Couldn\'t save the event</string>
+    <string name="join">Join</string>
+    <string name="place">Place</string>
+    <string name="description">Description</string>
+    <string name="title">Title</string>
+    <string name="reminders">Reminders</string>
+    <string name="calendar">Calendar</string>
+    <string name="guests">Guests</string>
+    <string name="organizer">organizer</string>
+    <string name="going">Are you going?</string>
+    <string name="yes">Yes</string>
+    <string name="maybe">Maybe</string>
+    <string name="no">No</string>
+    <string name="accepted">Going</string>
+    <string name="declined">Not going</string>
+    <string name="tentative">Maybe</string>
+    <string name="no_answer">No answer yet</string>
+    <string name="in_zone">Set in %s</string>
+    <string name="delete_ask">Delete this event?</string>
+    <string name="delete_ask_repeat">Delete a repeating event</string>
+    <string name="save_ask_repeat">Save a repeating event</string>
+    <string name="only_this">Only this one</string>
+    <string name="this_and_following">This and the following ones</string>
+    <string name="all_events">All of them</string>
+    <string name="discard_ask">Discard your changes?</string>
+    <string name="discard">Discard</string>
+    <string name="keep_editing">Keep editing</string>
+    <string name="starts">Starts</string>
+    <string name="ends_at">Ends</string>
+    <string name="time_zone">Time zone</string>
+    <string name="repetition">Repeat</string>
+    <string name="never_repeats">Does not repeat</string>
+    <string name="daily">Daily</string>
+    <string name="weekly">Weekly</string>
+    <string name="monthly">Monthly</string>
+    <string name="yearly">Yearly</string>
+    <string name="interval">Every how many</string>
+    <string name="ends">Ends</string>
+    <string name="ends_never">Never</string>
+    <string name="ends_on">On a date</string>
+    <string name="ends_after">After a number of times</string>
+    <string name="until_date">until %s</string>
+    <string name="custom_repeat">Custom repetition</string>
+    <string name="custom_kept">This repetition was made elsewhere and is kept as it is</string>
+    <string name="add_reminder">Add reminder</string>
+    <string name="remove_reminder">Remove reminder: %s</string>
+    <string name="default_reminder">The calendar\'s default</string>
+    <string name="at_start">When it starts</string>
+    <string name="no_writable">There is no calendar here that can be written to. Add an account in the phone\'s settings</string>
+    <string name="search_hint">Search events</string>
+    <string name="past">Past</string>
+    <string name="no_results">Nothing found</string>
+    <string name="shown_calendars">Calendars shown in this app</string>
+    <string name="no_calendars">No calendars. Allow access, or add an account in the phone\'s settings</string>
+    <string name="first_day">First day of the week</string>
+    <string name="automatic">Automatic</string>
+    <string name="notify_reminders">Notify reminders</string>
+    <string name="notify_note">Off by default: the phone\'s own calendar may already notify, and you would get each reminder twice.</string>
+    <string name="snooze">Snooze %d min</string>
+    <string name="widget_description">Today and what comes next</string>
+    <string name="widget_no_access">Tap to give access to the calendar</string>
+    <plurals name="events">
+        <item quantity="one">%d event</item>
+        <item quantity="other">%d events</item>
+    </plurals>
+    <plurals name="times">
+        <item quantity="one">%d time</item>
+        <item quantity="other">%d times</item>
+    </plurals>
+    <plurals name="every_day">
+        <item quantity="one">Every day</item>
+        <item quantity="other">Every %d days</item>
+    </plurals>
+    <plurals name="every_week">
+        <item quantity="one">Every week</item>
+        <item quantity="other">Every %d weeks</item>
+    </plurals>
+    <plurals name="every_month">
+        <item quantity="one">Every month</item>
+        <item quantity="other">Every %d months</item>
+    </plurals>
+    <plurals name="every_year">
+        <item quantity="one">Every year</item>
+        <item quantity="other">Every %d years</item>
+    </plurals>
+    <plurals name="minutes_before">
+        <item quantity="one">%d minute before</item>
+        <item quantity="other">%d minutes before</item>
+    </plurals>
+    <plurals name="hours_before">
+        <item quantity="one">%d hour before</item>
+        <item quantity="other">%d hours before</item>
+    </plurals>
+    <plurals name="days_before">
+        <item quantity="one">%d day before</item>
+        <item quantity="other">%d days before</item>
+    </plurals>
+    <plurals name="weeks_before">
+        <item quantity="one">%d week before</item>
+        <item quantity="other">%d weeks before</item>
+    </plurals>
+    <plurals name="days_before_at">
+        <item quantity="one">%1$d day before at %2$s</item>
+        <item quantity="other">%1$d days before at %2$s</item>
+    </plurals>
+</resources>

@@ -1,0 +1,94 @@
+package ar.fran.bloody.calendar;
+
+import android.app.AlarmManager;
+import android.app.PendingIntent;
+import android.appwidget.AppWidgetManager;
+import android.appwidget.AppWidgetProvider;
+import android.content.ComponentName;
+import android.content.ContentUris;
+import android.content.Context;
+import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.net.Uri;
+import android.provider.CalendarContract;
+import android.widget.RemoteViews;
+
+/**
+ * Today's and the next events on the home screen. It is redrawn when the provider says the calendar changed, and by one
+ * alarm that does not wake the phone, at the end of the next event or at midnight.
+ */
+public final class Widget extends AppWidgetProvider {
+    private static final String REFRESH = "ar.fran.bloody.calendar.REFRESH";
+
+    private static int[] ids(Context c) {
+        return AppWidgetManager.getInstance(c).getAppWidgetIds(new ComponentName(c, Widget.class));
+    }
+
+    static void refresh(Context c) {
+        int[] ids = ids(c);
+        if (ids.length == 0) return;
+        AppWidgetManager m = AppWidgetManager.getInstance(c);
+        for (int id : ids) m.updateAppWidget(id, views(c, id));
+        m.notifyAppWidgetViewDataChanged(ids, R.id.list);
+    }
+
+    private static RemoteViews views(Context c, int id) {
+        RemoteViews v = new RemoteViews(c.getPackageName(), R.layout.widget);
+        long today = Fmt.today();
+        v.setTextViewText(R.id.date, Fmt.date(today));
+        Uri now = Uri.parse("content://com.android.calendar/time/" + System.currentTimeMillis());
+        v.setOnClickPendingIntent(R.id.date, PendingIntent.getActivity(c, 0, new Intent(c, MainActivity.class)
+                .setData(now).putExtra("agenda", true), PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT));
+        v.setOnClickPendingIntent(R.id.add, PendingIntent.getActivity(c, 1, new Intent(c, EditActivity.class),
+                PendingIntent.FLAG_IMMUTABLE));
+        Intent service = new Intent(c, WidgetList.class).putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id);
+        service.setData(Uri.parse(service.toUri(Intent.URI_INTENT_SCHEME)));
+        v.setRemoteAdapter(R.id.list, service);
+        v.setEmptyView(R.id.list, R.id.empty);
+        v.setTextViewText(R.id.empty, c.getString(Store.canRead(c) ? R.string.no_upcoming : R.string.widget_no_access));
+        v.setOnClickPendingIntent(R.id.empty, PendingIntent.getActivity(c, 2, new Intent(c, MainActivity.class),
+                PendingIntent.FLAG_IMMUTABLE));
+        // Each row adds its event to this; it has to be mutable for that.
+        int mutable = android.os.Build.VERSION.SDK_INT >= 31 ? PendingIntent.FLAG_MUTABLE : 0;
+        v.setPendingIntentTemplate(R.id.list, PendingIntent.getActivity(c, 3, new Intent(c, DetailActivity.class)
+                .setAction(Intent.ACTION_VIEW), mutable | PendingIntent.FLAG_UPDATE_CURRENT));
+        return v;
+    }
+
+    static Intent row(Event e) {
+        return new Intent().setData(ContentUris.withAppendedId(CalendarContract.Events.CONTENT_URI, e.id))
+                .putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, e.begin)
+                .putExtra(CalendarContract.EXTRA_EVENT_END_TIME, e.end);
+    }
+
+    private static PendingIntent tick(Context c) {
+        return PendingIntent.getBroadcast(c, 0, new Intent(c, Widget.class).setAction(REFRESH), PendingIntent.FLAG_IMMUTABLE);
+    }
+
+    /** RTC, not RTC_WAKEUP: a screen nobody looks at can wait. */
+    static void schedule(Context c, long at) {
+        c.getSystemService(AlarmManager.class).set(AlarmManager.RTC, at, tick(c));
+    }
+
+    @Override public void onReceive(Context c, Intent i) {
+        if (REFRESH.equals(i.getAction())) refresh(c);
+        else super.onReceive(c, i);
+    }
+
+    @Override public void onUpdate(Context c, AppWidgetManager m, int[] ids) {
+        listen(c, true);
+        refresh(c);
+    }
+
+    @Override public void onDisabled(Context c) {
+        listen(c, false);
+        c.getSystemService(AlarmManager.class).cancel(tick(c));
+    }
+
+    /** The broadcasts of calendar changes are only worth waking for while a widget exists. */
+    private static void listen(Context c, boolean on) {
+        c.getPackageManager().setComponentEnabledSetting(new ComponentName(c, Changes.class),
+                on ? PackageManager.COMPONENT_ENABLED_STATE_ENABLED : PackageManager.COMPONENT_ENABLED_STATE_DEFAULT,
+                PackageManager.DONT_KILL_APP);
+    }
+}
