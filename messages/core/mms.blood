@@ -1,0 +1,559 @@
+/// The MMS packet (OMA MMS Encapsulation 1.2, with the WSP encodings of WAP-230), read and written.
+///
+/// Java sees records: `tag:u8 charset:u16 length:u32 value`, numbers big-endian. A charset is the IANA MIBenum of the
+/// value's text (106 UTF-8), 0 when it is not text or nothing was said; numbers are written in decimal.
+/// Tags: 1 message type, 2 transaction id, 3 content location, 4 expiry (seconds since 1970), 5 expiry (seconds from
+/// now), 6 size, 7 from, 8 to, 9 cc, 10 subject, 11 date, 12 message id, 13 response status, 14 retrieve status,
+/// 15 content type, 17 delivery report wanted, 18 status, and one part as 20 content type, 21 name, 22 content id,
+/// 23 data (in this order; data ends the part).
+namespace messages
+
+priv const MAX_HEADERS: u64 = 300
+priv const MAX_PARTS: u64 = 64
+priv const UTF8: u64 = 106
+
+priv const TYPE_SEND: u64 = 128
+priv const TYPE_NOTIFY_RESPONSE: u64 = 131
+priv const TYPE_RETRIEVE: u64 = 132
+priv const TYPE_ACKNOWLEDGE: u64 = 133
+
+priv fn record(mut out: std.bytes.Bytes, tag: u8, charset: u64, value: [u8]) {
+    out.push_byte(tag)
+    out.push_u16_be(charset.to_u16())
+    out.push_u32_be(value.len().to_u32())
+    out.push_bytes(value)
+}
+
+priv fn count_record(mut out: std.bytes.Bytes, tag: u8, value: u64) {
+    let s: str = ""
+    std.text.push_u64(mut s, value)
+    record(mut out, tag, 0, std.bytes.of_str(s).view_of())
+}
+
+priv fn need(data: [u8], at: u64, n: u64) fails { Error } {
+    if at > data.len() || n > data.len() - at { fail .Bad }
+}
+
+/// Variable length integer: seven bits a byte, the high bit says more follow.
+priv fn uintvar(data: [u8], mut at: u64) -> u64 fails { Error } {
+    let v: u64 = 0
+    for _ in 0..5 {
+        need(data, at, 1)?
+        let b: u8 = data[at]
+        at += 1
+        v = (v << 7) | (b & 0x7F).to_u64()
+        if b < 128 { return v }
+    }
+    fail .Bad
+}
+
+/// The length of a value written as Value-length.
+priv fn value_length(data: [u8], mut at: u64) -> u64 fails { Error } {
+    need(data, at, 1)?
+    let b: u8 = data[at]
+    at += 1
+    let n: u64 = if b < 31 { b.to_u64() } else if b == 31 { uintvar(data, mut at)? } else { fail .Bad }
+    need(data, at, n)?
+    n
+}
+
+priv fn long_integer(data: [u8], mut at: u64) -> u64 fails { Error } {
+    need(data, at, 1)?
+    let n: u64 = data[at].to_u64()
+    at += 1
+    if n == 0 || n > 30 { fail .Bad }
+    need(data, at, n)?
+    let v: u64 = 0
+    for i in 0..n {
+        if v > 0xFFFFFFFFFFFFFF { fail .Bad }
+        v = (v << 8) | data[at + i].to_u64()
+    }
+    at += n
+    v
+}
+
+priv fn integer(data: [u8], mut at: u64) -> u64 fails { Error } {
+    need(data, at, 1)?
+    let b: u8 = data[at]
+    if b >= 128 {
+        at += 1
+        return (b & 0x7F).to_u64()
+    }
+    long_integer(data, mut at)?
+}
+
+/// Text ending in zero. A leading quote byte only protects a first byte above 127.
+priv fn text_end(data: [u8], mut at: u64) -> (u64, u64) fails { Error } {
+    need(data, at, 1)?
+    let from: u64 = at
+    if data[from] == 0x7F || data[from] == 0x22 { from += 1 }
+    let end: u64 = from
+    while end < data.len() && data[end] != 0 { end += 1 }
+    if end >= data.len() { fail .Bad }
+    at = end + 1
+    (from, end)
+}
+
+/// Encoded-string-value: plain text, or a length, a charset and the text.
+priv fn encoded(mut out: std.bytes.Bytes, tag: u8, data: [u8], mut at: u64) fails { Error } {
+    need(data, at, 1)?
+    let charset: u64 = 0
+    if data[at] < 32 {
+        let n: u64 = value_length(data, mut at)?
+        let stop: u64 = at + n
+        charset = integer(data[0..stop], mut at)?
+        let end: u64 = at
+        if end < stop && data[end] == 0x7F { at += 1 }
+        end = at
+        while end < stop && data[end] != 0 { end += 1 }
+        record(mut out, tag, charset, data[at..end])
+        at = stop
+        return
+    }
+    let s = text_end(data, mut at)?
+    record(mut out, tag, charset, data[s.0..s.1])
+}
+
+/// Addresses come as "+5491155550100/TYPE=PLMN": only what is before the slash is the address.
+priv fn address(mut out: std.bytes.Bytes, tag: u8, data: [u8], mut at: u64) fails { Error } {
+    let one = std.bytes.Bytes.new()
+    encoded(mut one, tag, data, mut at)?
+    let v: [u8] = one.view_of()
+    let end: u64 = 7
+    while end < v.len() && v[end] != '/' { end += 1 }
+    let charset: u64 = (v[1].to_u64() << 8) | v[2].to_u64()
+    record(mut out, tag, charset, v[7..end])
+}
+
+/// Any header value can be stepped over by its first byte.
+priv fn skip_value(data: [u8], mut at: u64) fails { Error } {
+    need(data, at, 1)?
+    let b: u8 = data[at]
+    if b <= 31 {
+        let n: u64 = value_length(data, mut at)?
+        at += n
+    } else if b < 128 {
+        let _ = text_end(data, mut at)?
+    } else {
+        at += 1
+    }
+}
+
+priv fn well_known_type(code: u64) -> str {
+    match code {
+        1 => "text/*"
+        2 => "text/html"
+        3 => "text/plain"
+        6 => "text/x-vCalendar"
+        7 => "text/x-vCard"
+        12 => "multipart/mixed"
+        15 => "multipart/alternative"
+        28 => "image/*"
+        29 => "image/gif"
+        30 => "image/jpeg"
+        31 => "image/tiff"
+        32 => "image/png"
+        33 => "image/vnd.wap.wbmp"
+        35 => "application/vnd.wap.multipart.mixed"
+        38 => "application/vnd.wap.multipart.alternative"
+        51 => "application/vnd.wap.multipart.related"
+        _ => "application/octet-stream"
+    }
+}
+
+/// What a Content-Type value says: the type, and for a part its charset and name.
+priv struct Kind {
+    name: str
+    charset: u64
+    file_from: u64 = 0
+    file_to: u64 = 0
+}
+
+priv fn media(data: [u8], mut at: u64) -> str fails { Error } {
+    need(data, at, 1)?
+    let b: u8 = data[at]
+    if b >= 128 || b < 32 { return well_known_type(integer(data, mut at)?) }
+    let s = text_end(data, mut at)?
+    std.text.from_utf8_slice(data[s.0..s.1]) catch { _ => "application/octet-stream" }
+}
+
+priv fn content_type(data: [u8], mut at: u64) -> Kind fails { Error } {
+    need(data, at, 1)?
+    if data[at] >= 32 { return Kind { name: media(data, mut at)?, charset: 0 } }
+    let n: u64 = value_length(data, mut at)?
+    let stop: u64 = at + n
+    let inside: [u8] = data[0..stop]
+    let kind = Kind { name: media(inside, mut at)?, charset: 0 }
+    for _ in 0..MAX_HEADERS {
+        if at >= stop { break }
+        if inside[at] >= 32 && inside[at] < 128 {
+            // A parameter with its name written out.
+            let _ = text_end(inside, mut at)?
+            skip_value(inside, mut at)?
+            continue
+        }
+        let parameter: u64 = integer(inside, mut at)?
+        if parameter == 1 && at < stop && inside[at] < 32 || parameter == 1 && at < stop && inside[at] >= 128 {
+            kind.charset = integer(inside, mut at)?
+        } else if (parameter == 5 || parameter == 23 || parameter == 6 || parameter == 24) && at < stop && inside[at] >= 32 && inside[at] < 128 {
+            let s = text_end(inside, mut at)?
+            kind.file_from = s.0
+            kind.file_to = s.1
+        } else {
+            skip_value(inside, mut at)?
+        }
+    }
+    at = stop
+    kind
+}
+
+/// The headers of one part, between its content type and its data.
+priv fn part(mut out: std.bytes.Bytes, data: [u8], mut at: u64, headers: u64, size: u64) fails { Error } {
+    let stop: u64 = at + headers
+    let inside: [u8] = data[0..stop]
+    let kind = content_type(inside, mut at)?
+    record(mut out, 20, kind.charset, std.bytes.of_str(kind.name).view_of())
+    let name_from: u64 = kind.file_from
+    let name_to: u64 = kind.file_to
+    let id_from: u64 = 0
+    let id_to: u64 = 0
+    for _ in 0..MAX_HEADERS {
+        if at >= stop { break }
+        let field: u8 = inside[at]
+        if field >= 128 {
+            at += 1
+            // Content-Location and Content-ID.
+            if (field == 0x8E || field == 0xC0) && at < stop && inside[at] >= 32 && inside[at] < 128 {
+                let s = text_end(inside, mut at)?
+                if field == 0xC0 {
+                    id_from = s.0
+                    id_to = s.1
+                } else {
+                    name_from = s.0
+                    name_to = s.1
+                }
+            } else {
+                skip_value(inside, mut at)?
+            }
+        } else if field >= 32 {
+            let _ = text_end(inside, mut at)?
+            skip_value(inside, mut at)?
+        } else {
+            skip_value(inside, mut at)?
+        }
+    }
+    if name_to > name_from { record(mut out, 21, 0, data[name_from..name_to]) }
+    if id_to > id_from { record(mut out, 22, 0, data[id_from..id_to]) }
+    at = stop
+    need(data, at, size)?
+    record(mut out, 23, 0, data[at..at + size])
+    at += size
+}
+
+priv fn body(mut out: std.bytes.Bytes, data: [u8], mut at: u64, kind: Kind) fails { Error } {
+    if !kind.name.starts_with("multipart/") && !kind.name.starts_with("application/vnd.wap.multipart") {
+        record(mut out, 20, kind.charset, std.bytes.of_str(kind.name).view_of())
+        record(mut out, 23, 0, data[at..data.len()])
+        at = data.len()
+        return
+    }
+    let count: u64 = uintvar(data, mut at)?
+    if count > MAX_PARTS { fail .Bad }
+    for _ in 0..count {
+        let headers: u64 = uintvar(data, mut at)?
+        let size: u64 = uintvar(data, mut at)?
+        need(data, at, headers)?
+        part(mut out, data, mut at, headers, size)?
+    }
+}
+
+priv fn decode(data: [u8]) -> std.bytes.Bytes fails { Error } {
+    let out = std.bytes.Bytes.with_capacity(data.len() + 512)
+    let at: u64 = 0
+    let typed: bool = false
+    for _ in 0..MAX_HEADERS {
+        if at >= data.len() { break }
+        let field: u8 = data[at]
+        if field < 128 {
+            // A header with its name written out.
+            let _ = text_end(data, mut at)?
+            skip_value(data, mut at)?
+            continue
+        }
+        at += 1
+        match field {
+            0x8C => {
+                need(data, at, 1)?
+                count_record(mut out, 1, data[at].to_u64())
+                typed = true
+                at += 1
+            }
+            0x98 => {
+                let s = text_end(data, mut at)?
+                record(mut out, 2, 0, data[s.0..s.1])
+            }
+            0x83 => {
+                let s = text_end(data, mut at)?
+                record(mut out, 3, 0, data[s.0..s.1])
+            }
+            0x88 => {
+                let n: u64 = value_length(data, mut at)?
+                let stop: u64 = at + n
+                need(data, at, 1)?
+                let absolute: bool = data[at] == 0x80
+                at += 1
+                let v: u64 = integer(data[0..stop], mut at)?
+                count_record(mut out, if absolute { 4 } else { 5 }, v)
+                at = stop
+            }
+            0x8E => count_record(mut out, 6, long_integer(data, mut at)?)
+            0x89 => {
+                let n: u64 = value_length(data, mut at)?
+                let stop: u64 = at + n
+                need(data, at, 1)?
+                if data[at] == 0x80 {
+                    at += 1
+                    address(mut out, 7, data[0..stop], mut at)?
+                }
+                at = stop
+            }
+            0x97 => address(mut out, 8, data, mut at)?
+            0x82 => address(mut out, 9, data, mut at)?
+            0x96 => encoded(mut out, 10, data, mut at)?
+            0x85 => count_record(mut out, 11, long_integer(data, mut at)?)
+            0x8B => {
+                let s = text_end(data, mut at)?
+                record(mut out, 12, 0, data[s.0..s.1])
+            }
+            0x92 | 0x99 => {
+                need(data, at, 1)?
+                count_record(mut out, if field == 0x92 { 13 } else { 14 }, data[at].to_u64())
+                at += 1
+            }
+            0x95 => {
+                need(data, at, 1)?
+                count_record(mut out, 18, data[at].to_u64())
+                at += 1
+            }
+            0x84 => {
+                // Always the last header: the body follows.
+                let kind = content_type(data, mut at)?
+                record(mut out, 15, 0, std.bytes.of_str(kind.name).view_of())
+                body(mut out, data, mut at, kind)?
+                break
+            }
+            _ => skip_value(data, mut at)?
+        }
+    }
+    if !typed { fail .Bad }
+    out
+}
+
+// Writing
+
+priv fn push_uintvar(mut out: std.bytes.Bytes, v: u64) {
+    let shift: u64 = 28
+    while shift > 0 && (v >> shift) == 0 { shift -= 7 }
+    while shift > 0 {
+        out.push_byte((0x80 | ((v >> shift) & 0x7F)).to_u8())
+        shift -= 7
+    }
+    out.push_byte((v & 0x7F).to_u8())
+}
+
+priv fn push_length(mut out: std.bytes.Bytes, n: u64) {
+    if n < 31 {
+        out.push_byte(n.to_u8())
+    } else {
+        out.push_byte(31)
+        push_uintvar(mut out, n)
+    }
+}
+
+/// Zero ends a text, so none can be inside it.
+priv fn push_text(mut out: std.bytes.Bytes, s: [u8]) {
+    if s.len() > 0 && s[0] >= 128 { out.push_byte(0x7F) }
+    for i in 0..s.len() {
+        if s[i] != 0 { out.push_byte(s[i]) }
+    }
+    out.push_byte(0)
+}
+
+priv fn push_encoded(mut out: std.bytes.Bytes, s: [u8]) {
+    let inner = std.bytes.Bytes.new()
+    inner.push_byte(0x80 | UTF8.to_u8())
+    push_text(mut inner, s)
+    push_length(mut out, inner.len())
+    out.push_bytes(inner.view_of())
+}
+
+priv struct Piece {
+    tag: u8
+    from: u64
+    to: u64
+}
+
+priv fn pieces(data: [u8]) -> Vec<Piece> fails { Error } {
+    let out: Vec<Piece> = []
+    let at: u64 = 0
+    while at < data.len() {
+        need(data, at, 7)?
+        let n: u64 = (data[at + 3].to_u64() << 24) | (data[at + 4].to_u64() << 16) | (data[at + 5].to_u64() << 8) | data[at + 6].to_u64()
+        need(data, at + 7, n)?
+        out.push(Piece { tag: data[at], from: at + 7, to: at + 7 + n })
+        if out.len() > MAX_HEADERS { fail .Bad }
+        at += 7 + n
+    }
+    out
+}
+
+priv fn value_of(all: Vec<Piece>, tag: u8, data: [u8]) -> u64 fails { Error } {
+    for p in all {
+        if p.tag == tag {
+            let s: str = std.text.from_utf8_slice(data[p.from..p.to]) catch { _ => fail .Bad }
+            return std.num.parse_u64(s) catch { _ => fail .Bad }
+        }
+    }
+    fail .Bad
+}
+
+/// `<name>` as a quoted string: the quote, the text and the zero.
+priv fn push_id(mut out: std.bytes.Bytes, name: [u8]) {
+    out.push_byte(0x22)
+    out.push_byte('<')
+    out.push_bytes(name)
+    out.push_byte('>')
+    out.push_byte(0)
+}
+
+priv fn push_part(mut out: std.bytes.Bytes, kind: [u8], charset: bool, name: [u8], data: [u8]) {
+    let inner = std.bytes.Bytes.new()
+    push_text(mut inner, kind)
+    if charset {
+        inner.push_byte(0x81)
+        inner.push_byte(0x80 | UTF8.to_u8())
+    }
+    inner.push_byte(0x85)
+    push_text(mut inner, name)
+    let headers = std.bytes.Bytes.new()
+    push_length(mut headers, inner.len())
+    headers.push_bytes(inner.view_of())
+    headers.push_byte(0xC0)
+    push_id(mut headers, name)
+    headers.push_byte(0x8E)
+    push_text(mut headers, name)
+    push_uintvar(mut out, headers.len())
+    push_uintvar(mut out, data.len())
+    out.push_bytes(headers.view_of())
+    out.push_bytes(data)
+}
+
+/// The presentation that older phones need: each part on its own page, in order.
+priv fn smil(data: [u8], all: Vec<Piece>) -> std.bytes.Bytes {
+    let out = std.bytes.Bytes.new()
+    out.push_str("<smil><head><layout><root-layout/><region id=\"Image\" width=\"100%\" height=\"70%\" fit=\"meet\"/><region id=\"Text\" width=\"100%\" height=\"30%\" top=\"70%\"/></layout></head><body>")
+    let kind: str = ""
+    for p in all {
+        if p.tag == 20 { kind = std.text.from_utf8_slice(data[p.from..p.to]) catch { _ => "" } }
+        if p.tag == 21 {
+            out.push_str("<par dur=\"5000ms\"><")
+            out.push_str(if kind.starts_with("text/") { "text region=\"Text\"" } else if kind.starts_with("image/") { "img region=\"Image\"" } else { "ref" })
+            out.push_str(" src=\"")
+            for i in p.from..p.to {
+                if data[i] != '"' && data[i] != '<' && data[i] != '&' { out.push_byte(data[i]) }
+            }
+            out.push_str("\"/></par>")
+        }
+    }
+    out.push_str("</body></smil>")
+    out
+}
+
+/// A part needs its content type (20), its name (21) and its data (23), in that order.
+priv fn send_body(mut out: std.bytes.Bytes, data: [u8], all: Vec<Piece>) fails { Error } {
+    let parts: u64 = 0
+    for p in all { if p.tag == 23 { parts += 1 } }
+    if parts == 0 || parts > MAX_PARTS { fail .Bad }
+    out.push_byte(0x84)
+    let related = std.bytes.Bytes.new()
+    related.push_byte(0xB3)
+    related.push_byte(0x8A)
+    push_text(mut related, std.bytes.of_str("<smil>").view_of())
+    related.push_byte(0x89)
+    push_text(mut related, std.bytes.of_str("application/smil").view_of())
+    push_length(mut out, related.len())
+    out.push_bytes(related.view_of())
+    push_uintvar(mut out, parts + 1)
+    let show = smil(data, all)
+    push_part(mut out, std.bytes.of_str("application/smil").view_of(), false, std.bytes.of_str("smil").view_of(), show.view_of())
+    let kind_from: u64 = 0
+    let kind_to: u64 = 0
+    let name_from: u64 = 0
+    let name_to: u64 = 0
+    for p in all {
+        if p.tag == 20 {
+            kind_from = p.from
+            kind_to = p.to
+        } else if p.tag == 21 {
+            name_from = p.from
+            name_to = p.to
+        } else if p.tag == 23 {
+            if kind_to <= kind_from || name_to <= name_from { fail .Bad }
+            let kind: [u8] = data[kind_from..kind_to]
+            let words: bool = kind.len() > 5 && kind[0] == 't' && kind[1] == 'e' && kind[2] == 'x' && kind[3] == 't'
+            push_part(mut out, kind, words, data[name_from..name_to], data[p.from..p.to])
+        }
+    }
+}
+
+priv fn encode(data: [u8]) -> std.bytes.Bytes fails { Error } {
+    let all = pieces(data)?
+    let kind: u64 = value_of(all, 1, data)?
+    if kind != TYPE_SEND && kind != TYPE_NOTIFY_RESPONSE && kind != TYPE_ACKNOWLEDGE { fail .Bad }
+    let out = std.bytes.Bytes.with_capacity(data.len() + 1024)
+    out.push_byte(0x8C)
+    out.push_byte(kind.to_u8())
+    for p in all {
+        if p.tag == 2 {
+            out.push_byte(0x98)
+            push_text(mut out, data[p.from..p.to])
+        }
+    }
+    // Version 1.2.
+    out.push_byte(0x8D)
+    out.push_byte(0x92)
+    if kind == TYPE_NOTIFY_RESPONSE {
+        out.push_byte(0x95)
+        out.push_byte((value_of(all, 18, data)? & 0xFF).to_u8())
+    }
+    if kind != TYPE_SEND { return out }
+    // From: the network writes our number.
+    out.push_byte(0x89)
+    out.push_byte(1)
+    out.push_byte(0x81)
+    for p in all {
+        if p.tag == 8 {
+            out.push_byte(0x97)
+            let to = std.bytes.Bytes.new()
+            to.push_bytes(data[p.from..p.to])
+            let email: bool = false
+            for i in p.from..p.to { if data[i] == '@' { email = true } }
+            if !email { to.push_str("/TYPE=PLMN") }
+            push_encoded(mut out, to.view_of())
+        }
+    }
+    for p in all {
+        if p.tag == 10 {
+            out.push_byte(0x96)
+            push_encoded(mut out, data[p.from..p.to])
+        }
+    }
+    // Delivery report, and never a read report.
+    let report: u64 = value_of(all, 17, data) catch { _ => 0 }
+    out.push_byte(0x86)
+    out.push_byte(if report == 1 { 0x80 } else { 0x81 })
+    out.push_byte(0x90)
+    out.push_byte(0x81)
+    send_body(mut out, data, all)?
+    out
+}

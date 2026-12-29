@@ -1,0 +1,215 @@
+namespace messages
+
+priv fn ran(op: u32, text: str) -> str {
+    let r = run(op, text) catch {
+        Error.Bad => return "bad"
+        Error.Missing => return "none"
+    }
+    r
+}
+
+priv fn table(op: u32, rows: [(str, str)]) {
+    for r in rows {
+        let got = ran(op, r.0)
+        if got != r.1 { let _ = dbg("${r.0} = $got, want ${r.1}") }
+        assert got == r.1
+    }
+}
+
+test "one-time codes are found" {
+    table(0, [
+        ("Your verification code is 482913.", "482913"),
+        ("Tu código de verificación es 7741", "7741"),
+        ("G-482913 is your Google verification code.", "482913"),
+        ("123456 es tu clave. No la compartas", "123456"),
+        ("Seu código é 123-456", "123456"),
+        ("OTP: 4F7K92 valid 10 min", "4F7K92"),
+        ("Usá el PIN 5521 para la tarjeta terminada en 4444", "5521"),
+        ("Card ending 4444. Your code: 99012", "99012"),
+        ("Código 2024 para entrar", "2024"),
+        ("Login now\n\n@example.com #112233", "112233"),
+        ("Code for $$1,500.00 purchase: 887766", "887766")])
+}
+
+test "other numbers are not codes" {
+    table(0, [
+        ("See you at 1530 tomorrow", "none"),
+        ("Call 5551234567 about your code", "none"),
+        ("Pagaste $$1500 con el código de descuento", "none"),
+        ("Shopping list 4421", "none"),
+        ("Your code is 123456789012", "none"),
+        ("Código de promo vence 12/2026", "none"),
+        ("Tu pin fue cambiado el 2026-12-29 10:15", "none"),
+        ("Token: 50% off, total 1,234.50", "none"),
+        ("Your password changed. Call +15551234", "none"),
+        ("", "none")])
+}
+
+test "snippets" {
+    table(1, [
+        ("cancion\nMi CANCIÓN favorita", "3 10\nMi CANCIÓN favorita"),
+        ("zzz\nhola", "none"),
+        ("x\n😀 x", "3 4\n😀 x"),
+        ("a b\nb then a", "0 1 7 8\nb then a"),
+        ("\nhola", "none"),
+        ("nothing", "bad")])
+    let long = ran(1, "needle\nuno dos tres cuatro cinco seis siete ocho nueve diez needle once")
+    assert long.contains("…") && long.contains("needle")
+}
+
+test "one line of time" {
+    table(2, [
+        ("10\ns1 200 2\nm5 100 1\ns2 200 2\n", "m5 1\ns1 1\ns2 0\n"),
+        ("2\na 1 1\nb 2 1\nc 3 1\n", "b 1\nc 0\n"),
+        ("5\n", ""),
+        ("5\na b c\n", "bad"),
+        ("x", "bad")])
+}
+
+test "a long SMS is sent only when every part is" {
+    table(3, [
+        ("1 - 0 1", "s S"),
+        ("3 - 1 1", ".s. P"),
+        ("3 .s. 0 1", "ss. P"),
+        ("3 ss. 2 1", "sss S"),
+        ("3 ss. 2 0", "ssf F"),
+        ("3 f.. 1 1", "fs. F"),
+        ("3 f.. 0 1", "f.. F"),
+        ("3 ss. 0 1", "ss. P"),
+        ("3 - 3 1", "bad"),
+        ("0 - 0 1", "bad")])
+}
+
+test "delivery reports" {
+    table(4, [("0", "0"), ("31", "0"), ("32", "32"), ("63", "32"), ("64", "64"), ("255", "64"), ("x", "bad")])
+}
+
+test "who is in a conversation" {
+    table(5, [
+        ("\n(555) 123-4567", "1\t5551234567\t5551234567\n"),
+        ("\n+54 9 11 5555-0100\n1155550100\n5550101", "1\t1155550100\t+5491155550100\n1\t5550101\t5550101\n"),
+        ("+15550100\n5550100\n5550102\nAna@Example.com", "1\t5550102\t5550102\n1\tana@example.com\tana@example.com\n"),
+        ("5550100\n555-0100", "1\t5550100\t5550100\n"),
+        ("\nPERSONAL", "0\tpersonal\tPERSONAL\n"),
+        ("\n*611", "1\t*611\t*611\n"),
+        ("\n", "")])
+}
+
+priv fn put(mut out: std.bytes.Bytes, tag: u8, value: str) {
+    record(mut out, tag, 0, std.bytes.of_str(value).view_of())
+}
+
+/// Records back as `tag=value` lines.
+priv fn shown(data: [u8]) -> str {
+    let all = pieces(data) catch { _ => return "bad" }
+    let out: str = ""
+    for p in all {
+        let tag: u64 = data[p.from - 7].to_u64()
+        let value: str = std.text.from_utf8_slice(data[p.from..p.to]) catch { _ => "?" }
+        out.push("$tag=$value;")
+    }
+    out
+}
+
+priv fn read(packet: [u8]) -> str {
+    let r = decode(packet) catch { _ => return "bad" }
+    shown(r.view_of())
+}
+
+priv fn bytes(parts: [[u8]]) -> std.bytes.Bytes {
+    let out = std.bytes.Bytes.new()
+    for p in parts { out.push_bytes(p) }
+    out
+}
+
+test "an MMS notification is read" {
+    let packet = std.bytes.Bytes.new()
+    for b in [0x8Cu8, 0x82, 0x98, 'T', '1', 0, 0x8D, 0x92, 0x89, 21, 0x80] { packet.push_byte(b) }
+    packet.push_str("+15550100/TYPE=PLMN")
+    packet.push_byte(0)
+    packet.push_byte(0x96)
+    packet.push_byte(7)
+    packet.push_byte(0xEA)
+    packet.push_str("Hola ")
+    packet.push_byte(0)
+    for b in [0x8Au8, 0x80, 0x8E, 0x02, 0x01, 0x00, 0x88, 0x04, 0x81, 0x02, 0x0E, 0x10, 0x83] { packet.push_byte(b) }
+    packet.push_str("http://mmsc/x")
+    packet.push_byte(0)
+    let got = read(packet.view_of())
+    assert got == "1=130;2=T1;7=+15550100;10=Hola ;6=256;5=3600;3=http://mmsc/x;"
+}
+
+priv fn send_request() -> std.bytes.Bytes {
+    let r = std.bytes.Bytes.new()
+    put(mut r, 1, "128")
+    put(mut r, 2, "T9")
+    put(mut r, 8, "5550100")
+    put(mut r, 8, "ana@example.com")
+    put(mut r, 10, "Fotos")
+    put(mut r, 17, "1")
+    put(mut r, 20, "text/plain")
+    put(mut r, 21, "text.txt")
+    put(mut r, 23, "Hola, ¿qué tal?")
+    put(mut r, 20, "image/jpeg")
+    put(mut r, 21, "a.jpg")
+    put(mut r, 23, "JPEGDATA")
+    r
+}
+
+test "what is written for sending reads back" {
+    let r = send_request()
+    let packet = encode(r.view_of()) catch { _ => return assert false }
+    let got = read(packet.view_of())
+    assert got.starts_with("1=128;2=T9;8=5550100;8=ana@example.com;10=Fotos;15=application/vnd.wap.multipart.related;20=application/smil;21=smil;22=<smil>;23=<smil>")
+    assert got.ends_with("20=text/plain;21=text.txt;22=<text.txt>;23=Hola, ¿qué tal?;20=image/jpeg;21=a.jpg;22=<a.jpg>;23=JPEGDATA;")
+}
+
+test "answers to the network" {
+    let r = std.bytes.Bytes.new()
+    put(mut r, 1, "131")
+    put(mut r, 2, "T1")
+    put(mut r, 18, "129")
+    let packet = encode(r.view_of()) catch { _ => return assert false }
+    assert read(packet.view_of()) == "1=131;2=T1;18=129;"
+    let bad = std.bytes.Bytes.new()
+    put(mut bad, 1, "130")
+    assert written(bad.view_of()) == 0
+}
+
+test "damaged packets give errors, never traps" {
+    let r = send_request()
+    let packet = encode(r.view_of()) catch { _ => return assert false }
+    let whole: [u8] = packet.view_of()
+    for n in 0..whole.len() {
+        let _ = read(whole[0..n])
+        let _ = written(whole[n..whole.len()])
+    }
+    // Every byte damaged in turn, several ways.
+    for v in [0u8, 1, 30, 31, 127, 128, 255] {
+        for at in 0..whole.len() {
+            let copy = std.bytes.Bytes.new()
+            copy.push_bytes(whole[0..at])
+            copy.push_byte(v)
+            copy.push_bytes(whole[at + 1..whole.len()])
+            let _ = read(copy.view_of())
+        }
+    }
+    let seed: u64 = 7
+    for _ in 0..3000 {
+        let noise = std.bytes.Bytes.new()
+        noise.push_byte(0x8C)
+        for _ in 0..40 {
+            seed = (seed * 1103515245 + 12345) % 2147483648
+            noise.push_byte(((seed >> 16) & 255).to_u8())
+        }
+        let _ = read(noise.view_of())
+        let _ = written(noise.view_of())
+        let text = std.text.from_utf8_slice(noise.view_of()) catch { _ => continue }
+        for op in 0..6 { let _ = ran(op.to_u32(), text) }
+    }
+}
+
+priv fn written(data: [u8]) -> u64 {
+    let r = encode(data) catch { _ => return 0 }
+    r.len()
+}
