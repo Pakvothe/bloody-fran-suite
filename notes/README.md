@@ -26,3 +26,18 @@ No internet, no storage permission: files are chosen with the phone's file picke
 - `core/notes.blood`: titles and previews, search, the checklist format, reminder dates, file names, export and import. The operations of `bloody_call` are listed at the top.
 - `java/`: the two screens (`MainActivity`, `EditorActivity`), the database (`Store`), alarms (`Reminders`, `Receiver`) and ZIP files (`Transfer`).
 - The database only ever gains columns and tables; a damaged file is set aside, not deleted.
+
+## Measured
+
+Version 0.1.0 on a Galaxy S24 Ultra (Android 17):
+
+| | |
+|---|---|
+| Cold start, median of 5 | 141 ms |
+| Memory of its own | 14 MB |
+| Screen buffers | 24 MB |
+| Frames drawn while idle | 0 |
+| Services at rest | 0 |
+| Download, 64 / 32 bits | 374 / 538 KB |
+
+The screen buffers depend on the phone, not on the app: this one has a 1440 x 3120 screen, and a small phone needs a fraction of that. Older and 32-bit phones have not been measured yet.

@@ -206,7 +206,12 @@ final class Store extends SQLiteOpenHelper {
     void purge() {
         long limit = System.currentTimeMillis() - TRASH_DAYS * 86_400_000L;
         getWritableDatabase().delete("notes", "trashed > 0 AND trashed < " + limit, null);
-        getWritableDatabase().delete("notes", "title = '' AND preview = ''", null);
+        // The summary only points at them: what decides is the whole text.
+        List<Long> blank = new ArrayList<>();
+        try (Cursor c = getReadableDatabase().rawQuery("SELECT id, body, kind FROM notes WHERE title = '' AND preview = ''", null)) {
+            while (c.moveToNext()) if (Note.blank(c.getString(1), c.getInt(2))) blank.add(c.getLong(0));
+        }
+        for (long id : blank) getWritableDatabase().delete("notes", "id = " + id, null);
     }
 
     /** Sets or, with an empty {@code when}, removes the reminder. False if that time is already past. */
