@@ -3,9 +3,11 @@
 # Each line of samples.txt is `OP|input`.
 set -euo pipefail
 . "$(dirname "$0")/env.sh"; A=$1; T=$(mktemp -d); trap 'rm -rf "$T"' EXIT; J=$ROOT/common/jni
+# The same optimization as the released core.
+CORE_OPT=3; . "$ROOT/$A/app.conf"
 # Independent steps run at the same time.
 (cd "$ROOT/$A/core" && nice "$BLOOD" test) > "$T/test.log" 2>&1 & P1=$!
-( (cd "$ROOT/$A/core" && nice "$BLOOD" build "$A" --emit cdylib --emit-header "$T/blood_core.h" -o "$T/libcore.so")
+( (cd "$ROOT/$A/core" && nice "$BLOOD" build "$A" --emit cdylib --opt "$CORE_OPT" --emit-header "$T/blood_core.h" -o "$T/libcore.so")
   "$HOSTCC" -O1 -Wall -Werror -I"$T" -I"$J" "$J/host.c" "$J/core_direct.c" -L"$T" -lcore -Wl,-rpath,"$T" -o "$T/direct"
 ) > "$T/direct.log" 2>&1 & P2=$!
 ( core_wasm "$A" "$T"
