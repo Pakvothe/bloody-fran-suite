@@ -1,0 +1,600 @@
+/// Arithmetic of the gallery: order by date, rows of the grid, albums, search, zoom, crop and photo orientation.
+/// Java passes small little-endian arrays in and gets little-endian arrays out. Negative answers: -1 bad input,
+/// -5 output too small.
+///
+/// op 0 sort:   n x i64 time -> n x u32 index, newest first
+/// op 1 layout: u32 columns, row px, header px, n, n x i32 day (days since 1970) ->
+///              u32 sections, rows, height px, sections x (u32 first, i32 yyyymmdd, u32 row),
+///              rows x (u32 first item, or 0x80000000 | section for a header; u32 top px)
+/// op 2 albums: u32 order (0 newest, 1 name, 2 size), n, n x i64 album of each item (newest first),
+///              u32 m, m x (i64 id, u8 pinned, u8 length, name) -> u32 m, m x (i64 id, u32 count, u32 first item)
+/// op 3 search: u32 filter (0 all, 1 photos, 2 videos, 3 favourites, 4 screenshots), u32 length, query,
+///              u32 albums, albums x (u8 length, name), u32 n, n x (i32 day, u16 album, u8 flags, u8 length, name)
+///              -> u32 index of each match
+/// op 4 zoom:   f32 view w, h, image w, h, max scale, scale, x, y, focus x, y, factor, dx, dy
+///              -> f32 scale, x, y, u32 edges (1 at the left edge, 2 at the right one)
+/// op 5 crop:   f32 image w, h, left, top, right, bottom, dx, dy, aspect (0 free), smallest side, u32 handle
+///              -> f32 left, top, right, bottom
+/// op 6 orient: u32 EXIF orientation, quarter turns clockwise, stored w, h, then a rectangle of the turned picture ->
+///              u32 new orientation, mirrored, turns, width, height, then the rectangle in stored pixels
+namespace gallery
+
+pub enum Error { Bad, Small }
+
+pub const HEADER: u32 = 0x80000000
+pub const FLAG_VIDEO: u8 = 1
+pub const FLAG_FAVOURITE: u8 = 2
+pub const FLAG_SCREENSHOT: u8 = 4
+priv const MAX_ITEMS: u64 = 1000000
+priv const MAX_TOKENS: u64 = 8
+
+priv fn word(mut r: std.bytes.Reader) -> u32 fails { Error } {
+    let .Some(v) = r.u32_le() else { fail .Bad }
+    v
+}
+
+priv fn long(mut r: std.bytes.Reader) -> i64 fails { Error } {
+    let .Some(v) = r.i64_le() else { fail .Bad }
+    v
+}
+
+priv fn int(mut r: std.bytes.Reader) -> i32 fails { Error } {
+    let .Some(v) = r.i32_le() else { fail .Bad }
+    v
+}
+
+priv fn short(mut r: std.bytes.Reader) -> u16 fails { Error } {
+    let .Some(v) = r.u16_le() else { fail .Bad }
+    v
+}
+
+priv fn byte(mut r: std.bytes.Reader) -> u8 fails { Error } {
+    let .Some(v) = r.u8() else { fail .Bad }
+    v
+}
+
+priv fn single(mut r: std.bytes.Reader) -> f32 fails { Error } {
+    let v: f32 = std.f32.from_bits(word(mut r)?)
+    if !std.f32.is_finite(v) || std.f32.abs(v) > 1000000000.0 { fail .Bad }
+    v
+}
+
+/// A count of records of `size` bytes, which must all be there.
+priv fn count(mut r: std.bytes.Reader, size: u64) -> u64 fails { Error } {
+    let n: u64 = word(mut r)?.to_u64()
+    if n > MAX_ITEMS || n * size > r.remaining() { fail .Bad }
+    n
+}
+
+priv fn put(mut out: std.bytes.Bytes, v: u32) { out.push_u32_le(v) }
+
+priv fn put_long(mut out: std.bytes.Bytes, v: i64) { out.push_u64_le(v.to_u64()) }
+
+priv fn put_single(mut out: std.bytes.Bytes, v: f32) { out.push_u32_le(std.f32.to_bits(v)) }
+
+// ---- order by date ----
+
+priv const INDEX_BITS: u64 = 20
+priv const TIME_LIMIT: i64 = 0x7ffffffffff
+
+fn sort(input: [u8], mut out: std.bytes.Bytes) fails { Error } {
+    if input.len() % 8 != 0 || input.len() / 8 > MAX_ITEMS { fail .Bad }
+    let r = std.bytes.Reader.new(input)
+    let n: u64 = input.len() / 8
+    let keys: Vec<u64> = Vec.with_capacity(n)
+    for i in 0..n {
+        let time: i64 = std.num.clamp(long(mut r)?, 0, TIME_LIMIT)
+        keys.push(((TIME_LIMIT - time).to_u64() << INDEX_BITS) | i)
+    }
+    keys.sort_u64()
+    for k in keys { put(mut out, (k & ((1u64 << INDEX_BITS) - 1)).to_u32()) }
+}
+
+// ---- rows ----
+
+/// Year, month and day of a day number (Howard Hinnant's civil_from_days).
+pub fn date_of(day: i32) -> (i64, i64, i64) {
+    let z: i64 = day.to_i64() + 719468
+    let era: i64 = (if z >= 0 { z } else { z - 146096 }) / 146097
+    let doe: i64 = z - era * 146097
+    let yoe: i64 = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365
+    let doy: i64 = doe - (365 * yoe + yoe / 4 - yoe / 100)
+    let mp: i64 = (5 * doy + 2) / 153
+    let d: i64 = doy - (153 * mp + 2) / 5 + 1
+    let m: i64 = if mp < 10 { mp + 3 } else { mp - 9 }
+    let y: i64 = yoe + era * 400 + (if m <= 2 { 1 } else { 0 })
+    (y, m, d)
+}
+
+priv fn layout(input: [u8], mut out: std.bytes.Bytes) fails { Error } {
+    let r = std.bytes.Reader.new(input)
+    let columns: u64 = word(mut r)?.to_u64()
+    let row: u64 = word(mut r)?.to_u64()
+    let header: u64 = word(mut r)?.to_u64()
+    let n: u64 = count(mut r, 4)?
+    if columns == 0 || columns > 100 || row == 0 || row > 100000 || header > 100000 { fail .Bad }
+    let sections = std.bytes.Bytes.new()
+    let rows = std.bytes.Bytes.with_capacity((n / columns + 1) * 8)
+    let section_count: u64 = 0
+    let row_count: u64 = 0
+    let top: u64 = 0
+    let used: u64 = 0
+    let previous: i32 = 0
+    for i in 0..n {
+        let day: i32 = int(mut r)?
+        if i == 0 || (header > 0 && day != previous) {
+            let (y, m, d) = date_of(day)
+            put(mut sections, i.to_u32())
+            put(mut sections, std.num.clamp(y * 10000 + m * 100 + d, 0, 99999999).to_u32())
+            put(mut sections, row_count.to_u32())
+            if header > 0 {
+                put(mut rows, HEADER | section_count.to_u32())
+                put(mut rows, top.to_u32())
+                row_count += 1
+                top += header
+            }
+            section_count += 1
+            used = 0
+        }
+        previous = day
+        if used == 0 {
+            put(mut rows, i.to_u32())
+            put(mut rows, top.to_u32())
+            row_count += 1
+            top += row
+        }
+        used += 1
+        if used == columns { used = 0 }
+        if top > 0x7fff0000 { fail .Bad }
+    }
+    put(mut out, section_count.to_u32())
+    put(mut out, row_count.to_u32())
+    put(mut out, top.to_u32())
+    out.push_bytes(sections.view_of())
+    out.push_bytes(rows.view_of())
+}
+
+// ---- text ----
+
+/// Base letter of the accented letters of Latin-1, by the second byte of their UTF-8 form (0x80..0xBF after 0xC3).
+priv fn base_letter(b: u8) -> u8 {
+    let low: u8 = if b >= 0xA0 { b - 0x20 } else { b }
+    if low >= 0x80 && low <= 0x85 { return 'a' }
+    if low == 0x87 { return 'c' }
+    if low >= 0x88 && low <= 0x8B { return 'e' }
+    if low >= 0x8C && low <= 0x8F { return 'i' }
+    if low == 0x91 { return 'n' }
+    if low >= 0x92 && low <= 0x96 { return 'o' }
+    if low >= 0x99 && low <= 0x9C { return 'u' }
+    0
+}
+
+/// Lower case without accents, so that "Cumpleaños" is found by "cumpleanos".
+priv fn fold(text: [u8], mut into: Vec<u8>) {
+    into.clear()
+    let at: u64 = 0
+    while at < text.len() {
+        let b: u8 = text[at]
+        if b == 0xC3 && at + 1 < text.len() {
+            let plain: u8 = base_letter(text[at + 1])
+            if plain != 0 {
+                into.push(plain)
+                at += 2
+                continue
+            }
+        }
+        into.push(if b >= 'A' && b <= 'Z' { b + 32 } else { b })
+        at += 1
+    }
+}
+
+priv fn has(text: [u8], part: [u8]) -> bool {
+    if part.len() > text.len() { return false }
+    for at in 0..text.len() - part.len() + 1 {
+        let k: u64 = 0
+        while k < part.len() && text[at + k] == part[k] { k += 1 }
+        if k == part.len() { return true }
+    }
+    false
+}
+
+priv fn compare(a: [u8], b: [u8]) -> std.Ordering {
+    std.bytes.cmp(a, b)
+}
+
+// ---- albums ----
+
+priv struct Album {
+    id: i64
+    pinned: bool
+    name: Vec<u8>
+    count: u32
+    first: u32
+}
+
+priv fn albums(input: [u8], mut out: std.bytes.Bytes) fails { Error } {
+    let r = std.bytes.Reader.new(input)
+    let order: u32 = word(mut r)?
+    let n: u64 = count(mut r, 8)?
+    let .Some(items) = r.take(n * 8) else { fail .Bad }
+    let m: u64 = count(mut r, 10)?
+    let list: Vec<Album> = Vec.with_capacity(m)
+    let at: Map<i64, u64> = Map.new()
+    for i in 0..m {
+        let id: i64 = long(mut r)?
+        let pinned: bool = byte(mut r)? != 0
+        let length: u64 = byte(mut r)?.to_u64()
+        let .Some(raw) = r.take(length) else { fail .Bad }
+        let name: Vec<u8> = []
+        fold(raw, mut name)
+        at.insert(id, i)
+        list.push(Album { id, pinned, name, count: 0, first: 0 })
+    }
+    let each = std.bytes.Reader.new(items)
+    for i in 0..n {
+        let id: i64 = long(mut each)?
+        let k: u64 = at.lookup(id) ?? m
+        if k >= list.len() { fail .Bad }
+        if list[k].count == 0 { list[k].first = i.to_u32() }
+        list[k].count += 1
+    }
+    let keys: Vec<u64> = Vec.with_capacity(m)
+    for i in 0..m { keys.push(i) }
+    keys.sort_by() { a, b => album_order(list[a], list[b], order) }
+    let shown: u64 = 0
+    for k in keys { if list[k].count > 0 { shown += 1 } }
+    put(mut out, shown.to_u32())
+    for k in keys {
+        if list[k].count == 0 { continue }
+        put_long(mut out, list[k].id)
+        put(mut out, list[k].count)
+        put(mut out, list[k].first)
+    }
+}
+
+priv fn album_order(a: Album, b: Album, order: u32) -> std.Ordering {
+    if a.pinned != b.pinned { return if a.pinned { .Less } else { .Greater } }
+    if order == 2 && a.count != b.count { return if a.count > b.count { .Less } else { .Greater } }
+    if order == 1 { return compare(a.name.view_of(), b.name.view_of()) }
+    if a.first < b.first { .Less } else if a.first > b.first { .Greater } else { .Equal }
+}
+
+// ---- search ----
+
+/// What one word of the query can mean besides being part of a name. Zero is "no".
+@derive(Copy) priv struct When { year: i64, month: i64, day: i64 }
+
+/// Month of a name of at least three letters, in English, Spanish or Portuguese.
+priv fn month_of(part: [u8]) -> i64 {
+    if part.len() < 3 { return 0 }
+    let names: [str; 36] = [
+        "january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"
+        "enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"
+        "janeiro", "fevereiro", "marco", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"
+    ]
+    for i in 0..36u64 {
+        let name: str = names[i].clone()
+        if part.len() > name.len() { continue }
+        let k: u64 = 0
+        while k < part.len() && part[k] == name.byte(k) { k += 1 }
+        if k == part.len() { return (i % 12 + 1).to_i64() }
+    }
+    0
+}
+
+/// A month name, a year, `2026-03`, `2026-03-12`, `12/03/2026` or `03/2026`.
+priv fn when_of(part: [u8]) -> When {
+    let none = When { year: 0, month: month_of(part), day: 0 }
+    if none.month != 0 { return none }
+    let numbers: [i64; 3] = [0, 0, 0]
+    let digits: [u64; 3] = [0, 0, 0]
+    let at: u64 = 0
+    for b in part {
+        if b >= '0' && b <= '9' {
+            if digits[at] >= 4 { return none }
+            numbers[at] = numbers[at] * 10 + (b - '0').to_i64()
+            digits[at] += 1
+        } else if (b == '-' || b == '/') && at < 2 && digits[at] > 0 {
+            at += 1
+        } else {
+            return none
+        }
+    }
+    if digits[at] == 0 { return none }
+    if at == 0 {
+        return if digits[0] == 4 && numbers[0] >= 1970 { When { year: numbers[0], month: 0, day: 0 } } else { none }
+    }
+    let found: When = if digits[0] == 4 {
+        When { year: numbers[0], month: numbers[1], day: if at == 2 { numbers[2] } else { 0 } }
+    } else if at == 2 && digits[2] == 4 {
+        When { year: numbers[2], month: numbers[1], day: numbers[0] }
+    } else if at == 1 && digits[1] == 4 {
+        When { year: numbers[1], month: numbers[0], day: 0 }
+    } else {
+        none
+    }
+    if found.month < 1 || found.month > 12 || found.day > 31 { return none }
+    found
+}
+
+priv fn dated(w: When, y: i64, m: i64, d: i64) -> bool {
+    if w.year == 0 && w.month == 0 { return false }
+    (w.year == 0 || w.year == y) && (w.month == 0 || w.month == m) && (w.day == 0 || w.day == d)
+}
+
+priv fn passes(filter: u32, flags: u8) -> bool {
+    match filter {
+        1 => flags & FLAG_VIDEO == 0
+        2 => flags & FLAG_VIDEO != 0
+        3 => flags & FLAG_FAVOURITE != 0
+        4 => flags & FLAG_SCREENSHOT != 0
+        _ => true
+    }
+}
+
+priv fn search(input: [u8], mut out: std.bytes.Bytes) fails { Error } {
+    let r = std.bytes.Reader.new(input)
+    let filter: u32 = word(mut r)?
+    let length: u64 = word(mut r)?.to_u64()
+    let .Some(raw) = r.take(length) else { fail .Bad }
+    if length > 200 { fail .Bad }
+    let query: Vec<u8> = []
+    fold(raw, mut query)
+    // Words of the query, as start and end.
+    let from: Vec<u64> = []
+    let to: Vec<u64> = []
+    let start: u64 = 0
+    for i in 0..query.len() + 1 {
+        if i == query.len() || query[i] == ' ' {
+            if i > start && from.len() < MAX_TOKENS {
+                from.push(start)
+                to.push(i)
+            }
+            start = i + 1
+        }
+    }
+    let dates: Vec<When> = []
+    for t in 0..from.len() { dates.push(when_of(query.view_of()[from[t]..to[t]])) }
+    let m: u64 = count(mut r, 1)?
+    let names: Vec<Vec<u8>> = Vec.with_capacity(m)
+    for _ in 0..m {
+        let size: u64 = byte(mut r)?.to_u64()
+        let .Some(text) = r.take(size) else { fail .Bad }
+        let name: Vec<u8> = []
+        fold(text, mut name)
+        names.push(move name)
+    }
+    let n: u64 = count(mut r, 8)?
+    let name: Vec<u8> = []
+    for i in 0..n {
+        let day: i32 = int(mut r)?
+        let album: u64 = short(mut r)?.to_u64()
+        let flags: u8 = byte(mut r)?
+        let size: u64 = byte(mut r)?.to_u64()
+        let .Some(text) = r.take(size) else { fail .Bad }
+        if !passes(filter, flags) { continue }
+        let ok: bool = true
+        if from.len() > 0 {
+            fold(text, mut name)
+            let (y, month, d) = date_of(day)
+            let t: u64 = 0
+            while ok && t < from.len() {
+                let part: [u8] = query.view_of()[from[t]..to[t]]
+                ok = has(name.view_of(), part) || (album < names.len() && has(names[album].view_of(), part))
+                    || dated(dates[t], y, month, d)
+                t += 1
+            }
+        }
+        if ok { put(mut out, i.to_u32()) }
+    }
+}
+
+// ---- zoom ----
+
+/// The picture is fitted in the view at scale 1; x and y move its center from the view's center.
+priv fn zoom(input: [u8], mut out: std.bytes.Bytes) fails { Error } {
+    let r = std.bytes.Reader.new(input)
+    let vw: f32 = single(mut r)?
+    let vh: f32 = single(mut r)?
+    let iw: f32 = single(mut r)?
+    let ih: f32 = single(mut r)?
+    let most: f32 = std.f32.max(single(mut r)?, 1.0)
+    let scale: f32 = std.f32.max(single(mut r)?, 0.01)
+    let x: f32 = single(mut r)?
+    let y: f32 = single(mut r)?
+    let fx: f32 = single(mut r)?
+    let fy: f32 = single(mut r)?
+    let factor: f32 = std.f32.max(single(mut r)?, 0.0)
+    let dx: f32 = single(mut r)?
+    let dy: f32 = single(mut r)?
+    if vw <= 0.0 || vh <= 0.0 || iw <= 0.0 || ih <= 0.0 { fail .Bad }
+    let next: f32 = std.f32.min(std.f32.max(scale * factor, 1.0), most)
+    let grow: f32 = next / scale
+    let cx: f32 = fx - vw / 2.0
+    let cy: f32 = fy - vh / 2.0
+    let nx: f32 = cx - (cx - x) * grow + dx
+    let ny: f32 = cy - (cy - y) * grow + dy
+    let base: f32 = std.f32.min(vw / iw, vh / ih)
+    let lx: f32 = std.f32.max((iw * base * next - vw) / 2.0, 0.0)
+    let ly: f32 = std.f32.max((ih * base * next - vh) / 2.0, 0.0)
+    let px: f32 = std.f32.min(std.f32.max(nx, 0.0 - lx), lx)
+    let py: f32 = std.f32.min(std.f32.max(ny, 0.0 - ly), ly)
+    let edges: u32 = (if px >= lx - 0.5 { 1u32 } else { 0u32 }) | (if px <= 0.5 - lx { 2u32 } else { 0u32 })
+    put_single(mut out, next)
+    put_single(mut out, px)
+    put_single(mut out, py)
+    put(mut out, edges)
+}
+
+// ---- crop ----
+
+pub const LEFT: u32 = 1
+pub const TOP: u32 = 2
+pub const RIGHT: u32 = 4
+pub const BOTTOM: u32 = 8
+pub const RESET: u32 = 16
+
+@derive(Copy) pub struct Box4 { l: f32, t: f32, r: f32, b: f32 }
+
+priv fn within(v: f32, lo: f32, hi: f32) -> f32 { std.f32.min(std.f32.max(v, lo), std.f32.max(hi, lo)) }
+
+/// The crop rectangle after dragging `handle` by dx, dy: always inside the w x h picture, never smaller than `least`,
+/// and of the asked proportion (width / height, 0 for any).
+pub fn drag(w: f32, h: f32, box: Box4, handle: u32, dx: f32, dy: f32, aspect: f32, least: f32) -> Box4 {
+    if handle == RESET {
+        if aspect <= 0.0 { return Box4 { l: 0.0, t: 0.0, r: w, b: h } }
+        let cw: f32 = std.f32.min(w, h * aspect)
+        let ch: f32 = cw / aspect
+        return Box4 { l: (w - cw) / 2.0, t: (h - ch) / 2.0, r: (w + cw) / 2.0, b: (h + ch) / 2.0 }
+    }
+    let bw: f32 = box.r - box.l
+    let bh: f32 = box.b - box.t
+    if handle == 0 {
+        let l: f32 = within(box.l + dx, 0.0, w - bw)
+        let t: f32 = within(box.t + dy, 0.0, h - bh)
+        return Box4 { l, t, r: l + bw, b: t + bh }
+    }
+    let side: f32 = std.f32.min(least, std.f32.min(w, h))
+    let left: bool = handle & LEFT != 0
+    let right: bool = handle & RIGHT != 0
+    let top: bool = handle & TOP != 0
+    let bottom: bool = handle & BOTTOM != 0
+    if aspect <= 0.0 {
+        let l: f32 = if left { within(box.l + dx, 0.0, box.r - side) } else { box.l }
+        let r: f32 = if right { within(box.r + dx, box.l + side, w) } else { box.r }
+        let t: f32 = if top { within(box.t + dy, 0.0, box.b - side) } else { box.t }
+        let b: f32 = if bottom { within(box.b + dy, box.t + side, h) } else { box.b }
+        return Box4 { l, t, r, b }
+    }
+    // The wanted width comes from the side edge being dragged, or else from the top or bottom one.
+    let want: f32 = if left {
+        bw - dx
+    } else if right {
+        bw + dx
+    } else if top {
+        (bh - dy) * aspect
+    } else {
+        (bh + dy) * aspect
+    }
+    // Room from the edge that stays; with no edge on an axis the rectangle keeps its center there.
+    let mx: f32 = (box.l + box.r) / 2.0
+    let my: f32 = (box.t + box.b) / 2.0
+    let room_w: f32 = if left { box.r } else if right { w - box.l } else { 2.0 * std.f32.min(mx, w - mx) }
+    let room_h: f32 = if top { box.b } else if bottom { h - box.t } else { 2.0 * std.f32.min(my, h - my) }
+    let most: f32 = std.f32.min(room_w, room_h * aspect)
+    let fit: f32 = within(want, std.f32.min(std.f32.max(side, side * aspect), most), most)
+    let tall: f32 = fit / aspect
+    let l: f32 = if left { box.r - fit } else if right { box.l } else { mx - fit / 2.0 }
+    let t: f32 = if top { box.b - tall } else if bottom { box.t } else { my - tall / 2.0 }
+    Box4 { l, t, r: l + fit, b: t + tall }
+}
+
+priv fn crop(input: [u8], mut out: std.bytes.Bytes) fails { Error } {
+    let r = std.bytes.Reader.new(input)
+    let w: f32 = single(mut r)?
+    let h: f32 = single(mut r)?
+    let l: f32 = single(mut r)?
+    let t: f32 = single(mut r)?
+    let right: f32 = single(mut r)?
+    let b: f32 = single(mut r)?
+    let dx: f32 = single(mut r)?
+    let dy: f32 = single(mut r)?
+    let aspect: f32 = single(mut r)?
+    let least: f32 = single(mut r)?
+    let handle: u32 = word(mut r)?
+    if w <= 0.0 || h <= 0.0 || l < -1.0 || t < -1.0 || right > w + 1.0 || b > h + 1.0 || right < l || b < t { fail .Bad }
+    let next = drag(w, h, Box4 { l, t, r: right, b }, handle, dx, dy, aspect, std.f32.max(least, 1.0))
+    put_single(mut out, next.l)
+    put_single(mut out, next.t)
+    put_single(mut out, next.r)
+    put_single(mut out, next.b)
+}
+
+// ---- orientation ----
+
+/// An EXIF orientation as "mirror left to right, then turn clockwise": (mirrored, quarter turns).
+pub fn parts(orientation: u32) -> (u32, u32) {
+    match orientation {
+        2 => (1, 0)
+        3 => (0, 2)
+        4 => (1, 2)
+        5 => (1, 3)
+        6 => (0, 1)
+        7 => (1, 1)
+        8 => (0, 3)
+        _ => (0, 0)
+    }
+}
+
+pub fn exif_of(mirrored: u32, turns: u32) -> u32 {
+    let plain: [u32; 4] = [1, 6, 3, 8]
+    let flipped: [u32; 4] = [2, 7, 4, 5]
+    let k: u64 = (turns % 4).to_u64()
+    if mirrored == 0 { plain[k] } else { flipped[k] }
+}
+
+/// A point of the shown picture, back in the stored one of w x h.
+priv fn stored(x: u32, y: u32, w: u32, h: u32, mirrored: u32, turns: u32) -> (u32, u32) {
+    let (px, py) = match turns {
+        1 => (y, h - x)
+        2 => (w - x, h - y)
+        3 => (w - y, x)
+        _ => (x, y)
+    }
+    (if mirrored == 0 { px } else { w - px }, py)
+}
+
+priv fn orient(input: [u8], mut out: std.bytes.Bytes) fails { Error } {
+    let r = std.bytes.Reader.new(input)
+    let orientation: u32 = word(mut r)?
+    let turns: u32 = word(mut r)?
+    let w: u32 = word(mut r)?
+    let h: u32 = word(mut r)?
+    if w == 0 || h == 0 || w > 1000000 || h > 1000000 { fail .Bad }
+    let (mirrored, before) = parts(orientation)
+    let k: u32 = (before + turns % 4) % 4
+    let dw: u32 = if k % 2 == 0 { w } else { h }
+    let dh: u32 = if k % 2 == 0 { h } else { w }
+    let l: u32 = std.num.min(word(mut r)?, dw)
+    let t: u32 = std.num.min(word(mut r)?, dh)
+    let right: u32 = std.num.clamp(word(mut r)?, l, dw)
+    let bottom: u32 = std.num.clamp(word(mut r)?, t, dh)
+    let (ax, ay) = stored(l, t, w, h, mirrored, k)
+    let (bx, by) = stored(right, bottom, w, h, mirrored, k)
+    put(mut out, exif_of(mirrored, k))
+    put(mut out, mirrored)
+    put(mut out, k)
+    put(mut out, dw)
+    put(mut out, dh)
+    put(mut out, std.num.min(ax, bx))
+    put(mut out, std.num.min(ay, by))
+    put(mut out, std.num.max(ax, bx))
+    put(mut out, std.num.max(ay, by))
+}
+
+priv fn answer(op: u32, input: [u8], mut out: std.bytes.Bytes) fails { Error } {
+    match op {
+        0 => sort(input, mut out)?
+        1 => layout(input, mut out)?
+        2 => albums(input, mut out)?
+        3 => search(input, mut out)?
+        4 => zoom(input, mut out)?
+        5 => crop(input, mut out)?
+        6 => orient(input, mut out)?
+        _ => fail .Bad
+    }
+}
+
+/// The only door from Java.
+@export("bloody_call")
+pub fn bloody_call(op: u32, input: [u8], mut output: [u8]) -> i32 {
+    let out = std.bytes.Bytes.new()
+    answer(op, input, mut out) catch {
+        Error.Bad => return -1
+        Error.Small => return -5
+    }
+    let all: [u8] = out.view_of()
+    if all.len() > output.len() { return -5 }
+    for i in 0..all.len() { output[i] = all[i] }
+    all.len().to_i32()
+}
