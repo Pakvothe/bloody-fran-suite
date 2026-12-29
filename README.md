@@ -31,6 +31,10 @@ Free, open source, for Android 10 or newer.
 
 Planned: music, voice recorder, QR and document scanner, weather.
 
+### Same family, separate project
+
+**[Bloody Vacuum](https://github.com/Pakvothe/bloody-vacuum)** controls a Xiaomi H50 Pro robot vacuum, with the same look and the same idea. It is not part of the suite: it works with that one model and needs a Linux computer that is always on at home.
+
 > These are early versions. Calls, messages and alarms have been tried by hand on one phone, a Galaxy S24 Ultra, so keep your current app until you have tested them on your phone. Something wrong? [Open an issue](https://github.com/Pakvothe/bloody-fran-suite/issues).
 
 ## Measured, not promised
