@@ -31,13 +31,13 @@ Version 2.0 on a Galaxy S24 Ultra (Android 17, 1440×3120, 80 icons or so), inst
 
 | | |
 |---|---|
-| Cold start, median of 7 | 149 ms (first frame 27 ms after the activity starts) |
+| Cold start, median of 7 | 149 ms (first frame 27 ms after the activity starts). 185 ms right after installing, with the welcome open |
 | Total memory (PSS) | 92-102 MB once settled at rest, 129-138 MB right after using the drawer |
 | of which graphics | 66-103 MB: full-screen buffers and textures of a very large screen |
 | Native and Java heap | 15 and 3 MB at rest |
 | Screen redraws while idle | 0 (the clock once a minute, one short animation when rest mode starts) |
 | Services, alarms and wake locks of its own | none; the notification listener runs only if you grant it |
-| APK, 64 / 32-bit | 430 / 346 KB |
+| APK, 64 / 32-bit | 434 / 350 KB |
 
 **The high numbers come from the S24 Ultra**: its screen is huge and it has memory to spare, so Android keeps big buffers for whatever is on screen. The same launcher on a small phone should need a fraction of that; it is built to run well on any phone with Android 10 or newer, including modest ones. Measurements on a 1 GB phone are still to come.
 

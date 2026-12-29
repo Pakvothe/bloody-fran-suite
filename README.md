@@ -7,6 +7,7 @@ They run on Android 10 or newer, including 32-bit phones with 1 GB of memory.
 | App | What it does | Status |
 |---|---|---|
 | [Bloody Calculator](calculator/) | Classic and scientific, with history | [0.2.0](https://github.com/Pakvothe/bloody-fran-suite/releases/tag/calculator-v0.2.0) |
+| [Bloody Fran Launcher](launcher/) | Home screen with big clock, favorites by usage and fast search | [2.0](https://github.com/Pakvothe/bloody-fran-suite/releases/tag/launcher-v2.0) |
 | [Bloody Files](files/) | File manager, ZIP, trash, duplicates | [0.1.0](https://github.com/Pakvothe/bloody-fran-suite/releases/tag/files-v0.1.0) |
 | [Bloody Notes](notes/) | Notes, checklists and reminders | [0.1.0](https://github.com/Pakvothe/bloody-fran-suite/releases/tag/notes-v0.1.0) |
 | [Bloody Alarm](alarm/) | Alarms, timers, stopwatch, world clock | [0.1.0](https://github.com/Pakvothe/bloody-fran-suite/releases/tag/alarm-v0.1.0) |
@@ -20,7 +21,7 @@ They run on Android 10 or newer, including 32-bit phones with 1 GB of memory.
 | Bloody Scanner | QR codes, and documents to PDF | Planned |
 | Bloody Weather | A simple forecast | Planned |
 
-Also by the same author, in its own repository: [Fran Launcher](https://github.com/Pakvothe/fran-launcher), an ultralight home screen for phones and tablets.
+Bloody Fran Launcher is the successor of [Fran Launcher](https://github.com/Pakvothe/fran-launcher), which stays in its own repository.
 
 Light by design: nothing runs when an app is closed, and nothing is redrawn while it is idle. Each app's README has its measurements. They come from a Galaxy S24 Ultra, whose very large screen raises the graphics memory; smaller phones need much less.
 
