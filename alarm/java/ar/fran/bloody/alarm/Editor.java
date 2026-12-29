@@ -39,9 +39,10 @@ final class Editor extends Screen {
 
     @Override View create() {
         LinearLayout root = column();
-        View delete = isNew ? new View(a)
-                : Ui.iconButton(a, R.drawable.b_delete, a.getString(R.string.delete), false, v -> delete());
-        root.addView(Ui.bar(a, a.getString(isNew ? R.string.new_alarm : R.string.alarm), v -> a.closePanel(), delete));
+        // Nothing to delete while the alarm is new. A bare View as a placeholder would stretch over the whole screen.
+        View[] buttons = isNew ? new View[0] : new View[]{
+                Ui.iconButton(a, R.drawable.b_delete, a.getString(R.string.delete), false, v -> delete())};
+        root.addView(Ui.bar(a, a.getString(isNew ? R.string.new_alarm : R.string.alarm), v -> a.closePanel(), buttons));
         LinearLayout form = column();
         form.setPadding(dp(16), 0, dp(16), dp(8));
 
