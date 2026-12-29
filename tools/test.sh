@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # test.sh APP: Blood tests, then core/samples.txt through the 64-bit and the 32-bit core, which must answer the same.
-# Each line of samples.txt is `OP|input`.
+# Each line of samples.txt is `OP|input`; an input `hex:...` is a binary request (see host.c).
+# APP/test/*.java, if any, are tests of plain Java logic (no Android): each class with a main is run on the PC.
 set -euo pipefail
 . "$(dirname "$0")/env.sh"; A=$1; T=$(mktemp -d); trap 'rm -rf "$T"' EXIT; J=$ROOT/common/jni
 # The same optimization as the released core.
@@ -23,4 +24,8 @@ for op in $(cut -d'|' -f1 "$ROOT/$A/core/samples.txt" | sort -un); do
   diff "$T/a" "$T/b" || { echo "$A: 64 and 32-bit differ (op $op)"; exit 1; }
   if [ "${SHOW:-}" ]; then cat "$T/a"; fi
 done
+if [ -d "$ROOT/$A/test" ]; then
+  "$JDK/bin/javac" -nowarn -d "$T/java" -sourcepath "$ROOT/$A/java:$ROOT/common/java" "$ROOT/$A"/test/*.java
+  for f in "$ROOT/$A"/test/*.java; do "$JDK/bin/java" -ea -cp "$T/java" "$(basename "$f" .java)"; done
+fi
 echo "$A: ok, $(wc -l < "$ROOT/$A/core/samples.txt") samples match in 64 and 32 bits"

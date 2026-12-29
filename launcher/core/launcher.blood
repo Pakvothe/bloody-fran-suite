@@ -1,0 +1,529 @@
+/// The launcher's logic: folding and A-Z order of app names, search as you type, the order of favorites by usage, and
+/// the lossless packing of icon pixels. Integers are little endian.
+///
+/// op 0 INDEX   u16 n, then n × (u16 length, UTF-8 name)
+///          ->  u16 n, n × u16 (place in A-Z order -> given position), n × u8 (letter: 0 is '#', 1..26 is A..Z), then the
+///              search table, in A-Z order: n × (u64 word starts, u16 length, folded name)
+/// op 1 SEARCH  u8 length, 64 bytes (query, zero padded), u16 n, n × u32 usage weight (A-Z order), the search table
+///          ->  u16 m, m × u16 places in A-Z order, best first
+/// op 2 RANK    u8 n, n × u64 weight, in the current order  ->  n × u8: the new order, as current positions
+/// op 3 PACK    n pixels × 4 bytes  ->  the packed stream (QOI chunks, no header: the reader knows the size)
+/// op 4 UNPACK  a packed stream  ->  exactly as many pixels as the output holds
+///
+/// Errors: -1 bad input, -5 the output is too small.
+namespace launcher
+
+pub const BAD_INPUT: i32 = -1
+pub const NO_ROOM: i32 = -5
+
+priv const MAX_APPS: u64 = 4096
+priv const MAX_NAME: u64 = 256
+priv const QUERY_ROOM: u64 = 64
+
+@derive(Copy) pub enum Error { Bad, Full }
+
+// --- Folding ---
+
+/// Lower case without Latin accents; Greek and Cyrillic are only lower cased. Other scripts stay as they are.
+pub fn fold_point(c: u32) -> u32 {
+    if c < 0x80 {
+        if c >= 65 && c <= 90 { return c + 32 }
+        return c
+    }
+    if c >= 0xC0 && c <= 0xFF {
+        if c == 0xD7 || c == 0xF7 { return c }
+        if c == 0xDF { return c }
+        let l: u32 = if c < 0xE0 { c + 32 } else { c }
+        if l >= 0xE0 && l <= 0xE5 { return 97 }
+        if l == 0xE7 { return 99 }
+        if l >= 0xE8 && l <= 0xEB { return 101 }
+        if l >= 0xEC && l <= 0xEF { return 105 }
+        if l == 0xF1 { return 110 }
+        if (l >= 0xF2 && l <= 0xF6) || l == 0xF8 { return 111 }
+        if l >= 0xF9 && l <= 0xFC { return 117 }
+        if l == 0xFD || l == 0xFF { return 121 }
+        return l
+    }
+    if c >= 0x100 && c <= 0x17F {
+        // Latin Extended-A comes in upper/lower pairs, grouped by base letter.
+        if c <= 0x105 { return 97 }
+        if c <= 0x10D { return 99 }
+        if c <= 0x111 { return 100 }
+        if c <= 0x11B { return 101 }
+        if c <= 0x123 { return 103 }
+        if c <= 0x127 { return 104 }
+        if c <= 0x131 { return 105 }
+        if c <= 0x133 { return c }
+        if c <= 0x135 { return 106 }
+        if c <= 0x138 { return 107 }
+        if c <= 0x142 { return 108 }
+        if c <= 0x14B { return 110 }
+        if c <= 0x151 { return 111 }
+        if c <= 0x153 { return 0x153 }
+        if c <= 0x159 { return 114 }
+        if c <= 0x161 { return 115 }
+        if c <= 0x167 { return 116 }
+        if c <= 0x173 { return 117 }
+        if c <= 0x175 { return 119 }
+        if c <= 0x178 { return 121 }
+        if c <= 0x17E { return 122 }
+        return 115
+    }
+    if c >= 0x391 && c <= 0x3A9 { return c + 32 }
+    if c >= 0x410 && c <= 0x42F { return c + 32 }
+    if c >= 0x400 && c <= 0x40F { return c + 80 }
+    c
+}
+
+priv fn push_point(mut out: Vec<u8>, c: u32) {
+    if c < 0x80 {
+        out.push(c.to_u8())
+    } else if c < 0x800 {
+        out.push((0xC0 | (c >> 6)).to_u8())
+        out.push((0x80 | (c & 63)).to_u8())
+    } else if c < 0x10000 {
+        out.push((0xE0 | (c >> 12)).to_u8())
+        out.push((0x80 | ((c >> 6) & 63)).to_u8())
+        out.push((0x80 | (c & 63)).to_u8())
+    } else {
+        out.push((0xF0 | ((c >> 18) & 7)).to_u8())
+        out.push((0x80 | ((c >> 12) & 63)).to_u8())
+        out.push((0x80 | ((c >> 6) & 63)).to_u8())
+        out.push((0x80 | (c & 63)).to_u8())
+    }
+}
+
+priv fn is_separator(c: u32) -> bool {
+    c == 32 || c == 45 || c == 95 || c == 46 || c == 40 || c == 41 || c == 58 || c == 47 || c == 38 || c == 43 || c == 0xA0
+}
+
+/// A folded name and a bit for each of its first 64 bytes that starts a word.
+pub struct Name { bytes: Vec<u8>, starts: u64 }
+
+/// Words start after a separator, at a capital after a small letter (YouTube) and where digits begin.
+pub fn fold(text: [u8]) -> Name {
+    let out: Vec<u8> = Vec.with_capacity(text.len())
+    let starts: u64 = 0
+    let boundary: bool = true
+    let was_small: bool = false
+    let was_digit: bool = false
+    loop (i: u64 = 0) {
+        if i >= text.len() { break }
+        // Malformed UTF-8 is read byte by byte rather than rejected: a name is only for showing and searching.
+        let first: u32 = text[i].to_u32()
+        let more: u64 = if first >= 0xF0 { 3 } else if first >= 0xE0 { 2 } else if first >= 0xC0 { 1 } else { 0 }
+        let c: u32 = first
+        if more > 0 && i + more < text.len() {
+            let mask: u32 = 0x3F >> more.to_u32()
+            c = first & mask
+            for k in 1..=more { c = (c << 6) | (text[i + k].to_u32() & 63) }
+        }
+        let used: u64 = if more > 0 && i + more < text.len() { more + 1 } else { 1 }
+        // Combining accents (names stored decomposed) vanish.
+        if c >= 0x300 && c <= 0x36F { continue(i + used) }
+        if is_separator(c) {
+            if out.len() > 0 && out[out.len() - 1] != 32 { out.push(32) }
+            boundary = true
+            was_small = false
+            was_digit = false
+            continue(i + used)
+        }
+        let capital: bool = c >= 65 && c <= 90
+        let digit: bool = c >= 48 && c <= 57
+        if (boundary || (capital && was_small) || (digit && !was_digit)) && out.len() < 64 {
+            starts |= 1 << out.len()
+        }
+        push_point(mut out, fold_point(c))
+        boundary = false
+        was_small = c >= 97 && c <= 122
+        was_digit = digit
+        continue(i + used)
+    }
+    if out.len() > 0 && out[out.len() - 1] == 32 { let _ = out.pop() catch { std.NotFound => 0 } }
+    Name { bytes: out, starts: starts }
+}
+
+priv fn letter_of(name: [u8]) -> u8 {
+    if name.len() == 0 { return 0 }
+    let c: u8 = name[0]
+    if c >= 97 && c <= 122 { c - 96 } else { 0 }
+}
+
+// --- Reading and writing bytes ---
+
+priv fn read(input: [u8], at: u64, bytes: u64) -> u64 fails { Error } {
+    if at + bytes > input.len() { fail .Bad }
+    let v: u64 = 0
+    for k in 0..bytes { v |= input[at + k].to_u64() << (8 * k) }
+    v
+}
+
+@derive(Copy) priv struct Writer { at: u64 }
+
+priv fn Writer.put(mut w: Writer, mut out: [u8], v: u64, bytes: u64) fails { Error } {
+    if w.at + bytes > out.len() { fail .Full }
+    for k in 0..bytes { out[w.at + k] = ((v >> (8 * k)) & 255).to_u8() }
+    w.at += bytes
+}
+
+// --- Index ---
+
+priv struct Item { name: Name, letter: u8 }
+
+priv fn before(items: [Item], a: u16, b: u16) -> bool {
+    let x: u64 = a.to_u64()
+    let y: u64 = b.to_u64()
+    let la: u8 = items[x].letter
+    let lb: u8 = items[y].letter
+    if la != lb { return la < lb }
+    let n: u64 = std.num.min(items[x].name.bytes.len(), items[y].name.bytes.len())
+    for i in 0..n {
+        let p: u8 = items[x].name.bytes[i]
+        let q: u8 = items[y].name.bytes[i]
+        if p != q { return p < q }
+    }
+    let p: u64 = items[x].name.bytes.len()
+    let q: u64 = items[y].name.bytes.len()
+    if p != q { return p < q }
+    a < b
+}
+
+pub fn index(input: [u8], mut out: [u8]) -> u64 fails { Error } {
+    let n: u64 = read(input, 0, 2)?
+    if n > MAX_APPS { fail .Bad }
+    let items: Vec<Item> = Vec.with_capacity(n)
+    let order: Vec<u16> = Vec.with_capacity(n)
+    let at: u64 = 2
+    for i in 0..n {
+        let len: u64 = read(input, at, 2)?
+        at += 2
+        if len > MAX_NAME || at + len > input.len() { fail .Bad }
+        let name = fold(input[at..at + len])
+        at += len
+        let letter: u8 = letter_of(name.bytes.view_of())
+        items.push(Item { name: name, letter: letter })
+        order.push(i.to_u16())
+    }
+    order.sort_by { (a: u16, b: u16) -> Ordering =>
+        if a == b { .Equal } else if before(items.view_of(), a, b) { .Less } else { .Greater }
+    }
+    let w = Writer { at: 0 }
+    w.put(mut out, n, 2)?
+    for k in 0..n { w.put(mut out, order[k].to_u64(), 2)? }
+    for k in 0..n { w.put(mut out, items[order[k].to_u64()].letter.to_u64(), 1)? }
+    for k in 0..n {
+        let i: u64 = order[k].to_u64()
+        w.put(mut out, items[i].name.starts, 8)?
+        let len: u64 = items[i].name.bytes.len()
+        w.put(mut out, len, 2)?
+        if w.at + len > out.len() { fail .Full }
+        for j in 0..len { out[w.at + j] = items[i].name.bytes[j] }
+        w.at += len
+    }
+    w.at
+}
+
+// --- Search ---
+
+priv fn starts_at(name: [u8], at: u64, q: [u8]) -> bool {
+    if at + q.len() > name.len() { return false }
+    for i in 0..q.len() {
+        if name[at + i] != q[i] { return false }
+    }
+    true
+}
+
+priv fn is_start(starts: u64, i: u64) -> bool { i < 64 && (starts & (1 << i)) != 0 }
+
+/// Each word of the query begins a later word of the name: "go ma" finds "Google Maps".
+priv fn words_match(name: [u8], starts: u64, q: [u8]) -> bool {
+    let from: u64 = 0
+    loop (s: u64 = 0) {
+        if s >= q.len() { break true }
+        let e: u64 = s
+        while e < q.len() && q[e] != 32 { e += 1 }
+        let found: bool = false
+        let i: u64 = from
+        while i < name.len() && !found {
+            if is_start(starts, i) && starts_at(name, i, q[s..e]) {
+                found = true
+                from = i + (e - s)
+            }
+            i += 1
+        }
+        if !found { break false }
+        continue(e + 1)
+    }
+}
+
+/// The query is the start of the initials: "gm" finds "Google Maps".
+priv fn initials_match(name: [u8], starts: u64, q: [u8]) -> bool {
+    let k: u64 = 0
+    let n: u64 = std.num.min(name.len(), 64)
+    for i in 0..n {
+        if k < q.len() && is_start(starts, i) {
+            if name[i] != q[k] { return false }
+            k += 1
+        }
+    }
+    k == q.len()
+}
+
+/// One wrong, missing, extra or swapped letter between the query and the name from `at`.
+priv fn near(name: [u8], at: u64, q: [u8]) -> bool {
+    let left: u64 = name.len() - at
+    let m: u64 = q.len()
+    let i: u64 = 0
+    while i < m && i < left && q[i] == name[at + i] { i += 1 }
+    if i == m { return true }
+    if i == left { return m - i == 1 }
+    let n: [u8] = name[at + i..name.len()]
+    let rest: [u8] = q[i..m]
+    // A wrong letter, or one too many in the query.
+    if starts_at(n, 1, rest[1..rest.len()]) { return true }
+    if starts_at(n, 0, rest[1..rest.len()]) { return true }
+    // A letter missing from the query.
+    if starts_at(n, 1, rest) { return true }
+    // Two letters swapped.
+    rest.len() >= 2 && n.len() >= 2 && rest[0] == n[1] && rest[1] == n[0] && starts_at(n, 2, rest[2..rest.len()])
+}
+
+/// Lower is better; NO_MATCH when it does not match at all.
+priv const NO_MATCH: u64 = 255
+
+pub fn rank_of(name: [u8], starts: u64, q: [u8]) -> u64 {
+    let m: u64 = q.len()
+    if starts_at(name, 0, q) { return if name.len() == m { 0 } else { 1 } }
+    if words_match(name, starts, q) { return 2 }
+    if m >= 2 && initials_match(name, starts, q) { return 3 }
+    if m <= name.len() {
+        for i in 0..=(name.len() - m) {
+            if starts_at(name, i, q) { return 4 }
+        }
+    }
+    // Short queries with a typo would match almost anything.
+    if m >= 4 {
+        for i in 0..name.len() {
+            if (i == 0 || is_start(starts, i)) && near(name, i, q) { return 5 }
+        }
+    }
+    NO_MATCH
+}
+
+pub fn search(input: [u8], mut out: [u8]) -> u64 fails { Error } {
+    let qlen: u64 = read(input, 0, 1)?
+    if qlen > QUERY_ROOM || input.len() < 1 + QUERY_ROOM + 2 { fail .Bad }
+    let query = fold(input[1..1 + qlen])
+    let q: [u8] = query.bytes.view_of()
+    let n: u64 = read(input, 1 + QUERY_ROOM, 2)?
+    if n > MAX_APPS { fail .Bad }
+    let weights: u64 = 1 + QUERY_ROOM + 2
+    let at: u64 = weights + 4 * n
+    let hits: Vec<u64> = Vec.with_capacity(n)
+    for place in 0..n {
+        let starts: u64 = read(input, at, 8)?
+        let len: u64 = read(input, at + 8, 2)?
+        at += 10
+        if at + len > input.len() { fail .Bad }
+        let rank: u64 = if q.len() == 0 { NO_MATCH } else { rank_of(input[at..at + len], starts, q) }
+        at += len
+        if rank != NO_MATCH {
+            // Best kind of match first, then what is used most, then A-Z.
+            let weight: u64 = read(input, weights + 4 * place, 4)?
+            hits.push((rank << 56) | ((0xFFFFFFFF - weight) << 16) | place)
+        }
+    }
+    hits.sort()
+    let w = Writer { at: 0 }
+    w.put(mut out, hits.len(), 2)?
+    for h in hits { w.put(mut out, h & 0xFFFF, 2)? }
+    w.at
+}
+
+// --- Favorites by usage ---
+
+/// Heaviest first, with hysteresis: two neighbours swap only if the lower one weighs more than 10% and a minute more,
+/// so that the home screen does not jump around.
+pub fn rank(input: [u8], mut out: [u8]) -> u64 fails { Error } {
+    let n: u64 = read(input, 0, 1)?
+    if n > out.len() { fail .Full }
+    let weight: Vec<u64> = Vec.with_capacity(n)
+    for i in 0..n {
+        let w: u64 = read(input, 1 + 8 * i, 8)?
+        // Milliseconds of a few days; the cap keeps the arithmetic below from overflowing.
+        weight.push(std.num.min(w, 1000000000000))
+        out[i] = i.to_u8()
+    }
+    let moved: bool = true
+    while moved {
+        moved = false
+        for i in 1..n {
+            let upper: u64 = weight[i - 1]
+            let lower: u64 = weight[i]
+            if lower * 10 > upper * 11 && lower > upper + 60000 {
+                weight[i - 1] = lower
+                weight[i] = upper
+                let t: u8 = out[i - 1]
+                out[i - 1] = out[i]
+                out[i] = t
+                moved = true
+            }
+        }
+    }
+    n
+}
+
+// --- Icon packing (the QOI chunk stream) ---
+
+@derive(Copy) priv struct Pixel { r: u8, g: u8, b: u8, a: u8 }
+
+priv fn slot(p: Pixel) -> u64 {
+    ((p.r.to_u64() * 3 + p.g.to_u64() * 5 + p.b.to_u64() * 7 + p.a.to_u64() * 11) & 63)
+}
+
+priv fn same(a: Pixel, b: Pixel) -> bool { a.r == b.r && a.g == b.g && a.b == b.b && a.a == b.a }
+
+@overflow(wrap)
+priv fn delta(a: u8, b: u8) -> u8 { a - b }
+
+@overflow(wrap)
+priv fn plus(a: u8, b: u8) -> u8 { a + b }
+
+pub fn pack(input: [u8], mut out: [u8]) -> u64 fails { Error } {
+    if input.len() % 4 != 0 { fail .Bad }
+    let n: u64 = input.len() / 4
+    // The worst case is five bytes a pixel.
+    if out.len() < n * 5 { fail .Full }
+    let seen: [Pixel; 64] = [Pixel { r: 0, g: 0, b: 0, a: 0 }; 64]
+    let last = Pixel { r: 0, g: 0, b: 0, a: 255 }
+    let run: u8 = 0
+    let at: u64 = 0
+    for i in 0..n {
+        let p = Pixel { r: input[i * 4], g: input[i * 4 + 1], b: input[i * 4 + 2], a: input[i * 4 + 3] }
+        if same(p, last) {
+            run += 1
+            if run == 62 || i == n - 1 {
+                out[at] = 0xC0 | (run - 1)
+                at += 1
+                run = 0
+            }
+            continue
+        }
+        if run > 0 {
+            out[at] = 0xC0 | (run - 1)
+            at += 1
+            run = 0
+        }
+        let h: u64 = slot(p)
+        if same(seen[h], p) {
+            out[at] = h.to_u8()
+            at += 1
+        } else {
+            seen[h] = p
+            if p.a == last.a {
+                // Differences kept as wrapping bytes, shifted so that the allowed range starts at zero.
+                let dr: u8 = delta(p.r, last.r)
+                let dg: u8 = delta(p.g, last.g)
+                let db: u8 = delta(p.b, last.b)
+                let r2: u8 = plus(dr, 2)
+                let g2: u8 = plus(dg, 2)
+                let b2: u8 = plus(db, 2)
+                let g32: u8 = plus(dg, 32)
+                let rg: u8 = plus(delta(dr, dg), 8)
+                let bg: u8 = plus(delta(db, dg), 8)
+                if r2 < 4 && g2 < 4 && b2 < 4 {
+                    out[at] = 0x40 | (r2 << 4) | (g2 << 2) | b2
+                    at += 1
+                } else if g32 < 64 && rg < 16 && bg < 16 {
+                    out[at] = 0x80 | g32
+                    out[at + 1] = (rg << 4) | bg
+                    at += 2
+                } else {
+                    out[at] = 0xFE
+                    out[at + 1] = p.r
+                    out[at + 2] = p.g
+                    out[at + 3] = p.b
+                    at += 4
+                }
+            } else {
+                out[at] = 0xFF
+                out[at + 1] = p.r
+                out[at + 2] = p.g
+                out[at + 3] = p.b
+                out[at + 4] = p.a
+                at += 5
+            }
+        }
+        last = p
+    }
+    at
+}
+
+pub fn unpack(input: [u8], mut out: [u8]) -> u64 fails { Error } {
+    if out.len() % 4 != 0 { fail .Bad }
+    let n: u64 = out.len() / 4
+    let seen: [Pixel; 64] = [Pixel { r: 0, g: 0, b: 0, a: 0 }; 64]
+    let p = Pixel { r: 0, g: 0, b: 0, a: 255 }
+    let run: u64 = 0
+    let at: u64 = 0
+    for i in 0..n {
+        if run > 0 {
+            run -= 1
+        } else {
+            if at >= input.len() { fail .Bad }
+            let op: u8 = input[at]
+            at += 1
+            if op == 0xFE || op == 0xFF {
+                let size: u64 = if op == 0xFE { 3 } else { 4 }
+                if at + size > input.len() { fail .Bad }
+                p = Pixel { r: input[at], g: input[at + 1], b: input[at + 2], a: if size == 4 { input[at + 3] } else { p.a } }
+                at += size
+            } else if (op & 0xC0) == 0x00 {
+                p = seen[(op & 63).to_u64()]
+            } else if (op & 0xC0) == 0x40 {
+                p = Pixel {
+                    r: plus(p.r, delta((op >> 4) & 3, 2)), g: plus(p.g, delta((op >> 2) & 3, 2)), b: plus(p.b, delta(op & 3, 2)), a: p.a
+                }
+            } else if (op & 0xC0) == 0x80 {
+                if at >= input.len() { fail .Bad }
+                let more: u8 = input[at]
+                at += 1
+                let dg: u8 = delta(op & 63, 32)
+                p = Pixel {
+                    r: plus(p.r, plus(dg, delta(more >> 4, 8))), g: plus(p.g, dg), b: plus(p.b, plus(dg, delta(more & 15, 8))), a: p.a
+                }
+            } else {
+                run = (op & 63).to_u64()
+            }
+            seen[slot(p)] = p
+        }
+        out[i * 4] = p.r
+        out[i * 4 + 1] = p.g
+        out[i * 4 + 2] = p.b
+        out[i * 4 + 3] = p.a
+    }
+    if at != input.len() || run != 0 { fail .Bad }
+    n * 4
+}
+
+// --- The door ---
+
+@export("bloody_call")
+pub fn bloody_call(op: u32, input: [u8], mut output: [u8]) -> i32 { dispatch(op, input, mut output) }
+
+pub fn dispatch(op: u32, input: [u8], mut output: [u8]) -> i32 {
+    let r: Option<u64> = try {
+        .Some(match op {
+            0 => index(input, mut output)?,
+            1 => search(input, mut output)?,
+            2 => rank(input, mut output)?,
+            3 => pack(input, mut output)?,
+            4 => unpack(input, mut output)?,
+            _ => return BAD_INPUT,
+        })
+    } catch {
+        Error.Bad => return BAD_INPUT
+        Error.Full => return NO_ROOM
+    }
+    if r is .Some(n) { n.to_i32() } else { BAD_INPUT }
+}

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The suite's theme, so that the window starts in the background color, without an animation of its own. -->
+    <style name="Launcher" parent="@style/Bloody">
+        <item name="android:windowAnimationStyle">@null</item>
+        <item name="android:windowShowWallpaper">false</item>
+    </style>
+</resources>

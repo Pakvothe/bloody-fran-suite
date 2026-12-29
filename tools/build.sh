@@ -21,10 +21,12 @@ CFLAGS="-shared -fPIC -O2 -Wall -Wno-unused-function -Wl,-z,max-page-size=16384 
 ( set -e
   "$TOOLS/aapt2" compile --dir "$ROOT/common/res" -o "$T/common.zip"
   "$TOOLS/aapt2" compile --dir "$D/res" -o "$T/app.zip"
+  # An app's assets/, if any. Fonts stay uncompressed so that they are mapped, not copied.
+  assets=(); if [ -d "$D/assets" ]; then assets=(-A "$D/assets" -0 ttf); fi
   for abi in arm64:2 armv7:1 ${EMULATOR:+x86_64:3}; do
     "$TOOLS/aapt2" link -I "$PLATFORM" --manifest "$D/AndroidManifest.xml" --min-sdk-version 29 --target-sdk-version 36 \
       --version-code $((VERSION_CODE * 10 + ${abi#*:})) --version-name "$VERSION_NAME" --auto-add-overlay --java "$T/gen" \
-      --extra-packages ar.fran.bloody --proguard "$T/manifest.pro" -o "$T/${abi%:*}.apk" "$T/common.zip" "$T/app.zip"
+      --extra-packages ar.fran.bloody --proguard "$T/manifest.pro" "${assets[@]}" -o "$T/${abi%:*}.apk" "$T/common.zip" "$T/app.zip"
   done
   "$JDK/bin/javac" --release 17 -Xlint:-options -nowarn -d "$T/classes" -cp "$PLATFORM" \
     $(find "$ROOT/common/java" "$D/java" "$T/gen" -name '*.java')
