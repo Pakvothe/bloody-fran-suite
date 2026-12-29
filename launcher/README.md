@@ -41,7 +41,18 @@ Version 2.0 on a Galaxy S24 Ultra (Android 17, 1440×3120, 80 icons or so), inst
 
 **The high numbers come from the S24 Ultra**: its screen is huge and it has memory to spare, so Android keeps big buffers for whatever is on screen. The same launcher on a small phone should need a fraction of that; it is built to run well on any phone with Android 10 or newer, including modest ones. Measurements on a 1 GB phone are still to come.
 
-For scale, Fran Launcher 1.1, in use as home on the same phone, took 186 MB in total, 36 MB native and 23 MB Java. It had been running for much longer than 2.0, so take it as an indication, not a race.
+Against Fran Launcher 1.1, same phone, both restarted, the same swipes, memory read on screen ten seconds later (one run each):
+
+| | 2.0.1 | 1.1 |
+|---|---|---|
+| Total memory (PSS) | 136 MB | 124 MB |
+| of which graphics | 105 MB | 91 MB |
+| Without graphics | 31 MB | 33 MB |
+| Slow frames | 5 of 646 | 1 of 290 |
+| 90% / 99% of frames under | 8 / 11 ms | 7 / 13 ms |
+| Warm start, median | 83 ms | 99 ms |
+
+So 2.0 is not lighter while on screen: about the same outside graphics, and somewhat more in graphics.
 
 Search on the same phone, per key press, the Blood core against the Java search of 1.1:
 

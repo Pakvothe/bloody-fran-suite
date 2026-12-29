@@ -24,8 +24,18 @@ While it is not the default messaging app it shows the history read only, with o
 
 ## Measured
 
-Not measured on a real phone yet. SMS and receiving MMS were tried on an Android 10 emulator; sending an MMS has not been
-proven with a real carrier.
+Version 0.1.0 on a Galaxy S24 Ultra (Android 17):
+
+| | |
+|---|---|
+| Cold start, median of 5 | 127 ms |
+| Memory of its own | 14 MB |
+| Screen buffers | 22 MB |
+| Services and wake locks after leaving | 0 |
+| Download, 64 / 32 bits | 466 / 734 KB |
+
+Measured without permissions, so with no conversations on screen. SMS and receiving MMS were tried on an Android 10 emulator;
+sending an MMS has not been proven with a real carrier.
 
 ## Permissions
 

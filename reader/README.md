@@ -15,6 +15,20 @@ Books are only ever read. Taking one off the shelf does not delete its file; its
 
 Protected (DRM) books are not opened. Not there yet: page turning animations, highlights and notes, fixed-layout EPUB, right-to-left page order for PDF, embedded fonts and most of a book's own styling.
 
+## Measured
+
+Version 0.1.0 on a Galaxy S24 Ultra (Android 17):
+
+| | |
+|---|---|
+| Cold start, median of 5 | 129 ms |
+| Memory of its own | 13 MB |
+| Screen buffers | 22 MB |
+| Services and wake locks after leaving | 0 |
+| Download, 64 / 32 bits | 458 / 894 KB |
+
+Measured on an empty shelf; an open book, above all a scanned PDF, takes more.
+
 ## Permissions
 
 None. No internet, no storage permission.
