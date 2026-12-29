@@ -1,0 +1,592 @@
+/// Note texts: summaries, search, the checklist format, reminder dates, file names and export/import.
+///
+/// `bloody_call(op, input, output)`, UTF-8 in and out. Errors: -1 bad input, -5 output too small, -6 nothing to report.
+/// 0 summary     body -> `title\npreview`
+/// 1 search      `checklist(0|1)\nquery\nbody` -> `s e s e ...\nsnippet` (UTF-16 offsets in the snippet), -6 no match
+/// 2 parse list  body -> `heading\n` + one `0|1\ttext` line per item, unticked first
+/// 3 render list the answer of op 2 -> body (Markdown `- [ ]` / `- [x]`)
+/// 4 list to text  body -> text
+/// 5 text to list  text -> body
+/// 6 next time   `repeat y m d H M ny nm nd nH nM` (0 once, 1 daily, 2 weekly) -> `y m d H M`, -6 if past
+/// 7 file name   title -> safe name without extension
+/// 8 export      `meta\nbody` -> Markdown file with front matter
+/// 9 import      file -> `meta\nbody`
+/// meta is nine tab-separated fields: created updated pinned archived trashed color repeat remind kind.
+namespace notes
+
+pub enum Error { Bad, Missing }
+
+priv const MAX_TITLE: u64 = 120
+priv const MAX_PREVIEW: u64 = 200
+priv const MAX_QUERY: u64 = 100
+priv const MAX_MARKS: u64 = 20
+
+priv struct Item {
+    done: bool
+    text: str
+}
+
+priv struct List {
+    heading: str
+    items: Vec<Item>
+}
+
+priv fn is_blank(line: str) -> bool { line.trim().is_empty() }
+
+/// Lines without their `\r\n` or `\n`.
+priv fn lines(text: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for line in text.split("\n") {
+        if line.ends_with("\r") {
+            out.push(line[0..line.len() - 1].clone())
+        } else {
+            out.push(line.clone())
+        }
+    }
+    out
+}
+
+/// `- [ ] x` or `- [x] x`, maybe indented.
+priv fn marked(line: str) -> Option<Item> {
+    let s: str = std.text.trim_start(line)
+    if s.len() < 5 || !s.starts_with("- [") || s.byte(4) != ']' { return .None }
+    let c: u8 = s.byte(3)
+    if c != ' ' && c != 'x' && c != 'X' { return .None }
+    let from: u64 = if s.len() == 5 {
+        5
+    } else {
+        if s.byte(5) != ' ' { return .None }
+        6
+    }
+    .Some(Item { done: c != ' ', text: s[from..s.len()].clone() })
+}
+
+// Summary
+
+/// Up to `max` characters of `s`, without tabs or other control characters.
+priv fn append(mut out: str, s: str, max: u64) {
+    let used: u64 = 0
+    for c in out.chars() { used += 1 }
+    for c in s.chars() {
+        if used >= max { break }
+        std.text.push_scalar(mut out, if c < 32 { 32 } else { c })
+        used += 1
+    }
+}
+
+priv fn summary(body: str) -> str {
+    let title: str = ""
+    let preview: str = ""
+    let at: u64 = 0
+    while at < body.len() && preview.len() < MAX_PREVIEW {
+        let end: u64 = body.find_from("\n", at) catch { _ => body.len() }
+        let line: str = body[at..end].clone()
+        at = end + 1
+        let shown: str = ""
+        if marked(line) is .Some(item) {
+            // What is done does not fill the card.
+            if item.done && !title.is_empty() { continue }
+            shown = item.text.trim()
+        } else {
+            shown = line.trim()
+        }
+        if shown.is_empty() { continue }
+        if title.is_empty() {
+            append(mut title, shown, MAX_TITLE)
+        } else {
+            if !preview.is_empty() { preview.push("\n") }
+            let part: str = ""
+            append(mut part, shown, MAX_TITLE)
+            preview.push(part)
+        }
+    }
+    // The preview keeps its lines, so the title goes first and alone.
+    "$title\n$preview"
+}
+
+// Checklists
+
+priv fn parse_list(body: str) -> List {
+    let all = lines(body)
+    let heading: str = ""
+    let first: u64 = 0
+    if all.len() > 0 && !is_blank(all[0]) && marked(all[0]).is_none() && (all.len() == 1 || is_blank(all[1]) || marked(all[1]).is_some()) {
+        heading = all[0].trim()
+        first = 1
+    }
+    let open: Vec<Item> = []
+    let done: Vec<Item> = []
+    for i in first..all.len() {
+        if marked(all[i]) is .Some(item) {
+            if item.done {
+                done.push(Item { done: true, text: item.text.clone() })
+            } else {
+                open.push(Item { done: false, text: item.text.clone() })
+            }
+        } else if !is_blank(all[i]) {
+            open.push(Item { done: false, text: all[i].clone() })
+        }
+    }
+    for d in done { open.push(Item { done: true, text: d.text.clone() }) }
+    List { heading, items: open }
+}
+
+priv fn render_list(heading: str, items: Vec<Item>) -> str {
+    let out = std.bytes.Bytes.new()
+    out.push_str(heading)
+    if !heading.is_empty() && items.len() > 0 { out.push_str("\n\n") }
+    for i in 0..items.len() {
+        if i > 0 { out.push_byte('\n') }
+        out.push_str(if items[i].done { "- [x] " } else { "- [ ] " })
+        out.push_str(items[i].text)
+    }
+    out.to_str() catch { _ => "" }
+}
+
+priv fn describe(list: List) -> str {
+    let out = std.bytes.Bytes.new()
+    out.push_str(list.heading)
+    out.push_byte('\n')
+    for item in list.items {
+        out.push_str(if item.done { "1\t" } else { "0\t" })
+        out.push_str(item.text)
+        out.push_byte('\n')
+    }
+    out.to_str() catch { _ => "" }
+}
+
+priv fn undescribe(text: str) -> str fails { Error } {
+    let all = lines(text)
+    let items: Vec<Item> = []
+    for i in 1..all.len() {
+        let line: str = all[i].clone()
+        if line.is_empty() { continue }
+        if line.len() < 2 || line.byte(1) != '\t' || (line.byte(0) != '0' && line.byte(0) != '1') { fail .Bad }
+        items.push(Item { done: line.byte(0) == '1', text: line[2..line.len()].clone() })
+    }
+    let heading: str = if all.len() > 0 { all[0].clone() } else { "" }
+    render_list(heading, items)
+}
+
+priv fn to_text(body: str) -> str {
+    let list = parse_list(body)
+    let out = std.bytes.Bytes.new()
+    out.push_str(list.heading)
+    if !list.heading.is_empty() && list.items.len() > 0 { out.push_str("\n\n") }
+    for i in 0..list.items.len() {
+        if i > 0 { out.push_byte('\n') }
+        if list.items[i].done { out.push_str("✓ ") }
+        out.push_str(list.items[i].text)
+    }
+    out.to_str() catch { _ => "" }
+}
+
+/// What a plain line becomes as an item: our own marks and bullets are understood.
+priv fn item_of(line: str) -> Item {
+    if marked(line) is .Some(item) { return Item { done: item.done, text: item.text.clone() } }
+    let s: str = line.trim()
+    if s.starts_with("✓ ") { return Item { done: true, text: s["✓ ".len()..s.len()].clone() } }
+    if s.starts_with("- ") || s.starts_with("* ") { return Item { done: false, text: s[2..s.len()].clone() } }
+    if s.starts_with("• ") { return Item { done: false, text: s["• ".len()..s.len()].clone() } }
+    Item { done: false, text: s }
+}
+
+priv fn from_text(text: str) -> str {
+    let all = lines(text)
+    let first: u64 = 0
+    while first < all.len() && is_blank(all[first]) { first += 1 }
+    let heading: str = ""
+    // A first line set apart by a blank one is a heading.
+    if first + 2 < all.len() && is_blank(all[first + 1]) && marked(all[first]).is_none() && !all[first].starts_with("✓ ") {
+        heading = all[first].trim()
+        first += 1
+    }
+    let items: Vec<Item> = []
+    for i in first..all.len() {
+        if !is_blank(all[i]) { items.push(item_of(all[i])) }
+    }
+    render_list(heading, items)
+}
+
+// Search
+
+/// Lower case without accents. 0 drops the character (combining accents).
+priv fn fold(c: u32) -> u32 {
+    if c < 128 { return if c >= 'A' && c <= 'Z' { c + 32 } else { c } }
+    if c >= 0x300 && c <= 0x36F { return 0 }
+    if c >= 0xC0 && c <= 0xFF { return latin1(c) }
+    if c >= 0x100 && c <= 0x17F { return latin_extended(c) }
+    if c >= 0x386 && c <= 0x3CE { return greek(c) }
+    if c == 0x401 || c == 0x451 { return 0x435 }
+    if c >= 0x400 && c <= 0x40F { return c + 80 }
+    if c >= 0x410 && c <= 0x42F { return c + 32 }
+    c
+}
+
+priv fn latin1(c: u32) -> u32 {
+    if c == 0xD7 || c == 0xF7 { return c }
+    if c == 0xDF { return c }
+    if c == 0xFF { return 'y' }
+    let l: u32 = if c < 0xE0 { c + 32 } else { c }
+    if l <= 0xE5 { return 'a' }
+    if l == 0xE7 { return 'c' }
+    if l >= 0xE8 && l <= 0xEB { return 'e' }
+    if l >= 0xEC && l <= 0xEF { return 'i' }
+    if l == 0xF1 { return 'n' }
+    if (l >= 0xF2 && l <= 0xF6) || l == 0xF8 { return 'o' }
+    if l >= 0xF9 && l <= 0xFC { return 'u' }
+    if l == 0xFD { return 'y' }
+    l
+}
+
+priv fn latin_extended(c: u32) -> u32 {
+    if c <= 0x105 { return 'a' }
+    if c <= 0x10D { return 'c' }
+    if c <= 0x111 { return 'd' }
+    if c <= 0x11B { return 'e' }
+    if c <= 0x123 { return 'g' }
+    if c <= 0x127 { return 'h' }
+    if c <= 0x131 { return 'i' }
+    if c <= 0x133 { return 0x133 }
+    if c <= 0x135 { return 'j' }
+    if c <= 0x138 { return 'k' }
+    if c <= 0x142 { return 'l' }
+    if c <= 0x14B { return 'n' }
+    if c <= 0x151 { return 'o' }
+    if c <= 0x153 { return 0x153 }
+    if c <= 0x159 { return 'r' }
+    if c <= 0x161 { return 's' }
+    if c <= 0x167 { return 't' }
+    if c <= 0x173 { return 'u' }
+    if c <= 0x175 { return 'w' }
+    if c <= 0x178 { return 'y' }
+    if c <= 0x17E { return 'z' }
+    's'
+}
+
+priv fn greek(c: u32) -> u32 {
+    if c == 0x386 || c == 0x3AC { return 0x3B1 }
+    if c == 0x388 || c == 0x3AD { return 0x3B5 }
+    if c == 0x389 || c == 0x3AE { return 0x3B7 }
+    if c == 0x38A || c == 0x3AF { return 0x3B9 }
+    if c == 0x38C || c == 0x3CC { return 0x3BF }
+    if c == 0x38E || c == 0x3CD { return 0x3C5 }
+    if c == 0x38F || c == 0x3CE { return 0x3C9 }
+    if c == 0x3C2 { return 0x3C3 }
+    if c >= 0x391 && c <= 0x3A9 && c != 0x3A2 { return c + 32 }
+    c
+}
+
+priv fn matches_at(hay: Vec<u32>, at: u64, word: Vec<u32>) -> bool {
+    if at + word.len() > hay.len() { return false }
+    for i in 0..word.len() {
+        if hay[at + i] != word[i] { return false }
+    }
+    true
+}
+
+priv fn units(c: u32) -> u64 { if c >= 0x10000 { 2 } else { 1 } }
+
+priv fn words_of(query: str) -> Vec<Vec<u32>> {
+    let words: Vec<Vec<u32>> = []
+    let word: Vec<u32> = []
+    let taken: u64 = 0
+    for c in query.chars() {
+        if taken >= MAX_QUERY { break }
+        taken += 1
+        if c <= 32 {
+            if word.len() > 0 { words.push(word.clone()) }
+            word.clear()
+        } else {
+            let f: u32 = fold(c)
+            if f != 0 { word.push(f) }
+        }
+    }
+    if word.len() > 0 { words.push(word.clone()) }
+    words
+}
+
+/// Every word of the query has to appear. The snippet starts shortly before the first of them.
+pub fn search(checklist: bool, query: str, body: str) -> str fails { Error } {
+    let text: str = if checklist { to_text(body) } else { body.clone() }
+    let words = words_of(query)
+    if words.len() == 0 { fail .Missing }
+    let chars: Vec<u32> = []
+    let folded: Vec<u32> = []
+    let origin: Vec<u64> = []
+    for c in text.chars() {
+        let f: u32 = fold(c)
+        if f != 0 {
+            folded.push(if f < 32 { 32 } else { f })
+            origin.push(chars.len())
+        }
+        chars.push(if c < 32 { 32 } else { c })
+    }
+    let first: u64 = folded.len()
+    for w in words {
+        let found: u64 = folded.len()
+        let at: u64 = 0
+        while at < folded.len() {
+            if matches_at(folded, at, w) {
+                found = at
+                break
+            }
+            at += 1
+        }
+        if found == folded.len() { fail .Missing }
+        first = std.num.min(first, found)
+    }
+    let hit: u64 = origin[first]
+    let start: u64 = if hit > 30 { hit - 30 } else { 0 }
+    // Start at a whole word when one begins before the match.
+    if start > 0 {
+        let i: u64 = start
+        while i < hit && chars[i - 1] != 32 { i += 1 }
+        if i < hit { start = i }
+    }
+    let end: u64 = std.num.min(chars.len(), start + 130)
+    let snippet: str = ""
+    let at16: Vec<u64> = []
+    let n: u64 = 0
+    if start > 0 {
+        snippet.push("…")
+        n = 1
+    }
+    for i in start..end {
+        at16.push(n)
+        std.text.push_scalar(mut snippet, chars[i])
+        n += units(chars[i])
+    }
+    at16.push(n)
+    if end < chars.len() { snippet.push("…") }
+    let marks: str = ""
+    let count: u64 = 0
+    let at: u64 = first
+    while at < folded.len() && origin[at] < end && count < MAX_MARKS {
+        let step: u64 = 1
+        for w in words {
+            if matches_at(folded, at, w) {
+                let from: u64 = origin[at]
+                let to: u64 = std.num.min(end, origin[at + w.len() - 1] + 1)
+                if from >= start {
+                    if count > 0 { marks.push(" ") }
+                    std.text.push_u64(mut marks, at16[from - start])
+                    marks.push(" ")
+                    std.text.push_u64(mut marks, at16[to - start])
+                    count += 1
+                    step = w.len()
+                }
+                break
+            }
+        }
+        at += step
+    }
+    "$marks\n$snippet"
+}
+
+// Reminders: only calendar arithmetic. Time zones stay in Java.
+
+/// Days since 1970-01-01 (Howard Hinnant's algorithm).
+priv fn days(y: i64, m: i64, d: i64) -> i64 {
+    let yy: i64 = if m <= 2 { y - 1 } else { y }
+    let era: i64 = yy / 400
+    let yoe: i64 = yy - era * 400
+    let mp: i64 = (m + 9) % 12
+    let doy: i64 = (153 * mp + 2) / 5 + d - 1
+    let doe: i64 = yoe * 365 + yoe / 4 - yoe / 100 + doy
+    era * 146097 + doe - 719468
+}
+
+priv fn civil(z: i64) -> (i64, i64, i64) {
+    let s: i64 = z + 719468
+    let era: i64 = s / 146097
+    let doe: i64 = s - era * 146097
+    let yoe: i64 = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365
+    let doy: i64 = doe - (365 * yoe + yoe / 4 - yoe / 100)
+    let mp: i64 = (5 * doy + 2) / 153
+    let d: i64 = doy - (153 * mp + 2) / 5 + 1
+    let m: i64 = if mp < 10 { mp + 3 } else { mp - 9 }
+    let y: i64 = yoe + era * 400
+    (if m <= 2 { y + 1 } else { y }, m, d)
+}
+
+priv fn moment(v: Vec<i64>, at: u64) -> (i64, i64) fails { Error } {
+    let y: i64 = v[at]
+    let m: i64 = v[at + 1]
+    let d: i64 = v[at + 2]
+    let h: i64 = v[at + 3]
+    let min: i64 = v[at + 4]
+    if y < 1970 || y > 9999 || m < 1 || m > 12 || d < 1 || d > 31 || h < 0 || h > 23 || min < 0 || min > 59 { fail .Bad }
+    (days(y, m, d), h * 60 + min)
+}
+
+pub fn next_time(input: str) -> str fails { Error } {
+    let v: Vec<i64> = []
+    for part in input.split(" ") {
+        if v.len() > 11 { fail .Bad }
+        v.push(std.num.parse_i64(part) catch { _ => fail .Bad })
+    }
+    if v.len() != 11 || v[0] < 0 || v[0] > 2 { fail .Bad }
+    let set = moment(v, 1)?
+    let now = moment(v, 6)?
+    let day: i64 = set.0
+    if v[0] == 0 {
+        if day < now.0 || (day == now.0 && set.1 <= now.1) { fail .Missing }
+    } else {
+        let step: i64 = if v[0] == 1 { 1 } else { 7 }
+        if day < now.0 { day += (now.0 - day + step - 1) / step * step }
+        if day == now.0 && set.1 <= now.1 { day += step }
+    }
+    let date = civil(day)
+    "${date.0} ${date.1} ${date.2} ${set.1 / 60} ${set.1 % 60}"
+}
+
+// Files
+
+pub fn file_name(title: str) -> str {
+    let out: str = ""
+    let count: u64 = 0
+    let space: bool = false
+    for c in title.chars() {
+        if count >= 60 { break }
+        let bad: bool = c <= 32 || c == 127 || c == '/' || c == '\\' || c == ':' || c == '*' || c == '?' || c == '"' || c == '<' || c == '>' || c == '|'
+        if bad || (c == '.' && out.is_empty()) {
+            space = !out.is_empty()
+            continue
+        }
+        if space {
+            out.push(" ")
+            count += 1
+            space = false
+        }
+        std.text.push_scalar(mut out, c)
+        count += 1
+    }
+    while out.ends_with(".") || out.ends_with(" ") { out = out[0..out.len() - 1].clone() }
+    if out.is_empty() { return "note" }
+    out
+}
+
+priv const FRONT: str = "---\nbloody: 1\n"
+
+priv fn number(s: str) -> u64 { std.num.parse_u64(s) catch { _ => 0 } }
+
+priv fn key(at: u64) -> str {
+    match at {
+        0 => "created"
+        1 => "updated"
+        2 => "pinned"
+        3 => "archived"
+        4 => "trashed"
+        5 => "color"
+        6 => "repeat"
+        7 => "remind"
+        _ => "type"
+    }
+}
+
+/// `meta\nbody` -> file. The body goes in exactly as it is.
+pub fn export_file(input: str) -> str fails { Error } {
+    let cut: u64 = input.find("\n") catch { _ => fail .Bad }
+    let fields = input[0..cut].clone().split("\t")
+    if fields.len() != 9 { fail .Bad }
+    let out = std.bytes.Bytes.new()
+    out.push_str(FRONT)
+    for i in 0..9 {
+        if fields[i].is_empty() || fields[i] == "0" { continue }
+        out.push_str(key(i))
+        out.push_str(": ")
+        out.push_str(fields[i])
+        out.push_byte('\n')
+    }
+    out.push_str("---\n")
+    out.push_str(input[cut + 1..input.len()])
+    out.to_str() catch { _ => fail .Bad }
+}
+
+/// A list is a file where every line is an item, but for a heading set apart at the top.
+priv fn looks_like_list(body: str) -> bool {
+    let all = lines(body)
+    let first: u64 = if all.len() > 2 && is_blank(all[1]) && marked(all[0]).is_none() { 1 } else { 0 }
+    let items: u64 = 0
+    for i in first..all.len() {
+        if marked(all[i]).is_some() {
+            items += 1
+        } else if !is_blank(all[i]) {
+            return false
+        }
+    }
+    items > 0
+}
+
+/// Any text file -> `meta\nbody`. Only our own front matter is taken out; anything else is the note.
+pub fn import_file(file: str) -> str {
+    let text: str = if file.starts_with("\u{FEFF}") { file["\u{FEFF}".len()..file.len()].clone() } else { file.clone() }
+    if text.contains("\r") { text = text.replace("\r\n", "\n") }
+    let fields: Vec<str> = []
+    for i in 0..9 { fields.push("") }
+    let body_at: u64 = 0
+    if text.starts_with(FRONT) {
+        let at: u64 = FRONT.len()
+        while at < text.len() {
+            let end: u64 = text.find_from("\n", at) catch { _ => text.len() }
+            let line: str = text[at..end].clone()
+            at = end + 1
+            if line == "---" {
+                body_at = std.num.min(at, text.len())
+                break
+            }
+            for i in 0..9 {
+                let name: str = "${key(i)}: "
+                if line.starts_with(name) { fields[i] = line[name.len()..line.len()].clone() }
+            }
+        }
+    }
+    let body: str = text[body_at..text.len()].clone()
+    let kind: u64 = if body_at > 0 { number(fields[8]) } else if looks_like_list(body) { 1 } else { 0 }
+    let out: str = ""
+    // Numbers are read and written again, so nothing odd reaches Java.
+    for i in 0..7 {
+        std.text.push_u64(mut out, number(fields[i]))
+        out.push("\t")
+    }
+    let remind: str = fields[7].clone()
+    if !remind.contains("\t") { out.push(remind) }
+    out.push("\t")
+    std.text.push_u64(mut out, if kind == 1 { 1 } else { 0 })
+    out.push("\n")
+    out.push(body)
+    out
+}
+
+priv fn run(op: u32, text: str) -> str fails { Error } {
+    match op {
+        0 => summary(text)
+        1 => {
+            let a: u64 = text.find("\n") catch { _ => fail .Bad }
+            let b: u64 = text.find_from("\n", a + 1) catch { _ => fail .Bad }
+            search(text[0..a].clone() == "1", text[a + 1..b].clone(), text[b + 1..text.len()].clone())?
+        }
+        2 => describe(parse_list(text))
+        3 => undescribe(text)?
+        4 => to_text(text)
+        5 => from_text(text)
+        6 => next_time(text)?
+        7 => file_name(text)
+        8 => export_file(text)?
+        9 => import_file(text)
+        _ => fail .Bad
+    }
+}
+
+@export("bloody_call")
+pub fn bloody_call(op: u32, input: [u8], mut output: [u8]) -> i32 {
+    let text = std.text.from_utf8_slice(input) catch { _ => return -1 }
+    let all = run(op, text) catch {
+        Error.Bad => return -1
+        Error.Missing => return -6
+    }
+    if all.len() > output.len() { return -5 }
+    for i in 0..all.len() { output[i] = all.byte(i) }
+    all.len().to_i32()
+}
