@@ -16,7 +16,7 @@ A light view of the calendars already on the phone. Accounts, syncing and invita
 
 The app signs in nowhere and has no `INTERNET` permission. Android keeps the accounts and syncs them; the app reads and writes the phone's calendar provider, and what it changes is sent by the system's sync.
 
-- **Add Google account** opens Android's own screen. **Refresh now** asks the system to sync each account once; there is no periodic work of the app's own.
+- **Add Google account** opens Android's own screen. **Refresh now** asks the system for one sync; there is no periodic work of the app's own. Recent Android versions ignore that request until you pick the account once in the system's own dialog, which the app opens.
 - Google calendars need "Google Calendar Sync" (`com.google.android.syncadapters.calendar`), a package apart from the Google Calendar app, which can be removed. If it is missing or disabled, or automatic sync is off, the app says so.
 - If you turn on reminders here, turn off the notifications of any other calendar app, or each one arrives twice.
 - New events go to the last calendar used, at first the primary calendar of the first Google account. Read-only calendars offer no editing.
@@ -40,7 +40,19 @@ Closed, the app does nothing. With the widget, the system wakes it when the cale
 
 ## Measured
 
-Not yet measured on a real phone.
+Version 0.1.0 on a Galaxy S24 Ultra (Android 17), with a full Google calendar:
+
+| | |
+|---|---|
+| Cold start, median of 5 | 176 ms |
+| Memory of its own | 21 MB |
+| Screen buffers | 78 MB |
+| Scrolling the agenda | 1 late frame in 234 |
+| Frames drawn while idle | 0 |
+| Services at rest | 0 |
+| Download, 64 / 32 bits | 423 / 579 KB |
+
+The screen buffers depend on the phone, not on the app: this one has a 1440 x 3120 screen, and a small phone needs a fraction of that. Older and 32-bit phones have not been measured yet.
 
 ## Code
 

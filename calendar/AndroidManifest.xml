@@ -6,8 +6,12 @@
     <!-- To say that automatic sync is off; it only reads that setting. -->
     <uses-permission android:name="android.permission.READ_SYNC_SETTINGS" />
 
-    <!-- Only to tell whether Google's calendar sync is installed. -->
+    <!-- To tell whether Google's calendar sync is installed. Recent versions also hide from an app the
+         state of the sync adapters it cannot see. -->
     <queries>
+        <intent>
+            <action android:name="android.content.SyncAdapter" />
+        </intent>
         <package android:name="com.google.android.syncadapters.calendar" />
     </queries>
 

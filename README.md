@@ -6,13 +6,13 @@ They run on Android 10 or newer, including 32-bit phones with 1 GB of memory.
 
 | App | What it does | Status |
 |---|---|---|
-| [Bloody Calculator](calculator/) | Classic and scientific, with history | [0.2.0](https://github.com/Pakvothe/bloody-fran-suite/releases/tag/calculator-v0.2.0) |
-| [Bloody Fran Launcher](launcher/) | Home screen with big clock, favorites by usage and fast search | [2.0](https://github.com/Pakvothe/bloody-fran-suite/releases/tag/launcher-v2.0) |
-| [Bloody Files](files/) | File manager, ZIP, trash, duplicates | [0.1.0](https://github.com/Pakvothe/bloody-fran-suite/releases/tag/files-v0.1.0) |
-| [Bloody Notes](notes/) | Notes, checklists and reminders | [0.1.0](https://github.com/Pakvothe/bloody-fran-suite/releases/tag/notes-v0.1.0) |
-| [Bloody Alarm](alarm/) | Alarms, timers, stopwatch, world clock | [0.1.0](https://github.com/Pakvothe/bloody-fran-suite/releases/tag/alarm-v0.1.0) |
-| Bloody Calendar | A light view of the phone's calendars | In progress |
-| [Bloody Gallery](gallery/) | Photos and videos on the phone | [0.1.0](https://github.com/Pakvothe/bloody-fran-suite/releases/tag/gallery-v0.1.0) |
+| [Bloody Calculator](calculator/) | Classic and scientific, with history | [0.2.1](https://github.com/Pakvothe/bloody-fran-suite/releases/tag/calculator-v0.2.1) |
+| [Bloody Fran Launcher](launcher/) | Home screen with big clock, favorites by usage and fast search | [2.0.1](https://github.com/Pakvothe/bloody-fran-suite/releases/tag/launcher-v2.0.1) |
+| [Bloody Files](files/) | File manager, ZIP, trash, duplicates | [0.1.1](https://github.com/Pakvothe/bloody-fran-suite/releases/tag/files-v0.1.1) |
+| [Bloody Notes](notes/) | Notes, checklists and reminders | [0.1.1](https://github.com/Pakvothe/bloody-fran-suite/releases/tag/notes-v0.1.1) |
+| [Bloody Alarm](alarm/) | Alarms, timers, stopwatch, world clock | [0.1.1](https://github.com/Pakvothe/bloody-fran-suite/releases/tag/alarm-v0.1.1) |
+| [Bloody Calendar](calendar/) | Agenda, day, week and month over the phone's calendars | [0.1.0](https://github.com/Pakvothe/bloody-fran-suite/releases/tag/calendar-v0.1.0) |
+| [Bloody Gallery](gallery/) | Photos and videos on the phone | [0.1.1](https://github.com/Pakvothe/bloody-fran-suite/releases/tag/gallery-v0.1.1) |
 | Bloody Reader | EPUB and PDF | Planned |
 | Bloody Phone | Calls, contacts and recents | Planned |
 | Bloody Messages | SMS and MMS | Planned |

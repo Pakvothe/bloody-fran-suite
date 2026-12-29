@@ -27,6 +27,7 @@
     <string name="failed">El calendario no respondió. Probá de nuevo</string>
     <string name="gone">Ese evento ya no existe</string>
     <string name="not_saved">No se pudo guardar el evento</string>
+    <string name="cannot_move">Esta serie tiene repeticiones cambiadas una por una: no se puede pasar a otro calendario</string>
     <string name="join">Unirse</string>
     <string name="place">Lugar</string>
     <string name="description">Descripción</string>
@@ -134,6 +135,8 @@
     <string name="add_account">Agregar cuenta de Google</string>
     <string name="refresh">Actualizar ahora</string>
     <string name="syncing">Sincronizando…</string>
+    <string name="which_account">¿Qué cuenta?</string>
+    <string name="allow_account">Elegí la cuenta para que Bloody Calendar pueda pedir que se actualice</string>
     <string name="nothing_to_sync">No hay ninguna cuenta para sincronizar</string>
     <string name="no_google_sync">Falta la sincronización de Google</string>
     <string name="no_google_sync_why">“Sincronización de Google Calendar” no está instalada o está desactivada. Es un paquete distinto de la app de Google Calendar. Sin él, los calendarios de Google no se actualizan.</string>

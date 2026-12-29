@@ -10,6 +10,7 @@ import android.provider.CalendarContract;
 import android.provider.CalendarContract.Attendees;
 import android.provider.CalendarContract.Events;
 import android.provider.CalendarContract.Reminders;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -56,6 +57,9 @@ final class Writer {
             return Math.max(begin(), end.atZone(zoneId()).toInstant().toEpochMilli());
         }
     }
+
+    /** A series with occurrences changed or deleted one by one: copying it would lose those changes. */
+    static final class CannotMove extends IllegalStateException {}
 
     private Writer() {}
 
@@ -183,18 +187,25 @@ final class Writer {
             return id;
         }
         if (scope == FOLLOWING && begin > d.dtstart) return split(c, d, begin, e, ruleChanged);
-        if (e.calendarId != d.calendarId) return move(c, d, e);
-
         // Every occurrence: the series moves by as much as this one did, keeping the new time of day.
         ZoneId zone = d.allDay ? ZoneOffset.UTC : zoneOf(d.zone);
         LocalDate first = Instant.ofEpochMilli(d.dtstart).atZone(zone).toLocalDate();
-        LocalDate occurrence = Instant.ofEpochMilli(begin).atZone(e.allDay ? ZoneOffset.UTC : e.zoneId()).toLocalDate();
+        // In the zone the event had: read in another one, a late event would seem to be on the next day.
+        LocalDate occurrence = Instant.ofEpochMilli(begin).atZone(zone).toLocalDate();
         long days = ChronoUnit.DAYS.between(occurrence, e.start.toLocalDate());
         LocalDateTime start = first.plusDays(days).atTime(e.start.toLocalTime());
         long dtstart = e.allDay ? start.toLocalDate().toEpochDay() * Event.DAY_MS
                 : start.atZone(e.zoneId()).toInstant().toEpochMilli();
         String rule = e.rrule;
         if (!ruleChanged && days != 0) rule = rotated(rule, days);
+        if (e.calendarId != d.calendarId) {
+            // The copy has to start where the series does, not at the occurrence that was open.
+            if (!Store.empty(d.rdate) || !exceptions(c, d.id, Long.MIN_VALUE).isEmpty()) throw new CannotMove();
+            e.end = start.plus(Duration.between(e.start, e.end));
+            e.start = start;
+            e.rrule = rule;
+            return move(c, d, e);
+        }
         ContentValues v = values(e);
         putTimes(v, dtstart, dtstart + (e.end_() - e.begin()), e.allDay, rule);
         r.update(ContentUris.withAppendedId(Events.CONTENT_URI, d.id), v, null, null);
@@ -313,7 +324,18 @@ final class Writer {
         ZoneId zone = d.allDay ? ZoneOffset.UTC : zoneOf(d.zone);
         long days = ChronoUnit.DAYS.between(Instant.ofEpochMilli(begin).atZone(zone).toLocalDate(), e.start.toLocalDate());
         if (!ruleChanged) e.rrule = rest.isEmpty() ? null : days == 0 ? rest : rotated(rest, days);
-        long id = insert(c, e);
+        long id;
+        try {
+            id = insert(c, e);
+        } catch (RuntimeException x) {
+            // Without its second half the series must not stay cut.
+            ContentValues v = new ContentValues();
+            putTimes(v, d.dtstart, d.dtstart + d.length(), d.allDay, d.rrule);
+            v.put(Events.ALL_DAY, d.allDay ? 1 : 0);
+            v.put(Events.EVENT_TIMEZONE, d.zone);
+            c.getContentResolver().update(ContentUris.withAppendedId(Events.CONTENT_URI, d.id), v, null, null);
+            throw x;
+        }
         copyGuests(c, d.id, id);
         if (!later.isEmpty() && e.rrule != null) {
             // Occurrences changed by hand stay as they are, so the new series must not repeat them.

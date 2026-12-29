@@ -1,7 +1,6 @@
 package ar.fran.bloody.calendar;
 
 import android.app.Activity;
-import android.graphics.drawable.GradientDrawable;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.FrameLayout;
@@ -68,13 +67,8 @@ final class Form {
         return add(card(activity), 8);
     }
 
-    /** A card; on a light screen a thin border is what shows it. */
     static LinearLayout card(Activity a) {
-        LinearLayout c = Ui.card(a);
-        if (a.getResources().getBoolean(R.bool.light_bars)) {
-            ((GradientDrawable) c.getBackground()).setStroke(Math.max(1, Ui.dp(a, 1)), a.getColor(R.color.hairline));
-        }
-        return c;
+        return Ui.card(a);
     }
 
     /** Puts a row in a card, with a line between it and the one before. */

@@ -27,6 +27,7 @@
     <string name="failed">The calendar didn\'t answer. Try again</string>
     <string name="gone">That event no longer exists</string>
     <string name="not_saved">Couldn\'t save the event</string>
+    <string name="cannot_move">This series has occurrences changed one by one, so it can\'t move to another calendar</string>
     <string name="join">Join</string>
     <string name="place">Place</string>
     <string name="description">Description</string>
@@ -134,6 +135,8 @@
     <string name="add_account">Add Google account</string>
     <string name="refresh">Refresh now</string>
     <string name="syncing">Syncing…</string>
+    <string name="which_account">Which account?</string>
+    <string name="allow_account">Choose the account so that Bloody Calendar can ask for it to be refreshed</string>
     <string name="nothing_to_sync">There is no account to sync</string>
     <string name="no_google_sync">Google Calendar sync is missing</string>
     <string name="no_google_sync_why">“Google Calendar Sync” is not installed or is disabled. It is a separate package from the Google Calendar app. Without it, Google calendars don\'t update.</string>

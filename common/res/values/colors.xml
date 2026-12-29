@@ -5,6 +5,7 @@
     <color name="surface_high">#FCFCFB</color>
     <color name="card">#FCFCFB</color>
     <color name="hairline">#D3D1CD</color>
+    <color name="card_line">#CBC8C3</color>
     <color name="stroke">#8A8680</color>
     <color name="text">#1A1918</color>
     <color name="text_dim">#3F3D3A</color>

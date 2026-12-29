@@ -170,14 +170,9 @@ final class EventList extends BaseAdapter {
             line.setLayoutParams(new AbsListView.LayoutParams(-1, -2));
             line.setGravity(Gravity.CENTER_VERTICAL);
             line.setMinimumHeight(Ui.dp(context, 64));
-            GradientDrawable surface = Ui.shape(context, context.getColor(R.color.surface_high), 14);
-            if (context.getResources().getBoolean(R.bool.light_bars)) {
-                surface.setStroke(Math.max(1, Ui.dp(context, 1)), context.getColor(R.color.hairline));
-            }
             // Inset, so that the cards of one day stand apart without spacer rows.
             int side = Ui.dp(context, 12), gap = Ui.dp(context, 3);
-            line.setBackground(new InsetDrawable(new RippleDrawable(android.content.res.ColorStateList.valueOf(
-                    context.getColor(R.color.ripple)), surface, null), side, gap, side, gap));
+            line.setBackground(new InsetDrawable(Ui.tile(context), side, gap, side, gap));
             line.setPadding(Ui.dp(context, 24), Ui.dp(context, 12), Ui.dp(context, 24), Ui.dp(context, 12));
 
             LinearLayout times = new LinearLayout(context);

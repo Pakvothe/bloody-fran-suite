@@ -190,12 +190,12 @@ public final class MainActivity extends BloodyActivity {
         ring.setStroke(dp(1), getColor(R.color.hairline));
         newList.setBackground(new RippleDrawable(ColorStateList.valueOf(getColor(R.color.ripple)), ring, null));
         newList.setElevation(dp(3));
-        add.addView(newList, dp(52), dp(52));
+        add.addView(newList, dp(48), dp(48));
         ImageView newNote = Ui.iconButton(this, R.drawable.b_add, getString(R.string.new_note), false, v -> write(Note.TEXT));
-        newNote.setImageDrawable(Ui.icon(this, R.drawable.b_add, R.color.on_accent, 30));
+        newNote.setImageDrawable(Ui.icon(this, R.drawable.b_add, R.color.on_accent, 24));
         newNote.setBackground(Ui.round(this, getColor(R.color.action), 999));
         newNote.setElevation(dp(4));
-        LinearLayout.LayoutParams big = new LinearLayout.LayoutParams(dp(64), dp(64));
+        LinearLayout.LayoutParams big = new LinearLayout.LayoutParams(dp(56), dp(56));
         big.setMarginStart(dp(12));
         add.addView(newNote, big);
         FrameLayout.LayoutParams corner = new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.END);
@@ -362,7 +362,7 @@ public final class MainActivity extends BloodyActivity {
                 view = new LinearLayout(c);
                 view.setOrientation(LinearLayout.VERTICAL);
                 view.setPadding(dp(16), dp(14), dp(16), dp(14));
-                view.setBackground(Ui.control(c, 14));
+                view.setBackground(Ui.tile(c));
                 Card card = new Card();
                 card.title = Ui.body(c, "");
                 card.title.setTypeface(Ui.strong(c));

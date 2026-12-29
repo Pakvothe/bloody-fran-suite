@@ -27,6 +27,7 @@
     <string name="failed">O calendário não respondeu. Tente de novo</string>
     <string name="gone">Esse evento não existe mais</string>
     <string name="not_saved">Não foi possível salvar o evento</string>
+    <string name="cannot_move">Esta série tem repetições alteradas uma a uma: não dá para passá-la a outro calendário</string>
     <string name="join">Participar</string>
     <string name="place">Local</string>
     <string name="description">Descrição</string>
@@ -134,6 +135,8 @@
     <string name="add_account">Adicionar conta do Google</string>
     <string name="refresh">Atualizar agora</string>
     <string name="syncing">Sincronizando…</string>
+    <string name="which_account">Qual conta?</string>
+    <string name="allow_account">Escolha a conta para que o Bloody Calendar possa pedir a atualização</string>
     <string name="nothing_to_sync">Não há nenhuma conta para sincronizar</string>
     <string name="no_google_sync">Falta a sincronização do Google</string>
     <string name="no_google_sync_why">A “Sincronização do Google Agenda” não está instalada ou está desativada. É um pacote separado do app Google Agenda. Sem ele, as agendas do Google não são atualizadas.</string>

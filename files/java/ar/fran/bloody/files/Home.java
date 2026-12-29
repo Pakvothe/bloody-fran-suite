@@ -107,7 +107,7 @@ final class Home {
         LinearLayout card = new LinearLayout(c);
         card.setOrientation(LinearLayout.VERTICAL);
         card.setPadding(Ui.dp(c, 16), Ui.dp(c, 16), Ui.dp(c, 16), Ui.dp(c, 14));
-        card.setBackground(Ui.control(c, 14));
+        card.setBackground(Ui.tile(c));
         ImageView i = new ImageView(c);
         i.setImageDrawable(Ui.icon(c, icon, R.color.text_dim, 24));
         card.addView(i, new LinearLayout.LayoutParams(Ui.dp(c, 24), Ui.dp(c, 24)));

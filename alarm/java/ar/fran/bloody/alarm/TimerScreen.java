@@ -209,7 +209,7 @@ final class TimerScreen extends Screen {
             h.left.setText(Core.countdown(t.remaining(a)));
             h.left.setTextColor(a.getColor(t.running ? R.color.text : R.color.text_dim));
             // What is counting is outlined, as whatever is active.
-            h.box.setBackground(t.running ? Ui.chosen(a, 14) : Ui.shape(a, a.getColor(R.color.surface), 14));
+            h.box.setBackground(t.running ? Ui.chosen(a, 14) : Ui.cardShape(a));
             h.play.setImageDrawable(Ui.icon(a, t.running ? R.drawable.ic_pause : R.drawable.ic_play,
                     R.color.accent, 24));
             h.play.setContentDescription(a.getString(t.running ? R.string.pause : R.string.start));

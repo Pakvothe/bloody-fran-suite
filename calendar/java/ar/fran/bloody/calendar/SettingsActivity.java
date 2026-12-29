@@ -189,6 +189,11 @@ public final class SettingsActivity extends BloodyActivity {
         });
     }
 
+    @Override protected void onActivityResult(int request, int result, android.content.Intent data) {
+        super.onActivityResult(request, result, data);
+        if (request == Accounts.PICKED && result == RESULT_OK && data != null) Accounts.picked(this, data);
+    }
+
     private static String day(int value) {
         return Fmt.capital(DayOfWeek.of(value).getDisplayName(TextStyle.FULL_STANDALONE, Locale.getDefault()));
     }

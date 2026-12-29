@@ -19,6 +19,7 @@ Red means what is active, chosen, or the next step. It is not decoration.
 | `bg` | `#09090B` | `#E7E6E3` | Behind everything |
 | `surface` | `#111113` | `#F1F0EE` | Sheets, bottom tabs, quiet keys |
 | `card` | `#141417` | `#FCFCFB` | Cards that hold controls |
+| `card_line` | none | `#CBC8C3` | The thin edge of cards and tiles. `stroke`, darker, is only for what is pressed |
 | `surface_high` | `#1C1C1F` | `#FCFCFB` | What is touched |
 | `hairline` | `#2A2A2F` | `#D3D1CD` | Lines between rows |
 | `stroke` | none | `#8A8680` | Border of what is touched, only when light |
@@ -62,6 +63,7 @@ Text never loses its end where it matters: it wraps or shrinks (`Ui.fit`).
 | `Ui.segments` | Spinners and radio buttons, for two to four options |
 | `Ui.tabs` | Tabs made by hand. Always an icon and a word |
 | `Ui.card`, `Ui.row` | Loose rows and boxes |
+| `Ui.tile` | A list item or folder drawn as a button |
 | `Ui.primary`, `Ui.secondary` | Plain buttons |
 | `Ui.field` | Underlined text fields |
 | `Ui.empty` | A gray sentence alone |

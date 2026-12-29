@@ -186,7 +186,7 @@ final class AlarmsScreen extends Screen {
                 h.row = new LinearLayout(a);
                 h.row.setGravity(Gravity.CENTER_VERTICAL);
                 h.row.setPadding(dp(16), dp(10), dp(4), dp(10));
-                h.row.setBackground(Ui.control(a, 14));
+                h.row.setBackground(Ui.tile(a));
                 LinearLayout text = column();
                 h.time = Ui.figure(a, "", 36);
                 h.about = Ui.detail(a, "");

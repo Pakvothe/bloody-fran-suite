@@ -510,19 +510,19 @@ public final class EditActivity extends BloodyActivity {
         boolean rule = ruleChanged;
         Store.prefs(this).edit().putLong("last_calendar", draft.calendarId).apply();
         Io.run(() -> {
-            boolean ok = true;
+            int problem = 0;
             try {
                 if (old == null) Writer.insert(app, draft);
                 else Writer.update(app, old, at, draft, scope, rule);
             } catch (RuntimeException e) {
                 android.util.Log.w("calendar", e);
-                ok = false;
+                problem = e instanceof Writer.CannotMove ? R.string.cannot_move : R.string.not_saved;
             }
-            boolean saved = ok;
+            int message = problem;
             Io.MAIN.post(() -> {
                 saving = false;
-                if (saved) finish();
-                else if (!isDestroyed()) Toast.makeText(this, R.string.not_saved, Toast.LENGTH_LONG).show();
+                if (message == 0) finish();
+                else if (!isDestroyed()) Toast.makeText(this, message, Toast.LENGTH_LONG).show();
             });
         });
     }

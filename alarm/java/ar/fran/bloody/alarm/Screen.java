@@ -108,7 +108,7 @@ abstract class Screen {
     /** A card that is read, not touched: a step darker than the controls on it, so they stand out. */
     final LinearLayout panel() {
         LinearLayout l = column();
-        l.setBackground(Ui.shape(a, a.getColor(R.color.surface), 14));
+        l.setBackground(Ui.cardShape(a));
         return l;
     }
 

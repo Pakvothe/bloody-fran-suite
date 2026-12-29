@@ -138,10 +138,6 @@ public final class MainActivity extends BloodyActivity {
         tabs = Ui.tabs(this, new int[] {R.drawable.ic_agenda, R.drawable.ic_day, R.drawable.ic_week, R.drawable.ic_month},
                 new CharSequence[] {getString(R.string.agenda), getString(R.string.day), getString(R.string.week),
                         getString(R.string.month)}, mode, this::setMode);
-        for (int i = 0; i < 4; i++) {
-            TextView t = (TextView) tabs.getChildAt(i);
-            if (getResources().getConfiguration().fontScale > 1.3f) t.setTextSize(14 * 1.3f / getResources().getConfiguration().fontScale);
-        }
         root.addView(tabs, new LinearLayout.LayoutParams(-1, -2));
         setScreen(root);
         build();

@@ -11,6 +11,8 @@ import android.content.res.ColorStateList;
 import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.LayerDrawable;
+import android.graphics.drawable.InsetDrawable;
 import android.graphics.drawable.RippleDrawable;
 import android.net.Uri;
 import android.text.TextUtils;
@@ -201,11 +203,25 @@ public final class Ui {
         return b;
     }
 
+    /** What a card is drawn on: a thin line shows it on a light screen, its own shade on a dark one. */
+    public static GradientDrawable cardShape(Context c) {
+        GradientDrawable d = shape(c, c.getColor(R.color.card), 14);
+        d.setStroke(Math.max(1, dp(c, 1)), c.getColor(R.color.card_line));
+        return d;
+    }
+
+    /** A card that is touched as a whole: an item of a list, a folder. */
+    public static RippleDrawable tile(Context c) {
+        GradientDrawable d = shape(c, c.getColor(R.color.surface_high), 14);
+        d.setStroke(Math.max(1, dp(c, 1)), c.getColor(R.color.card_line));
+        return touch(c, d, 14);
+    }
+
     /** A group of rows, or one thing that belongs together. */
     public static LinearLayout card(Context c) {
         LinearLayout l = new LinearLayout(c);
         l.setOrientation(LinearLayout.VERTICAL);
-        l.setBackground(shape(c, c.getColor(R.color.card), 14));
+        l.setBackground(cardShape(c));
         l.setClipToOutline(true);
         return l;
     }
@@ -279,11 +295,19 @@ public final class Ui {
     public static LinearLayout tabs(Context c, int[] icons, CharSequence[] names, int chosen, Pick pick) {
         LinearLayout l = new LinearLayout(c);
         l.setBackgroundColor(c.getColor(R.color.surface));
+        // Side by side, words grow with the phone's text size only while the longest one fits, and up to 17dp.
+        float size = Math.min(TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 12, c.getResources().getDisplayMetrics()), dp(c, 17));
+        float room = c.getResources().getDisplayMetrics().widthPixels / (float) names.length - dp(c, 8);
+        android.graphics.Paint p = new android.graphics.Paint();
+        p.setTypeface(strong(c));
+        p.setTextSize(size);
+        float longest = 1;
+        for (CharSequence n : names) longest = Math.max(longest, p.measureText(n.toString()));
+        size *= Math.min(1, room / longest);
         for (int i = 0; i < names.length; i++) {
             int k = i;
             TextView t = text(c, names[i], 12, R.color.text_dim);
-            // Side by side, words cannot grow without limit.
-            if (c.getResources().getConfiguration().fontScale > 1.15f) t.setTextSize(TypedValue.COMPLEX_UNIT_DIP, names.length > 3 ? 13 : 15);
+            t.setTextSize(TypedValue.COMPLEX_UNIT_PX, size);
             t.setGravity(Gravity.CENTER);
             t.setMaxLines(1);
             t.setCompoundDrawablePadding(dp(c, 4));
@@ -335,8 +359,12 @@ public final class Ui {
         ImageView i = new ImageView(c);
         i.setImageDrawable(icon(c, icon, R.color.accent, 40));
         i.setScaleType(ImageView.ScaleType.CENTER);
-        i.setBackground(shape(c, c.getColor(R.color.tint), 999));
-        l.addView(i, new LinearLayout.LayoutParams(dp(c, 88), dp(c, 88)));
+        // Two discs, the outer one fainter: a small drawing out of nothing but shapes.
+        GradientDrawable halo = shape(c, c.getColor(R.color.tint), 999);
+        halo.setAlpha(110);
+        i.setBackground(new LayerDrawable(new Drawable[] {halo,
+                new InsetDrawable(shape(c, c.getColor(R.color.tint), 999), dp(c, 20))}));
+        l.addView(i, new LinearLayout.LayoutParams(dp(c, 128), dp(c, 128)));
         TextView t = text(c, sentence, 17, R.color.text_dim);
         t.setGravity(Gravity.CENTER);
         LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-2, -2);
