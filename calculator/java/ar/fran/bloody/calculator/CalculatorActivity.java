@@ -99,7 +99,8 @@ public final class CalculatorActivity extends BloodyActivity {
         input.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
                 | android.text.InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
                 | android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE);
-        input.setTypeface(new TextView(this).getTypeface());
+        input.setTypeface(Ui.mono(this));
+        input.setLetterSpacing(-0.04f);
         input.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
         input.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(MAX_LENGTH),
                 CalculatorActivity::onlyMath});
@@ -112,6 +113,7 @@ public final class CalculatorActivity extends BloodyActivity {
         root.addView(input, new LinearLayout.LayoutParams(-1, 0, compact ? 2 : 3));
 
         preview = Ui.text(this, "", 26, R.color.text_dim);
+        preview.setTypeface(Ui.mono(this));
         preview.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
         preview.setPadding(dp(20), 0, dp(20), 0);
         preview.setSingleLine();
@@ -125,7 +127,8 @@ public final class CalculatorActivity extends BloodyActivity {
 
         LinearLayout bar = new LinearLayout(this);
         bar.setPadding(dp(8), 0, dp(8), 0);
-        bar.addView(tool("⟲", R.string.history, v -> showHistory(historyPanel == null)));
+        bar.addView(Ui.iconButton(this, R.drawable.b_history, getString(R.string.history), false, v -> showHistory(historyPanel == null)),
+                new LinearLayout.LayoutParams(dp(48), -1));
         if (!landscape) bar.addView(tool("ƒ(x)", R.string.scientific, v -> toggleScientific()));
         angle = tool("", R.string.scientific, v -> {
             degrees = !degrees;
@@ -134,8 +137,9 @@ public final class CalculatorActivity extends BloodyActivity {
         });
         bar.addView(angle);
         showAngle();
-        bar.addView(tool("ⓘ", R.string.about, v -> Ui.about(this)));
         bar.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1));
+        bar.addView(Ui.iconButton(this, R.drawable.b_settings, getString(R.string.settings), false, v -> Ui.about(this)),
+                new LinearLayout.LayoutParams(dp(48), -1));
         root.addView(bar, new LinearLayout.LayoutParams(-1, dp(compact ? 40 : 52)));
 
         lower = new FrameLayout(this);
@@ -167,39 +171,41 @@ public final class CalculatorActivity extends BloodyActivity {
         t.setMinWidth(0);
         t.setPadding(dp(2), 0, dp(2), 0);
         Ui.fit(t, (int) (compact ? Math.min(sp, 18) : sp));
+        // Numbers in the font of numbers; words and signs in the one of words.
+        if (label.length() == 1 && (Character.isDigit(label.charAt(0)) || "÷×−+=%".indexOf(label.charAt(0)) >= 0)) t.setTypeface(Ui.mono(this));
         to.addView(t);
         return t;
     }
 
     private View buildBasic() {
         KeyGrid g = new KeyGrid(this, 4, dp(8));
-        key(g, "C", 24, R.color.accent, R.color.surface_high, v -> input.setText("")).setContentDescription(getString(R.string.clear));
-        TextView back = key(g, "⌫", 26, R.color.accent, R.color.surface_high, v -> backspace());
+        key(g, "C", 24, R.color.accent, R.color.surface, v -> input.setText("")).setContentDescription(getString(R.string.clear));
+        TextView back = key(g, "⌫", 26, R.color.accent, R.color.surface, v -> backspace());
         back.setContentDescription(getString(R.string.backspace));
         back.setOnLongClickListener(v -> {
             input.setText("");
             return true;
         });
-        key(g, "%", 24, R.color.text, R.color.surface_high, v -> insert("%"));
+        key(g, "%", 24, R.color.accent, R.color.surface, v -> insert("%"));
         operator(g, "÷");
         for (String row : new String[]{"789×", "456−", "123+"}) {
             for (int i = 0; i < 3; i++) digit(g, row.charAt(i));
             operator(g, row.substring(3));
         }
-        key(g, "( )", 24, R.color.text, R.color.surface, v -> parenthesis());
+        key(g, "( )", 24, R.color.text, R.color.surface_high, v -> parenthesis());
         digit(g, '0');
-        key(g, String.valueOf(decimal), 28, R.color.text, R.color.surface, v -> point());
-        key(g, "=", 30, R.color.on_accent, R.color.accent, v -> equals()).setContentDescription(getString(R.string.equals));
+        key(g, String.valueOf(decimal), 28, R.color.text, R.color.surface_high, v -> point());
+        key(g, "=", 30, R.color.on_accent, R.color.action, v -> equals()).setContentDescription(getString(R.string.equals));
         return g;
     }
 
     private void digit(ViewGroup g, char d) {
         String s = String.valueOf(d);
-        key(g, s, 28, R.color.text, R.color.surface, v -> insert(s));
+        key(g, s, 28, R.color.text, R.color.surface_high, v -> insert(s));
     }
 
     private void operator(ViewGroup g, String s) {
-        key(g, s, 28, R.color.accent, R.color.surface_high, v -> insertOperator(s));
+        key(g, s, 28, R.color.accent, R.color.surface, v -> insertOperator(s));
     }
 
     private TextView small(ViewGroup g, String label, View.OnClickListener click) {
@@ -459,9 +465,7 @@ public final class CalculatorActivity extends BloodyActivity {
         LinearLayout panel = new LinearLayout(this);
         panel.setOrientation(LinearLayout.VERTICAL);
         if (history.rows().isEmpty()) {
-            TextView none = Ui.text(this, getString(R.string.history_empty), 16, R.color.text_dim);
-            none.setGravity(Gravity.CENTER);
-            panel.addView(none, new LinearLayout.LayoutParams(-1, 0, 1));
+            panel.addView(Ui.empty(this, R.drawable.b_history, getString(R.string.history_empty), null), new LinearLayout.LayoutParams(-1, 0, 1));
         } else {
             ListView list = new ListView(this);
             list.setDivider(null);
@@ -504,6 +508,7 @@ public final class CalculatorActivity extends BloodyActivity {
                 row.setPadding(dp(20), dp(10), dp(20), dp(10));
                 for (int k = 0; k < 2; k++) {
                     TextView t = Ui.text(CalculatorActivity.this, "", k == 0 ? 16 : 24, k == 0 ? R.color.text_dim : R.color.text);
+                    t.setTypeface(Ui.mono(CalculatorActivity.this));
                     t.setGravity(Gravity.END);
                     row.addView(t, new LinearLayout.LayoutParams(-1, -2));
                 }

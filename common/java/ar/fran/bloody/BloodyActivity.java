@@ -1,6 +1,7 @@
 package ar.fran.bloody;
 
 import android.app.Activity;
+import android.content.Context;
 import android.graphics.Insets;
 import android.os.Build;
 import android.view.View;
@@ -11,6 +12,11 @@ import android.window.OnBackInvokedDispatcher;
 /** Edge-to-edge content and one way to handle Back on every Android version. */
 public abstract class BloodyActivity extends Activity {
     private Object backCallback;
+
+    @Override protected void attachBaseContext(Context base) {
+        super.attachBaseContext(base);
+        Look.apply(this, base);
+    }
 
     /** Sets the screen, padded so nothing hides under the bars, the cutout or the keyboard. */
     protected void setScreen(View root) {

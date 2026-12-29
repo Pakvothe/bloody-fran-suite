@@ -17,8 +17,8 @@
   - Lists recycle their rows; pictures are decoded at the size they are shown; disk and long work go off the main thread, and results are dropped if the screen is gone.
 - **Ask for the smallest permission**, when it is needed, and keep working if the answer is no.
 - **Never lose data**: write to a new file and rename. Ask before deleting; use the trash where Android has one.
-- Use `BloodyActivity`, `Ui`, and the colors in `common/res`. Touch targets of 48dp, and a content description on every key without text.
-- **Every app offers "About"**: an ⓘ button, or a row in its settings, that calls `Ui.about(this)`: who made it and the GitHub link.
+- **Follow [DESIGN.md](DESIGN.md).** Use `BloodyActivity`, `Ui`, `Sheet` and the colors in `common/res`. Touch targets of 48dp, and a content description on every key without text.
+- **Every app offers theme and "About"**: a settings button (`R.drawable.b_settings`) that calls `Ui.about(this)`, with Automatic, Light or Dark, who made it and the GitHub link. An app with its own settings screen puts `Look.options(this)` there.
 - **Every screen fits every screen**: 320dp wide phones, tablets, foldables, landscape, split screen and 200% fonts. No fixed heights around text, `Ui.fit` for keys, lists and texts no wider than 640dp, and grids that add columns as the width grows. Turning the phone keeps what was on screen.
 - Comments say why, not what. READMEs say what is there today, not plans.
 

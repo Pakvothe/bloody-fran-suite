@@ -11,4 +11,11 @@
     <string name="about_by">Developed by Fran (Pakvothe)</string>
     <string name="about_suite">Part of Bloody Fran Suite: small, fast apps with no ads or tracking.</string>
     <string name="about_github">See it on GitHub</string>
+    <string name="b_close">Close</string>
+    <string name="b_back">Back</string>
+    <string name="b_more">More</string>
+    <string name="b_theme">Theme</string>
+    <string name="b_auto">Automatic</string>
+    <string name="b_light">Light</string>
+    <string name="b_dark">Dark</string>
 </resources>
