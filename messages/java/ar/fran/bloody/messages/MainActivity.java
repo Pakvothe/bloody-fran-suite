@@ -75,13 +75,15 @@ public final class MainActivity extends Screen {
         LinearLayout column = new LinearLayout(this);
         column.setOrientation(LinearLayout.VERTICAL);
         column.setFocusableInTouchMode(true);
+        // It holds the focus so the keyboard waits for a tap; it is not something to show as focused.
+        column.setDefaultFocusHighlightEnabled(false);
         root.addView(column, -1, -1);
 
         LinearLayout header = new LinearLayout(this);
         header.setGravity(Gravity.CENTER_VERTICAL);
         header.setPadding(dp(16), dp(12), dp(8), dp(8));
         search = Ui.field(new EditText(this));
-        search.setHint(R.string.search_messages);
+        search.setHint(largeText() ? android.R.string.search_go : R.string.search_messages);
         search.setSingleLine();
         search.setSaveEnabled(false);
         search.setText(query);
@@ -132,6 +134,13 @@ public final class MainActivity extends Screen {
         write.setCompoundDrawablePadding(dp(8));
         write.setBackground(Ui.round(this, getColor(ar.fran.bloody.R.color.action), 999));
         write.setPadding(dp(20), dp(10), dp(24), dp(10));
+        if (largeText()) {
+            // The words would cover the list: the button is the plus alone, and still says what it does.
+            write.setContentDescription(write.getText());
+            write.setText(null);
+            write.setCompoundDrawablePadding(0);
+            write.setPadding(dp(20), dp(10), dp(20), dp(10));
+        }
         write.setElevation(dp(4));
         FrameLayout.LayoutParams at = new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.END);
         at.setMargins(0, 0, dp(16), dp(16));
@@ -340,6 +349,10 @@ public final class MainActivity extends Screen {
         }
     };
 
+    private boolean largeText() {
+        return getResources().getConfiguration().fontScale >= 1.5f;
+    }
+
     private View newRow() {
         Holder h = new Holder();
         LinearLayout row = new LinearLayout(this);
@@ -361,10 +374,15 @@ public final class MainActivity extends Screen {
         h.name.setEllipsize(TextUtils.TruncateAt.END);
         top.addView(h.name, new LinearLayout.LayoutParams(0, -2, 1));
         h.time = Ui.text(this, "", 12, ar.fran.bloody.R.color.dim);
-        l = new LinearLayout.LayoutParams(-2, -2);
-        l.setMarginStart(dp(8));
-        top.addView(h.time, l);
         texts.addView(top);
+        // With large text the date goes under the name: beside it, the name is cut to a few letters.
+        if (largeText()) {
+            texts.addView(h.time);
+        } else {
+            l = new LinearLayout.LayoutParams(-2, -2);
+            l.setMarginStart(dp(8));
+            top.addView(h.time, l);
+        }
         LinearLayout bottom = new LinearLayout(this);
         bottom.setGravity(Gravity.BOTTOM);
         h.text = Ui.detail(this, "");
