@@ -134,16 +134,17 @@ final class Views {
 
     /** Keeps lines readable on wide screens: the content never passes 640dp. */
     static FrameLayout column(Context c, View content) {
-        FrameLayout outer = new FrameLayout(c) {
+        FrameLayout narrow = new FrameLayout(c) {
             @Override protected void onMeasure(int w, int h) {
-                int max = Ui.dp(getContext(), 640), width = MeasureSpec.getSize(w);
-                if (width > max) w = MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY);
-                int side = Math.max(0, (width - max) / 2);
-                setPadding(side, 0, side, 0);
+                int max = Ui.dp(getContext(), 640);
+                if (MeasureSpec.getSize(w) > max) w = MeasureSpec.makeMeasureSpec(max, MeasureSpec.EXACTLY);
                 super.onMeasure(w, h);
             }
         };
-        outer.addView(content, -1, -1);
+        narrow.addView(content, -1, -1);
+        // The outer one takes the padding of the system bars.
+        FrameLayout outer = new FrameLayout(c);
+        outer.addView(narrow, new FrameLayout.LayoutParams(-1, -1, Gravity.CENTER_HORIZONTAL));
         return outer;
     }
 }

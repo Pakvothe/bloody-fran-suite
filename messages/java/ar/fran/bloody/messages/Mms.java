@@ -54,7 +54,8 @@ final class Mms {
     // Writing a message with its parts and addresses, whole or not at all.
 
     static long store(Context c, ContentValues pdu, List<Item> items, List<String> from, List<String> to, List<String> cc) {
-        long temporary = -System.currentTimeMillis();
+        // The parts wait under an id no message can have, until the message they belong to exists.
+        long temporary = System.currentTimeMillis();
         Uri parts = Uri.parse("content://mms/" + temporary + "/part");
         notes(c).edit().putLong("parts", temporary).commit();
         long id = -1;
@@ -287,7 +288,14 @@ final class Mms {
                 v.put("sub", Store.pack(subject));
                 v.put("sub_cs", 106);
             }
-            store(c, v, items, from, to, cc);
+            try {
+                store(c, v, items, from, to, cc);
+            } catch (RuntimeException e) {
+                // Nothing half stored, and the notice stays to try again.
+                Log.w("messages", "store", e);
+                failDownload(c, id);
+                return;
+            }
         }
         c.getContentResolver().delete(row, null, null);
         f.delete();
