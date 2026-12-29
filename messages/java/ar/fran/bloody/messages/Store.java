@@ -10,11 +10,13 @@ import android.net.Uri;
 import android.provider.BlockedNumberContract;
 import android.provider.ContactsContract;
 import android.provider.Telephony;
+import android.os.SystemClock;
 import android.util.Log;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -139,7 +141,13 @@ final class Store {
         return s.toString();
     }
 
+    private static volatile Set<String> own;
+    private static volatile long ownRead;
+
+    /** Kept for a moment: a list asks once for every conversation. */
     static Set<String> ownNumbers(Context c) {
+        Set<String> kept = own;
+        if (kept != null && SystemClock.uptimeMillis() - ownRead < 2000) return kept;
         Set<String> all = new LinkedHashSet<>();
         String typed = c.getSharedPreferences("settings", 0).getString("own", "");
         if (!typed.isEmpty()) all.add(typed);
@@ -153,6 +161,8 @@ final class Store {
                 Log.w("messages", e);
             }
         }
+        own = all;
+        ownRead = SystemClock.uptimeMillis();
         return all;
     }
 
@@ -172,6 +182,42 @@ final class Store {
 
     static void forgetContacts() {
         CONTACTS.clear();
+        tails = null;
+    }
+
+    /** The last seven digits of every number in the contacts, which is what the system matches a number by. */
+    private static volatile Set<String> tails;
+
+    /**
+     * False when no contact can have this number, known without asking: with hundreds of conversations, one question
+     * each to the contacts took seconds.
+     */
+    private static boolean mayBeKnown(Context c, String address) {
+        StringBuilder digits = digits(address);
+        if (digits.length() < 7) return true;
+        Set<String> all = tails;
+        if (all == null) {
+            try (Cursor q = query(c, ContactsContract.CommonDataKinds.Phone.CONTENT_URI, new String[]{"data1"},
+                    null, null, null)) {
+                if (q == null) return true;
+                all = new HashSet<>();
+                while (q.moveToNext()) {
+                    StringBuilder d = digits(q.getString(0));
+                    if (d.length() >= 7) all.add(d.substring(d.length() - 7));
+                }
+            }
+            tails = all;
+        }
+        return all.contains(digits.substring(digits.length() - 7));
+    }
+
+    private static StringBuilder digits(String s) {
+        StringBuilder out = new StringBuilder();
+        for (int i = 0; s != null && i < s.length(); i++) {
+            char ch = s.charAt(i);
+            if (ch >= '0' && ch <= '9') out.append(ch);
+        }
+        return out;
     }
 
     /** The contact of an address; its name is null when there is none. */
@@ -181,6 +227,10 @@ final class Store {
         if (!can(c, Manifest.permission.READ_CONTACTS) || address.isEmpty()) return NOBODY;
         Contact found = NOBODY;
         boolean email = address.indexOf('@') >= 0;
+        if (!email && !mayBeKnown(c, address)) {
+            CONTACTS.put(address, NOBODY);
+            return NOBODY;
+        }
         Uri uri = Uri.withAppendedPath(email ? ContactsContract.CommonDataKinds.Email.CONTENT_LOOKUP_URI
                 : ContactsContract.PhoneLookup.CONTENT_FILTER_URI, Uri.encode(address));
         String id = email ? ContactsContract.Data.CONTACT_ID : ContactsContract.PhoneLookup._ID;

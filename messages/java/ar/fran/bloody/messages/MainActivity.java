@@ -24,6 +24,8 @@ import android.widget.TextView;
 import ar.fran.bloody.Sheet;
 import ar.fran.bloody.Ui;
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.List;
 import java.util.Locale;
 
@@ -246,8 +248,11 @@ public final class MainActivity extends Screen {
         List<Row> all = new ArrayList<>();
         // Conversations with a matching name or number first.
         String low = wanted.toLowerCase(Locale.getDefault());
+        // Who is in each conversation, read once: asking again for every match is slow with many of them.
+        Map<Long, List<String>> people = new HashMap<>();
         for (Store.Thread t : Store.threads(this)) {
             if (mine != generation) return null;
+            people.put(t.id, t.addresses);
             Row r = new Row();
             r.thread = t.id;
             r.date = t.date;
@@ -261,8 +266,8 @@ public final class MainActivity extends Screen {
             Row r = new Row();
             r.thread = h.thread;
             r.date = h.date;
-            List<String> who = Store.recipients(this, h.thread);
-            r.addresses = who.isEmpty() ? java.util.Collections.singletonList(h.address) : who;
+            List<String> who = people.get(h.thread);
+            r.addresses = who == null || who.isEmpty() ? java.util.Collections.singletonList(h.address) : who;
             name(r);
             r.found = highlight(wanted, h.text);
             all.add(r);
