@@ -12,7 +12,7 @@
 - **Never trust the input.** A damaged file must give an error, not a trap. Bound recursion and sizes.
 - **Efficiency comes first**: processor, memory and battery, in every decision. A closed app costs nothing: no process kept alive, no polling, no timers off screen, no boot work beyond putting alarms back.
   - No service, wake lock or background work unless the feature is impossible without it; then the shortest one, with inexact system scheduling whenever exact time does not matter.
-  - Targets: APK under 1 MB; first frame under 300 ms on a current phone and 1 s on a 1 GB one; no more than 40 MB of memory of its own with everyday data. `tools/measure.sh` gives the numbers; put them in the pull request and in the "Measured" table of the app README, from a real phone.
+  - Targets: APK under 1 MB; first frame under 300 ms on a current phone and 1 s on a 1 GB one; no more than 40 MB of memory of its own with everyday data. `tools/measure.sh` gives the numbers; put them in the pull request and in the "Measured" table of the app README, from a real phone. Name the phone, and explain there that graphics memory grows with the screen (width × height × 4 bytes per image) and is not the weight of the app. Say which phones it has not been measured on.
   - Load late: nothing at startup that the first screen does not show. No work while drawing or binding rows; invalidate only what changed; stop listeners, players and sensors in `onStop`. 
   - Lists recycle their rows; pictures are decoded at the size they are shown; disk and long work go off the main thread, and results are dropped if the screen is gone.
 - **Ask for the smallest permission**, when it is needed, and keep working if the answer is no.
