@@ -1,0 +1,156 @@
+/// A PDF whose pages are JPEG pictures, stored as they are: nothing is encoded twice. The text around the pictures is
+/// written here, and Java streams each JPEG between two pieces, so only one is in memory at a time.
+namespace scanner
+
+priv const MAX_PAGES: u64 = 500
+
+priv fn close_piece(mut out: std.bytes.Bytes, piece: std.bytes.Bytes, mut offset: u64) {
+    put(mut out, piece.len().to_u32())
+    out.push_bytes(piece.view_of())
+    offset += piece.len()
+}
+
+priv fn number(mut piece: std.bytes.Bytes, v: u64) { piece.push_u64(v) }
+
+/// The object number `n` starts here.
+priv fn object(mut piece: std.bytes.Bytes, mut at: Vec<u64>, offset: u64, n: u64) {
+    at[n] = offset + piece.len()
+    number(mut piece, n)
+    piece.push_str(" 0 obj\n")
+}
+
+/// The sheet in points: A4 or Letter when it has their shape, and as long as A4 otherwise.
+pub fn sheet(w: u64, h: u64) -> (u64, u64) {
+    let long: u64 = std.num.max(w, h)
+    let short: u64 = std.num.min(w, h)
+    let ratio: f64 = long.to_f64() / short.to_f64()
+    let (l, s) = if std.f64.abs(ratio / 1.414213562 - 1.0) < 0.012 {
+        (842u64, 595u64)
+    } else if std.f64.abs(ratio / 1.294117647 - 1.0) < 0.012 {
+        (792u64, 612u64)
+    } else {
+        (842u64, std.num.max(std.f64.round(842.0 / ratio).to_u64(), 1u64))
+    }
+    if w >= h { (l, s) } else { (s, l) }
+}
+
+priv fn pdf(input: [u8], mut out: std.bytes.Bytes) fails { Error } {
+    let r = std.bytes.Reader.new(input)
+    let n: u64 = word(mut r)?.to_u64()
+    if n == 0 || n > MAX_PAGES || r.remaining() != n * 12 { fail .Bad }
+    let widths: Vec<u64> = []
+    let heights: Vec<u64> = []
+    let lengths: Vec<u64> = []
+    for _ in 0..n {
+        let w: u64 = word(mut r)?.to_u64()
+        let h: u64 = word(mut r)?.to_u64()
+        let size: u64 = word(mut r)?.to_u64()
+        if w == 0 || h == 0 || w > 20000 || h > 20000 || size == 0 { fail .Bad }
+        widths.push(w)
+        heights.push(h)
+        lengths.push(size)
+    }
+    // Objects: 1 catalog, 2 list of pages, then for each page: page, drawing and picture.
+    let objects: u64 = 2 + n * 3
+    let at: Vec<u64> = Vec.filled(objects + 1, 0u64)
+    let offset: u64 = 0
+    put(mut out, (n + 1).to_u32())
+    let piece = std.bytes.Bytes.new()
+    piece.push_str("%PDF-1.4\n%")
+    for _ in 0..4u64 { piece.push_byte(0xE2u8) }
+    piece.push_str("\n")
+    object(mut piece, mut at, offset, 1)
+    piece.push_str("<< /Type /Catalog /Pages 2 0 R >>\nendobj\n")
+    object(mut piece, mut at, offset, 2)
+    piece.push_str("<< /Type /Pages /Count ")
+    number(mut piece, n)
+    piece.push_str(" /Kids [")
+    for i in 0..n {
+        number(mut piece, 3 + i * 3)
+        piece.push_str(" 0 R ")
+    }
+    piece.push_str("] >>\nendobj\n")
+    for i in 0..n {
+        let page: u64 = 3 + i * 3
+        let (sw, sh) = sheet(widths[i], heights[i])
+        object(mut piece, mut at, offset, page)
+        piece.push_str("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ")
+        number(mut piece, sw)
+        piece.push_str(" ")
+        number(mut piece, sh)
+        piece.push_str("] /Resources << /XObject << /P ")
+        number(mut piece, page + 2)
+        piece.push_str(" 0 R >> >> /Contents ")
+        number(mut piece, page + 1)
+        piece.push_str(" 0 R >>\nendobj\n")
+        let draw = std.bytes.Bytes.new()
+        draw.push_str("q ")
+        number(mut draw, sw)
+        draw.push_str(" 0 0 ")
+        number(mut draw, sh)
+        draw.push_str(" 0 0 cm /P Do Q\n")
+        object(mut piece, mut at, offset, page + 1)
+        piece.push_str("<< /Length ")
+        number(mut piece, draw.len())
+        piece.push_str(" >>\nstream\n")
+        piece.push_bytes(draw.view_of())
+        piece.push_str("endstream\nendobj\n")
+        object(mut piece, mut at, offset, page + 2)
+        piece.push_str("<< /Type /XObject /Subtype /Image /Width ")
+        number(mut piece, widths[i])
+        piece.push_str(" /Height ")
+        number(mut piece, heights[i])
+        piece.push_str(" /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ")
+        number(mut piece, lengths[i])
+        piece.push_str(" >>\nstream\n")
+        close_piece(mut out, piece, mut offset)
+        // The picture goes here.
+        offset += lengths[i]
+        piece.clear()
+        piece.push_str("\nendstream\nendobj\n")
+    }
+    let table: u64 = offset + piece.len()
+    piece.push_str("xref\n0 ")
+    number(mut piece, objects + 1)
+    piece.push_str("\n0000000000 65535 f \n")
+    for i in 1..objects + 1 {
+        let v: u64 = at[i]
+        let place: u64 = 1000000000
+        while place > 0 {
+            piece.push_byte('0' + (v / place % 10).to_u8())
+            place /= 10
+        }
+        piece.push_str(" 00000 n \n")
+    }
+    piece.push_str("trailer\n<< /Size ")
+    number(mut piece, objects + 1)
+    piece.push_str(" /Root 1 0 R >>\nstartxref\n")
+    number(mut piece, table)
+    piece.push_str("\n%%EOF\n")
+    close_piece(mut out, piece, mut offset)
+}
+
+/// Turns what was typed into a name of a file: no separators or control characters, and not too long.
+priv fn file_name(input: [u8], mut out: std.bytes.Bytes) fails { Error } {
+    if input.len() > 4096 { fail .Bad }
+    let b = std.bytes.Bytes.new()
+    b.push_bytes(input)
+    let text: str = try { b.to_str()? } catch { _ => fail .Bad }
+    let clean = std.bytes.Bytes.new()
+    for i in 0..text.len() {
+        let c: u8 = text.byte(i)
+        if c < 32 || c == 127 || c == '/' || c == '\\' || c == ':' || c == '*' || c == '?' || c == '"' || c == '<' || c == '>' || c == '|' {
+            clean.push_byte(' ')
+        } else {
+            clean.push_byte(c)
+        }
+    }
+    let s: str = (try { clean.to_str()? } catch { _ => fail .Bad }).trim().clone()
+    let from: u64 = 0
+    while from < s.len() && (s.byte(from) == '.' || s.byte(from) == ' ') { from += 1 }
+    let end: u64 = std.num.min(s.len(), from + 100)
+    while end > from && !s.is_char_boundary(end) { end -= 1 }
+    while end > from && (s.byte(end - 1) == '.' || s.byte(end - 1) == ' ') { end -= 1 }
+    if end <= from { fail .None }
+    for i in from..end { out.push_byte(s.byte(i)) }
+}

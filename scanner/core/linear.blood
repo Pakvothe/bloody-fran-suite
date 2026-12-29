@@ -1,0 +1,418 @@
+/// Barcodes: EAN-13, EAN-8, UPC-A, Code 128 and Code 39. Lines are drawn across the picture at several angles; each
+/// is turned into the widths of its bars and spaces, and a code is accepted when two lines read the same.
+namespace scanner
+
+priv const EAN13: u8 = 1
+priv const EAN8: u8 = 2
+priv const UPCA: u8 = 3
+priv const CODE128: u8 = 4
+priv const CODE39: u8 = 5
+
+// Widths of space, bar, space, bar of each digit on the left side (odd parity).
+priv const DIGITS: [u8; 40] = [3,2,1,1, 2,2,2,1, 2,1,2,2, 1,4,1,1, 1,1,3,2, 1,2,3,1, 1,1,1,4, 1,3,1,2, 1,2,1,3, 3,1,1,2]
+// Which of the six left digits use even parity, one bit each, by the first digit.
+priv const PARITY: [u8; 10] = [0, 11, 13, 14, 19, 25, 28, 21, 22, 26]
+// Code 128: the widths of the six bars and spaces of the symbols 0 to 105.
+priv const C128: str = "212222222122222221121223121322131222122213122312132212221213221312231212112232122132122231113222123122123221223211221132221231213212223112312131311222321122321221312212322112322211212123212321232121111323131123131321112313132113132311211313231113231311112133112331132131113123113321133121313121211331231131213113213311213131311123311321331121312113312311332111314111221411431111111224111422121124121421141122141221112214112412122114122411142112142211241211221114413111241112134111111242121142121241114212124112124211411212421112421211212141214121412121111143111341131141114113114311411113411311113141114131311141411131211412211214211232"
+priv const C39_SET: str = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ-. $$/+%*"
+// Nine bars and spaces, one bit for each that is wide.
+priv const C39: [u16; 44] = [
+    0x034, 0x121, 0x061, 0x160, 0x031, 0x130, 0x070, 0x025, 0x124, 0x064, 0x109, 0x049, 0x148, 0x019, 0x118, 0x058
+    0x00D, 0x10C, 0x04C, 0x01C, 0x103, 0x043, 0x142, 0x013, 0x112, 0x052, 0x007, 0x106, 0x046, 0x016, 0x181, 0x0C1
+    0x1C0, 0x091, 0x190, 0x0D0, 0x085, 0x184, 0x0C4, 0x0A8, 0x0A2, 0x08A, 0x02A, 0x094
+]
+
+/// How different runs are from a pattern, per module; large when any run is far off.
+priv fn unlike(runs: [f32], pattern: [u8], modules: f32) -> f32 {
+    let total: f32 = 0.0
+    for r in runs { total += r }
+    if total <= 0.0 { return 100.0 }
+    let unit: f32 = total / modules
+    let sum: f32 = 0.0
+    for i in 0..pattern.len() {
+        let off: f32 = std.f32.abs(runs[i] / unit - pattern[i].to_f32())
+        if off > 0.8 { return 100.0 }
+        sum += off
+    }
+    sum
+}
+
+/// The digit of four runs, and whether it is an even parity one (its widths backwards).
+priv fn digit(runs: [f32], even_too: bool) -> Option<(u8, bool)> {
+    let best: f32 = 1.6
+    let found: u8 = 0
+    let even: bool = false
+    let back: [f32; 4] = [runs[3], runs[2], runs[1], runs[0]]
+    let turns: u64 = if even_too { 2 } else { 1 }
+    for k in 0..turns {
+        for d in 0..10u64 {
+            let pattern: [u8] = DIGITS[d * 4..d * 4 + 4]
+            let u: f32 = if k == 0 { unlike(runs, pattern, 7.0) } else { unlike(back[0..4], pattern, 7.0) }
+            if u < best {
+                best = u
+                found = d.to_u8()
+                even = k == 1
+            }
+        }
+    }
+    if best >= 1.6 { return .None }
+    .Some((found, even))
+}
+
+priv fn guard(runs: [f32], unit: f32) -> bool {
+    for r in runs {
+        if r < unit * 0.3 || r > unit * 2.0 { return false }
+    }
+    true
+}
+
+priv fn checksum_ok(digits: Vec<u8>) -> bool {
+    let sum: u32 = 0
+    let n: u64 = digits.len()
+    for i in 0..n {
+        let weight: u32 = if (n - 1 - i) % 2 == 1 { 3 } else { 1 }
+        sum += digits[i].to_u32() * weight
+    }
+    sum % 10 == 0
+}
+
+/// `runs` starts at a dark bar. Returns the format and the text.
+priv fn ean(runs: [f32], half: u64) -> Option<(u8, str)> {
+    let need: u64 = 3 + half * 4 + 5 + half * 4 + 3
+    if runs.len() < need { return .None }
+    let total: f32 = 0.0
+    for i in 0..need { total += runs[i] }
+    let unit: f32 = total / (if half == 6 { 95.0f32 } else { 67.0f32 })
+    if !guard(runs[0..3], unit) || !guard(runs[need - 3..need], unit) || !guard(runs[3 + half * 4..3 + half * 4 + 5], unit) { return .None }
+    let digits: Vec<u8> = []
+    let parity: u8 = 0
+    for i in 0..half {
+        let at: u64 = 3 + i * 4
+        let .Some(d) = digit(runs[at..at + 4], half == 6) else { return .None }
+        digits.push(d.0)
+        if d.1 { parity |= 1u8 << (5 - i).to_u8() }
+    }
+    for i in 0..half {
+        let at: u64 = 3 + half * 4 + 5 + i * 4
+        let .Some(d) = digit(runs[at..at + 4], false) else { return .None }
+        digits.push(d.0)
+    }
+    let format: u8 = EAN8
+    if half == 6 {
+        let first: u8 = 10
+        for d in 0..10u64 {
+            if PARITY[d] == parity { first = d.to_u8() }
+        }
+        if first == 10 { return .None }
+        let whole: Vec<u8> = [first]
+        for d in digits { whole.push(d) }
+        digits = move whole
+        format = if first == 0 { UPCA } else { EAN13 }
+    }
+    if !checksum_ok(digits) { return .None }
+    let text = std.bytes.Bytes.new()
+    for i in 0..digits.len() {
+        if format == UPCA && i == 0 { continue }
+        text.push_byte('0' + digits[i])
+    }
+    .Some((format, try { text.to_str()? } catch { _ => "" }))
+}
+
+priv fn symbol128(runs: [f32]) -> Option<u32> {
+    let best: f32 = 1.8
+    let found: u32 = 200
+    let total: f32 = 0.0
+    for r in runs { total += r }
+    if total <= 0.0 { return .None }
+    let unit: f32 = total / 11.0
+    let w: [f32; 6] = [runs[0] / unit, runs[1] / unit, runs[2] / unit, runs[3] / unit, runs[4] / unit, runs[5] / unit]
+    for s in 0..106u64 {
+        let sum: f32 = 0.0
+        for i in 0..6u64 {
+            let off: f32 = std.f32.abs(w[i] - (C128.byte(s * 6 + i) - '0').to_f32())
+            sum += off
+            if off > 0.75 {
+                sum = 100.0
+                break
+            }
+        }
+        if sum < best {
+            best = sum
+            found = s.to_u32()
+        }
+    }
+    if found > 105 { return .None }
+    .Some(found)
+}
+
+priv fn code128(runs: [f32]) -> Option<(u8, str)> {
+    if runs.len() < 6 + 6 + 7 { return .None }
+    let .Some(start) = symbol128(runs[0..6]) else { return .None }
+    if start < 103 { return .None }
+    let values: Vec<u32> = [start]
+    let at: u64 = 6
+    let stopped: bool = false
+    let stop: [u8; 7] = [2, 3, 3, 1, 1, 1, 2]
+    while at + 6 <= runs.len() && values.len() < 90 {
+        if at + 7 <= runs.len() && unlike(runs[at..at + 7], stop[0..7], 13.0) < 1.8 {
+            stopped = true
+            break
+        }
+        let .Some(v) = symbol128(runs[at..at + 6]) else { return .None }
+        values.push(v)
+        at += 6
+    }
+    if !stopped || values.len() < 3 { return .None }
+    let last: u64 = values.len() - 1
+    let sum: u32 = start
+    for i in 1..last { sum = (sum + values[i] * i.to_u32()) % 103 }
+    if sum % 103 != values[last] { return .None }
+    let text = std.bytes.Bytes.new()
+    // 0 is set A, 1 set B, 2 set C.
+    let set: u32 = start - 103
+    let shifted: bool = false
+    for i in 1..last {
+        let v: u32 = values[i]
+        let now: u32 = if shifted { 1 - set } else { set }
+        shifted = false
+        if now == 2 {
+            if v < 100 {
+                text.push_byte('0' + (v / 10).to_u8())
+                text.push_byte('0' + (v % 10).to_u8())
+            } else if v == 100 {
+                set = 1
+            } else if v == 101 {
+                set = 0
+            }
+        } else if v < 96 {
+            let c: u8 = if now == 1 { (v + 32).to_u8() } else if v < 64 { (v + 32).to_u8() } else { (v - 64).to_u8() }
+            text.push_byte(c)
+        } else if v == 98 && set < 2 {
+            shifted = true
+        } else if v == 99 {
+            set = 2
+        } else if v == 100 && now == 0 {
+            set = 1
+        } else if v == 101 && now == 1 {
+            set = 0
+        }
+    }
+    if text.is_empty() { return .None }
+    for i in 0..text.len() {
+        if text.byte(i) >= 128 { return .None }
+    }
+    .Some((CODE128, try { text.to_str()? } catch { _ => "" }))
+}
+
+/// One character of Code 39: the three widest of its nine runs are the wide ones.
+priv fn char39(runs: [f32]) -> Option<u64> {
+    let order: [f32; 9] = [runs[0], runs[1], runs[2], runs[3], runs[4], runs[5], runs[6], runs[7], runs[8]]
+    for i in 1..9u64 {
+        let k: u64 = i
+        while k > 0 && order[k] > order[k - 1] {
+            let t: f32 = order[k]
+            order[k] = order[k - 1]
+            order[k - 1] = t
+            k -= 1
+        }
+    }
+    let wide: f32 = order[2]
+    let narrow: f32 = order[3]
+    if wide < narrow * 1.35 || order[0] > order[8] * 6.0 { return .None }
+    let cut: f32 = (wide + narrow) / 2.0
+    let bits: u16 = 0
+    for i in 0..9u64 {
+        bits <<= 1
+        if runs[i] > cut { bits |= 1 }
+    }
+    for c in 0..44u64 {
+        if C39[c] == bits { return .Some(c) }
+    }
+    .None
+}
+
+priv fn code39(runs: [f32]) -> Option<(u8, str)> {
+    if runs.len() < 29 { return .None }
+    let .Some(start) = char39(runs[0..9]) else { return .None }
+    if start != 43 { return .None }
+    let text = std.bytes.Bytes.new()
+    let at: u64 = 10
+    while at + 9 <= runs.len() && text.len() < 80 {
+        let .Some(c) = char39(runs[at..at + 9]) else { return .None }
+        if c == 43 {
+            // A quiet zone must follow, or this is the middle of something else.
+            let width: f32 = 0.0
+            for i in at..at + 9 { width += runs[i] }
+            if at + 9 < runs.len() && runs[at + 9] < width * 0.4 { return .None }
+            if text.is_empty() { return .None }
+            return .Some((CODE39, try { text.to_str()? } catch { _ => "" }))
+        }
+        text.push_byte(C39_SET.byte(c))
+        at += 10
+    }
+    .None
+}
+
+/// The widths of the runs along a line of gray values, starting with a light one. Edges fall between pixels where
+/// the value crosses the threshold around it.
+priv fn widths(line: Vec<u8>, mut runs: Vec<f32>) {
+    runs.clear()
+    let n: u64 = line.len()
+    if n < 40 { return }
+    // Lowest and highest of each stretch of 16, to set the threshold from the three stretches around each value.
+    let chunks: u64 = (n + 15) / 16
+    let lo: Vec<u8> = Vec.filled(chunks, 255u8)
+    let hi: Vec<u8> = Vec.filled(chunks, 0u8)
+    for i in 0..n {
+        let c: u64 = i / 16
+        lo[c] = std.num.min(lo[c], line[i])
+        hi[c] = std.num.max(hi[c], line[i])
+    }
+    let dark: bool = false
+    let from: f32 = 0.0
+    let before: f32 = 0.0
+    for i in 0..n {
+        let c: u64 = i / 16
+        let low: u8 = 255
+        let high: u8 = 0
+        for k in std.num.max(c, 1u64) - 1..std.num.min(c + 2, chunks) {
+            low = std.num.min(low, lo[k])
+            high = std.num.max(high, hi[k])
+        }
+        let cut: f32 = if high - low < 40 { low.to_f32() - 1.0 } else { (low.to_f32() + high.to_f32()) / 2.0 }
+        let diff: f32 = line[i].to_f32() - cut
+        if (diff < 0.0) != dark {
+            let back: f32 = if i > 0 && std.f32.abs(diff - before) > 0.001 { std.f32.clamp(diff / (diff - before), 0.0, 1.0) } else { 0.0 }
+            let edge: f32 = i.to_f32() - back
+            runs.push(edge - from)
+            from = edge
+            dark = !dark
+            if runs.len() > 600 { return }
+        }
+        before = diff
+    }
+    runs.push(n.to_f32() - from)
+}
+
+/// Every code starting at any bar of the runs.
+priv fn code_in(runs: Vec<f32>) -> Option<(u8, str)> {
+    let at: u64 = 1
+    while at + 25 < runs.len() {
+        let quiet: f32 = runs[at - 1]
+        // A code is preceded by blank paper, several modules wide.
+        if quiet > runs[at] * 2.5 || at == 1 {
+            let rest: [f32] = runs[at..runs.len()]
+            if ean(rest, 6) is .Some(r) { return .Some(r) }
+            if code128(rest) is .Some(r) { return .Some(r) }
+            if ean(rest, 4) is .Some(r) { return .Some(r) }
+            if code39(rest) is .Some(r) { return .Some(r) }
+        }
+        at += 2
+    }
+    .None
+}
+
+/// Gray values along a line through (cx, cy) in direction (dx, dy), each the mean of three across the line.
+priv fn profile(px: [u8], w: i64, h: i64, cx: f64, cy: f64, dx: f64, dy: f64, mut line: Vec<u8>) {
+    line.clear()
+    let reach: i64 = std.f64.hypot(w.to_f64(), h.to_f64()).to_i64() / 2 + 1
+    let fw: f64 = w.to_f64() - 2.0
+    let fh: f64 = h.to_f64() - 2.0
+    for t in 0 - reach..reach + 1 {
+        let x: f64 = cx + dx * t.to_f64()
+        let y: f64 = cy + dy * t.to_f64()
+        if x < 1.0 || y < 1.0 || x >= fw || y >= fh { continue }
+        let sum: u32 = 0
+        for o in 0..3u64 {
+            let off: f64 = (o.to_f64() - 1.0)
+            let sx: f64 = x - dy * off
+            let sy: f64 = y + dx * off
+            let ix: i64 = sx.to_i64()
+            let iy: i64 = sy.to_i64()
+            let fx: f64 = sx - ix.to_f64()
+            let fy: f64 = sy - iy.to_f64()
+            let i: u64 = (iy * w + ix).to_u64()
+            let j: u64 = i + w.to_u64()
+            let top: f64 = px[i].to_f64() * (1.0 - fx) + px[i + 1].to_f64() * fx
+            let low: f64 = px[j].to_f64() * (1.0 - fx) + px[j + 1].to_f64() * fx
+            sum += (top * (1.0 - fy) + low * fy).to_u32()
+        }
+        line.push((sum / 3).to_u8())
+    }
+}
+
+/// A barcode anywhere in the picture.
+fn read_bars(px: [u8], w: i64, h: i64, mut out: std.bytes.Bytes) -> bool {
+    // A line must cross every bar: the angles are close enough for a code three times as wide as it is tall.
+    let angles: [f64; 12] = [0.0, 90.0, 0.0 - 13.0, 13.0, 0.0 - 28.0, 28.0, 45.0, 0.0 - 45.0, 62.0, 0.0 - 62.0, 77.0, 0.0 - 77.0]
+    let seen: Vec<str> = []
+    let formats: Vec<u8> = []
+    let counts: Vec<u32> = []
+    let line: Vec<u8> = Vec.with_capacity(4096u64)
+    let runs: Vec<f32> = Vec.with_capacity(640u64)
+    for a in angles {
+        let dx: f64 = std.f64.cos(a * std.f64.PI / 180.0)
+        let dy: f64 = std.f64.sin(a * std.f64.PI / 180.0)
+        for k in 0..31u64 {
+            // From the middle outwards: that is where a code is held.
+            let off: i64 = if k % 2 == 0 { (k / 2).to_i64() } else { 0 - ((k + 1) / 2).to_i64() }
+            let shift: f64 = off.to_f64() * std.num.min(w, h).to_f64() / 38.0
+            profile(px, w, h, w.to_f64() / 2.0 - dy * shift, h.to_f64() / 2.0 + dx * shift, dx, dy, mut line)
+            widths(line, mut runs)
+            for back in 0..2u64 {
+                if back == 1 {
+                    // The same line from its other end, starting with its blank side again.
+                    if runs.len() % 2 == 0 { runs.push(0.0f32) }
+                    let n: u64 = runs.len()
+                    for i in 0..n / 2 {
+                        let t: f32 = runs[i]
+                        runs[i] = runs[n - 1 - i]
+                        runs[n - 1 - i] = t
+                    }
+                }
+                if code_in(runs) is .Some(r) {
+                    let found: bool = false
+                    for i in 0..seen.len() {
+                        if formats[i] == r.0 && seen[i] == r.1 {
+                            counts[i] += 1
+                            found = true
+                            // Code 39 has no check digit: ask for more.
+                            if counts[i] >= (if r.0 == CODE39 { 3u32 } else { 2u32 }) {
+                                out.push_byte(r.0)
+                                out.push_byte(0u8)
+                                out.push_byte(0u8)
+                                out.push_byte(0u8)
+                                put(mut out, 26)
+                                put(mut out, r.1.len().to_u32())
+                                out.push_str(r.1)
+                                return true
+                            }
+                            break
+                        }
+                    }
+                    if !found && seen.len() < 64 {
+                        formats.push(r.0)
+                        counts.push(1u32)
+                        seen.push(r.1.clone())
+                    }
+                }
+            }
+        }
+    }
+    false
+}
+
+/// Every way, for a picture that is looked at once.
+fn read_code(px: [u8], w: i64, h: i64, mut out: std.bytes.Bytes) fails { Error } {
+    for way in 0..4u32 {
+        if read_qr(px, w, h, way, mut out) { return }
+    }
+    if !read_bars(px, w, h, mut out) { fail .None }
+}
+
+/// One way per camera frame, so that each is cheap: the usual one every other time.
+fn read_frame(px: [u8], w: i64, h: i64, turn: u32, mut out: std.bytes.Bytes) fails { Error } {
+    let ways: [u32; 8] = [0, 1, 0, 2, 0, 1, 0, 3]
+    if read_qr(px, w, h, ways[(turn % 8).to_u64()], mut out) { return }
+    if !read_bars(px, w, h, mut out) { fail .None }
+}
