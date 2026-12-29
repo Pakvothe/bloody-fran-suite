@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Written by tools/icons.py -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <path android:fillColor="#FFFFFF" android:fillAlpha="0.5" android:pathData="M41,61a11.5,11.5 0,0 1,-1.5 -22.9a16,16 0,0 1,30.6 2.2a10.5,10.5 0,0 1,-2.1 20.7Z" />
+    <path android:strokeColor="#FFFFFF" android:pathData="M43,68l-2.5,6M55.5,68l-2.5,6M68,68l-2.5,6" android:strokeWidth="5.5" android:strokeLineCap="round" android:strokeLineJoin="round" />
+</vector>
