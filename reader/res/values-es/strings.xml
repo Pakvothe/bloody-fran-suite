@@ -68,6 +68,7 @@
     <string name="night_pdf">Invertir la página</string>
     <string name="on">Sí</string>
     <string name="off">No</string>
+    <string name="auto">Auto</string>
     <plurals name="matches">
         <item quantity="one">%d resultado</item>
         <item quantity="other">%d resultados</item>

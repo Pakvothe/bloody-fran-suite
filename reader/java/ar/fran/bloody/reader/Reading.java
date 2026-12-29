@@ -199,9 +199,16 @@ public abstract class Reading extends BloodyActivity {
         bottom.addView(back, l);
         LinearLayout actions = new LinearLayout(this);
         actions.setPadding(dp(16), 0, dp(16), dp(16));
-        actions.addView(action(R.drawable.ic_contents, R.string.contents, this::openContents), new LinearLayout.LayoutParams(0, -2, 1));
-        LinearLayout.LayoutParams second = new LinearLayout.LayoutParams(0, -2, 1);
-        second.setMarginStart(dp(12));
+        // Large letters on a narrow screen: one button above the other, so that no word is broken.
+        Configuration shape = getResources().getConfiguration();
+        boolean stacked = shape.fontScale > 1.3f && shape.screenWidthDp < 520;
+        if (stacked) actions.setOrientation(LinearLayout.VERTICAL);
+        int wide = stacked ? -1 : 0;
+        float share = stacked ? 0 : 1;
+        actions.addView(action(R.drawable.ic_contents, R.string.contents, this::openContents), new LinearLayout.LayoutParams(wide, -2, share));
+        LinearLayout.LayoutParams second = new LinearLayout.LayoutParams(wide, -2, share);
+        if (stacked) second.topMargin = dp(8);
+        else second.setMarginStart(dp(12));
         actions.addView(action(R.drawable.b_search, R.string.search, this::openSearch), second);
         bottom.addView(actions);
         FrameLayout.LayoutParams under = new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
@@ -600,7 +607,7 @@ public abstract class Reading extends BloodyActivity {
 
     final void commonSettings(Sheet s) {
         s.view(label(R.string.page_color));
-        CharSequence[] colorNames = {getString(R.string.b_auto), getString(R.string.b_light), getString(R.string.sepia), getString(R.string.b_dark)};
+        CharSequence[] colorNames = {getString(R.string.auto), getString(R.string.b_light), getString(R.string.sepia), getString(R.string.b_dark)};
         s.view(Ui.segments(this, colorNames, prefs.page(), i -> {
             prefs.set("page", i);
             applyColors();
