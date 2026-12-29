@@ -1,0 +1,807 @@
+/// Logic of Bloody Music: how the library is ordered and grouped, which folders are books, search, the play queue,
+/// seeking through the chapters of a book, times and M3U playlists. Pure: Java passes the data in.
+///
+/// Numbers are little-endian u32; a `text` is a u16 length and UTF-8 bytes. Errors: -1 bad input, -5 output too small.
+///
+/// op 0 index   nsongs nmarks, marks `isBook(u8) folder`, songs `track albumId flags folder file title artist album`
+///              -> songs (count, positions by title), then albums, artists, folders and books, each a count of groups
+///              `key name count positions`. Songs of books appear only in books. `track` is 1000 * disc + track.
+/// op 1 search  query count texts -> count positions of the texts holding every word of the query
+/// op 2 queue   action a b shuffled seed(u64) count current ranks -> count current, `from rank` per entry
+///              (`from` is the old position, or 0x80000000 + k for the k-th new one). Actions: 0 shuffle, 1 unshuffle,
+///              2 play `b` new ones next, 3 add `b` new ones at the end, 4 remove `a`, 5 move `a` to `b`
+/// op 3 step    count current repeat(0 off, 1 all, 2 one) forward(0|1) ended(0|1) -> position, or 0xFFFFFFFF to stop
+/// op 4 seek    count current position delta(i32), durations in ms -> chapter position elapsed(u64) total(u64)
+/// op 5 times   durations in ms -> `m:ss` or `h:mm:ss`, one per line
+/// op 6 export  count, `duration artist title path` -> M3U text
+/// op 7 import  length(u32) M3U-bytes count library-paths -> count positions, missing
+/// op 8 order   count names -> positions sorted by name
+namespace music
+
+pub enum Error { Bad }
+
+priv const MAX_ITEMS: u64 = 200000
+priv const NEW: u32 = 0x80000000
+priv const NONE: u32 = 0xFFFFFFFF
+priv const FLAG_M4B: u32 = 1
+
+priv fn word(mut r: std.bytes.Reader) -> u32 fails { Error } {
+    let .Some(v) = r.u32_le() else { fail .Bad }
+    v
+}
+
+priv fn long(mut r: std.bytes.Reader) -> u64 fails { Error } {
+    let .Some(v) = r.u64_le() else { fail .Bad }
+    v
+}
+
+/// A count of records of at least `size` bytes, which must all be there.
+priv fn count(mut r: std.bytes.Reader, size: u64) -> u64 fails { Error } {
+    let n: u64 = word(mut r)?.to_u64()
+    if n > MAX_ITEMS || n * size > r.remaining() { fail .Bad }
+    n
+}
+
+priv fn string(mut r: std.bytes.Reader, n: u64) -> str fails { Error } {
+    let .Some(b) = r.take(n) else { fail .Bad }
+    let out: str = std.text.from_utf8_slice(b) catch { _ => fail .Bad }
+    out
+}
+
+priv fn text(mut r: std.bytes.Reader) -> str fails { Error } {
+    let .Some(n) = r.u16_le() else { fail .Bad }
+    string(mut r, n.to_u64())?
+}
+
+priv fn put(mut out: std.bytes.Bytes, v: u64) { out.push_u32_le(v.to_u32()) }
+
+priv fn put_text(mut out: std.bytes.Bytes, s: str) {
+    let n: u64 = std.num.min(s.len(), 65535)
+    out.push_u16_le(n.to_u16())
+    for i in 0..n { out.push_byte(s.byte(i)) }
+}
+
+priv fn put_all(mut out: std.bytes.Bytes, list: [u64]) {
+    put(mut out, list.len())
+    for i in 0..list.len() { put(mut out, list[i]) }
+}
+
+// Text
+
+/// Lower case without accents; 0 drops a combining mark.
+priv fn fold(c: u32) -> u32 {
+    if c < 128 { return if c >= 'A' && c <= 'Z' { c + 32 } else { c } }
+    if c >= 0x300 && c <= 0x36F { return 0 }
+    if c >= 0xC0 && c <= 0xFF {
+        if c == 0xD7 || c == 0xF7 || c == 0xDF { return c }
+        let l: u32 = if c < 0xE0 { c + 32 } else if c == 0xFF { 'y' } else { c }
+        if l >= 0xE0 && l <= 0xE5 { return 'a' }
+        if l == 0xE7 { return 'c' }
+        if l >= 0xE8 && l <= 0xEB { return 'e' }
+        if l >= 0xEC && l <= 0xEF { return 'i' }
+        if l == 0xF1 { return 'n' }
+        if (l >= 0xF2 && l <= 0xF6) || l == 0xF8 { return 'o' }
+        if l >= 0xF9 && l <= 0xFC { return 'u' }
+        if l == 0xFD { return 'y' }
+        return l
+    }
+    if c >= 0x100 && c <= 0x17F { return latin_extended(c) }
+    if c >= 0x391 && c <= 0x3A9 { return c + 32 }
+    if c >= 0x410 && c <= 0x42F { return c + 32 }
+    if c >= 0x400 && c <= 0x40F { return c + 80 }
+    c
+}
+
+priv fn latin_extended(c: u32) -> u32 {
+    if c <= 0x105 { return 'a' }
+    if c <= 0x10D { return 'c' }
+    if c <= 0x111 { return 'd' }
+    if c <= 0x11B { return 'e' }
+    if c <= 0x123 { return 'g' }
+    if c <= 0x127 { return 'h' }
+    if c <= 0x131 { return 'i' }
+    if c <= 0x133 { return 0x133 }
+    if c <= 0x135 { return 'j' }
+    if c <= 0x138 { return 'k' }
+    if c <= 0x142 { return 'l' }
+    if c <= 0x14B { return 'n' }
+    if c <= 0x151 { return 'o' }
+    if c <= 0x153 { return 0x153 }
+    if c <= 0x159 { return 'r' }
+    if c <= 0x161 { return 's' }
+    if c <= 0x167 { return 't' }
+    if c <= 0x173 { return 'u' }
+    if c <= 0x175 { return 'w' }
+    if c <= 0x178 { return 'y' }
+    if c <= 0x17E { return 'z' }
+    's'
+}
+
+priv fn folded(s: str) -> std.bytes.Bytes {
+    let out = std.bytes.Bytes.with_capacity(s.len())
+    for c in s.chars() {
+        let f: u32 = fold(c)
+        if f == 0 { continue }
+        if f < 128 {
+            out.push_byte(f.to_u8())
+        } else {
+            let one: str = ""
+            std.text.push_scalar(mut one, f)
+            out.push_str(one)
+        }
+    }
+    out
+}
+
+priv fn is_digit(b: u8) -> bool { b >= '0' && b <= '9' }
+
+/// A key whose byte order is the natural order: a run of digits is written as its length and then its digits.
+priv fn natural(name: [u8]) -> std.bytes.Bytes {
+    let out = std.bytes.Bytes.with_capacity(name.len() + 4)
+    let at: u64 = 0
+    while at < name.len() {
+        if !is_digit(name[at]) {
+            // The separator of folders sorts before any character, so a folder stays with what is inside it.
+            out.push_byte(if name[at] == '/' { 1 } else { name[at] })
+            at += 1
+            continue
+        }
+        let end: u64 = at
+        while end < name.len() && is_digit(name[end]) { end += 1 }
+        while at < end && name[at] == '0' { at += 1 }
+        let n: u64 = std.num.min(end - at, 65535)
+        out.push_byte('0')
+        out.push_u16_be(n.to_u16())
+        out.push_bytes(name[at..end])
+        at = end
+    }
+    out
+}
+
+/// The sort key of a title or a name: no case, accents, leading article or punctuation.
+priv fn key(s: str) -> std.bytes.Bytes {
+    let plain = folded(s)
+    let b: [u8] = plain.view_of()
+    let from: u64 = 0
+    while from < b.len() && b[from] < 128 && !is_digit(b[from]) && !(b[from] >= 'a' && b[from] <= 'z') { from += 1 }
+    // A name of signs only keeps them.
+    if from == b.len() { from = 0 }
+    let space: u64 = std.bytes.find_byte(b, from, b.len(), ' ')
+    let n: u64 = if space < b.len() { space - from } else { 0 }
+    let article: bool = if n == 1 {
+        b[from] == 'o' || b[from] == 'a'
+    } else if n == 2 {
+        (b[from] == 'e' && b[from + 1] == 'l') || (b[from] == 'l' && (b[from + 1] == 'a' || b[from + 1] == 'o')) || (b[from] == 'o' && b[from + 1] == 's') || (b[from] == 'a' && b[from + 1] == 's')
+    } else if n == 3 {
+        (b[from] == 't' && b[from + 1] == 'h' && b[from + 2] == 'e') || (b[from] == 'l' && (b[from + 1] == 'o' || b[from + 1] == 'a') && b[from + 2] == 's')
+    } else {
+        false
+    }
+    if article && space + 1 < b.len() { from = space + 1 }
+    natural(b[from..b.len()])
+}
+
+priv fn path_key(s: str) -> std.bytes.Bytes {
+    let plain = folded(s)
+    natural(plain.view_of())
+}
+
+priv fn by(a: u64, b: u64) -> std.Ordering {
+    if a < b { .Less } else if a > b { .Greater } else { .Equal }
+}
+
+// Library
+
+priv struct Song {
+    track: u64
+    m4b: bool
+    album_id: u32
+    folder: str
+    file: str
+    title: str
+    artist: str
+    album: str
+}
+
+priv struct Mark {
+    book: bool
+    folder: str
+}
+
+priv struct Group {
+    key: str
+    name: str
+    sort: std.bytes.Bytes
+    songs: Vec<u64>
+}
+
+/// The folder without the card it is on: `1234-ABCD:Music/` is `Music/`.
+priv fn without_volume(folder: str) -> str {
+    let at: u64 = folder.find(":") catch { _ => return folder.clone() }
+    folder[at + 1..folder.len()].clone()
+}
+
+/// The mark on the closest folder above decides; without one, `Audiobooks/` and `.m4b` files are books.
+priv fn is_book(s: Song, marks: Vec<Mark>) -> bool {
+    let best: u64 = 0
+    let answer: bool = false
+    let marked: bool = false
+    for m in marks {
+        if s.folder.starts_with(m.folder) && m.folder.len() >= best {
+            best = m.folder.len()
+            answer = m.book
+            marked = true
+        }
+    }
+    if marked { return answer }
+    if s.m4b { return true }
+    let path = folded(without_volume(s.folder))
+    let b: [u8] = path.view_of()
+    let want: str = "audiobooks/"
+    if b.len() < want.len() { return false }
+    for i in 0..want.len() {
+        if b[i] != want.byte(i) { return false }
+    }
+    true
+}
+
+/// `cd 2`, `disc1`, `parte-3`: a folder that is only a piece of its book.
+priv fn is_disc(name: str) -> bool {
+    let plain = folded(name)
+    let b: [u8] = plain.view_of()
+    let at: u64 = 0
+    while at < b.len() && b[at] >= 'a' && b[at] <= 'z' { at += 1 }
+    let word: str = std.text.from_utf8_slice(b[0..at]) catch { _ => return false }
+    if word != "cd" && word != "disc" && word != "disk" && word != "disco" && word != "part" && word != "parte" { return false }
+    while at < b.len() && (b[at] == ' ' || b[at] == '_' || b[at] == '-' || b[at] == '.') { at += 1 }
+    if at == b.len() { return false }
+    while at < b.len() && is_digit(b[at]) { at += 1 }
+    at == b.len()
+}
+
+/// Where the last folder of `a/b/c/` starts and ends.
+priv fn last_folder(folder: str) -> (u64, u64) {
+    let end: u64 = folder.len()
+    if end > 0 && folder.byte(end - 1) == '/' { end -= 1 }
+    let from: u64 = end
+    while from > 0 && folder.byte(from - 1) != '/' && folder.byte(from - 1) != ':' { from -= 1 }
+    (from, end)
+}
+
+priv fn folder_name(folder: str) -> str {
+    let (from, end) = last_folder(folder)
+    folder[from..end].clone()
+}
+
+/// The key and the name of the book a song belongs to.
+priv fn book_of(s: Song) -> (str, str) {
+    let inside: str = without_volume(s.folder)
+    let root: bool = inside.is_empty() || folded(inside).len() == "audiobooks/".len() && folded(inside).view_of()[0] == 'a'
+    // Loose files, and .m4b files, which usually hold a whole book each, go by their album.
+    if root || s.m4b {
+        if s.album.is_empty() { return ("${s.folder}${s.file}", s.title.clone()) }
+        return ("${s.folder}|${s.album}", s.album.clone())
+    }
+    let folder: str = s.folder.clone()
+    let (from, end) = last_folder(folder)
+    if from > 0 && is_disc(folder[from..end].clone()) {
+        let parent: str = folder[0..from].clone()
+        return (parent.clone(), folder_name(parent))
+    }
+    (folder.clone(), folder_name(folder))
+}
+
+priv fn add(mut groups: Vec<Group>, mut at: Map<str, u64>, id: str, name: str, sort: std.bytes.Bytes, song: u64) {
+    if at.lookup(id) is .Some(i) {
+        groups[i].songs.push(song)
+        return
+    }
+    at.insert(id.clone(), groups.len())
+    let songs: Vec<u64> = []
+    songs.push(song)
+    groups.push(Group { key: id.clone(), name: name.clone(), sort: sort.clone(), songs })
+}
+
+priv fn order_of(keys: Vec<std.bytes.Bytes>) -> Vec<u64> {
+    let order: Vec<u64> = Vec.with_capacity(keys.len())
+    for i in 0..keys.len() { order.push(i) }
+    order.sort_by { a, b =>
+        let o: std.Ordering = std.bytes.cmp(keys[a].view_of(), keys[b].view_of())
+        if o != std.Ordering.Equal { o } else { by(a, b) }
+    }
+    order
+}
+
+/// Groups in name order, their songs ordered by `keys`.
+priv fn put_groups(mut out: std.bytes.Bytes, groups: Vec<Group>, keys: Vec<std.bytes.Bytes>) {
+    let names: Vec<std.bytes.Bytes> = []
+    for g in groups { names.push(g.sort.clone()) }
+    let order = order_of(names)
+    put(mut out, groups.len())
+    for i in order {
+        let songs: Vec<u64> = groups[i].songs.clone()
+        songs.sort_by { a, b =>
+            let o: std.Ordering = std.bytes.cmp(keys[a].view_of(), keys[b].view_of())
+            if o != std.Ordering.Equal { o } else { by(a, b) }
+        }
+        put_text(mut out, groups[i].key)
+        put_text(mut out, groups[i].name)
+        put_all(mut out, songs.view_of())
+    }
+}
+
+/// Disc and track first, as the record was made; without them, the file names.
+priv fn track_key(track: u64, file: str) -> std.bytes.Bytes {
+    let out = std.bytes.Bytes.new()
+    out.push_u32_be(track.to_u32())
+    out.push_bytes(path_key(file).view_of())
+    out
+}
+
+pub fn index(mut r: std.bytes.Reader, mut out: std.bytes.Bytes) fails { Error } {
+    let n: u64 = count(mut r, 22)?
+    let marked: u64 = count(mut r, 3)?
+    let marks: Vec<Mark> = []
+    for i in 0..marked {
+        let .Some(book) = r.u8() else { fail .Bad }
+        let folder = text(mut r)?
+        marks.push(Mark { book: book == 1, folder })
+    }
+    let songs: Vec<Song> = Vec.with_capacity(n)
+    for i in 0..n {
+        let track: u64 = word(mut r)?.to_u64()
+        let album_id: u32 = word(mut r)?
+        let flags: u32 = word(mut r)?
+        let folder = text(mut r)?
+        let file = text(mut r)?
+        let title = text(mut r)?
+        let artist = text(mut r)?
+        let album = text(mut r)?
+        songs.push(Song { track, m4b: flags & FLAG_M4B != 0, album_id, folder, file, title, artist, album })
+    }
+
+    let titles: Vec<std.bytes.Bytes> = Vec.with_capacity(n)
+    let albums: Vec<Group> = []
+    let artists: Vec<Group> = []
+    let folders: Vec<Group> = []
+    let books: Vec<Group> = []
+    let album_at = Map.new<str, u64>()
+    let artist_at = Map.new<str, u64>()
+    let folder_at = Map.new<str, u64>()
+    let book_at = Map.new<str, u64>()
+    let music: Vec<u64> = []
+    let in_album: Vec<std.bytes.Bytes> = Vec.with_capacity(n)
+    let in_artist: Vec<std.bytes.Bytes> = Vec.with_capacity(n)
+    let in_folder: Vec<std.bytes.Bytes> = Vec.with_capacity(n)
+    let in_book: Vec<std.bytes.Bytes> = Vec.with_capacity(n)
+    for i in 0..n {
+        let title = key(songs[i].title)
+        if is_book(songs[i], marks) {
+            let chapter = std.bytes.Bytes.new()
+            chapter.push_bytes(path_key(songs[i].folder).view_of())
+            chapter.push_byte(0)
+            chapter.push_bytes(track_key(songs[i].track, songs[i].file).view_of())
+            in_book.push(chapter)
+            in_album.push(std.bytes.Bytes.new())
+            in_artist.push(std.bytes.Bytes.new())
+            in_folder.push(std.bytes.Bytes.new())
+            titles.push(title)
+            let (id, name) = book_of(songs[i])
+            add(mut books, mut book_at, id, name, key(name), i)
+            continue
+        }
+        music.push(i)
+        let album: str = "${songs[i].album_id}"
+        add(mut albums, mut album_at, album, songs[i].album, key(songs[i].album), i)
+        let artist = folded(songs[i].artist)
+        let who: str = artist.to_str() catch { _ => songs[i].artist.clone() }
+        add(mut artists, mut artist_at, who, songs[i].artist, key(songs[i].artist), i)
+        add(mut folders, mut folder_at, songs[i].folder, folder_name(songs[i].folder), path_key(songs[i].folder), i)
+        in_album.push(track_key(songs[i].track, songs[i].file))
+        let by_album = key(songs[i].album)
+        by_album.push_byte(0)
+        by_album.push_u32_be(songs[i].album_id)
+        by_album.push_bytes(track_key(songs[i].track, songs[i].file).view_of())
+        in_artist.push(by_album)
+        in_folder.push(path_key(songs[i].file))
+        in_book.push(std.bytes.Bytes.new())
+        titles.push(title)
+    }
+
+    music.sort_by { a, b =>
+        let o: std.Ordering = std.bytes.cmp(titles[a].view_of(), titles[b].view_of())
+        if o != std.Ordering.Equal { o } else { by(a, b) }
+    }
+    put_all(mut out, music.view_of())
+    put_groups(mut out, albums, in_album)
+    put_groups(mut out, artists, in_artist)
+    put_groups(mut out, folders, in_folder)
+    put_groups(mut out, books, in_book)
+}
+
+// Search
+
+priv fn words_of(query: str) -> Vec<std.bytes.Bytes> {
+    let words: Vec<std.bytes.Bytes> = []
+    for part in query.split(" ") {
+        let w = folded(part.trim())
+        if !w.is_empty() && words.len() < 8 { words.push(w) }
+    }
+    words
+}
+
+pub fn search(mut r: std.bytes.Reader, mut out: std.bytes.Bytes) fails { Error } {
+    let words = words_of(text(mut r)?)
+    let n: u64 = count(mut r, 2)?
+    let found: Vec<u64> = []
+    if !words.is_empty() {
+        for i in 0..n {
+            let hay = folded(text(mut r)?)
+            let all: bool = true
+            for w in words {
+                if std.bytes.find(hay.view_of(), 0, hay.len(), w.view_of()) == hay.len() {
+                    all = false
+                    break
+                }
+            }
+            if all { found.push(i) }
+        }
+    }
+    put_all(mut out, found.view_of())
+}
+
+// Queue
+
+@derive(Copy) priv struct Entry { from: u32, rank: u64 }
+
+/// Ranks are the order without shuffle. They are renumbered 0, 1, 2... keeping their order.
+priv fn renumber(mut q: Vec<Entry>) {
+    let order: Vec<u64> = Vec.with_capacity(q.len())
+    for i in 0..q.len() { order.push(i) }
+    order.sort_by { a, b =>
+        let o: std.Ordering = by(q[a].rank, q[b].rank)
+        if o != std.Ordering.Equal { o } else { by(a, b) }
+    }
+    for k in 0..order.len() { q[order[k]].rank = k }
+}
+
+pub fn queue(mut r: std.bytes.Reader, mut out: std.bytes.Bytes) fails { Error } {
+    let action: u32 = word(mut r)?
+    let a: u64 = word(mut r)?.to_u64()
+    let b: u64 = word(mut r)?.to_u64()
+    let shuffled: bool = word(mut r)? == 1
+    let seed: u64 = long(mut r)?
+    let n: u64 = count(mut r, 4)?
+    let current: u64 = word(mut r)?.to_u64()
+    if n > 0 && current >= n { fail .Bad }
+    let q: Vec<Entry> = Vec.with_capacity(n)
+    for i in 0..n {
+        let rank: u64 = word(mut r)?.to_u64() * 2
+        q.push(Entry { from: i.to_u32(), rank })
+    }
+    let now: u64 = if n == 0 { 0 } else { current }
+    match action {
+        0 => {
+            if n > 0 {
+                let first: Entry = q[now]
+                q[now] = q[0]
+                q[0] = first
+                let rng = std.rand.seeded(seed)
+                rng.shuffle(mut q.items.slice_mut(1, n))
+                now = 0
+            }
+        }
+        1 => {
+            if n > 0 {
+                let playing: u32 = q[now].from
+                let sorted: Vec<Entry> = q.clone()
+                sorted.sort_by { x, y => by(x.rank, y.rank) }
+                for i in 0..n {
+                    q[i] = sorted[i]
+                    if sorted[i].from == playing { now = i }
+                }
+            }
+        }
+        2 | 3 => {
+            if b > MAX_ITEMS { fail .Bad }
+            // Next in play order, and right after the current one once shuffle is off.
+            let after: u64 = if n == 0 { 0 } else if action == 2 { now + 1 } else { n }
+            let rank: u64 = if n == 0 { 0 } else if action == 2 { q[now].rank + 1 } else { n * 2 + 1 }
+            let next: Vec<Entry> = Vec.with_capacity(n + b)
+            for i in 0..after { next.push(q[i]) }
+            for k in 0..b { next.push(Entry { from: NEW + k.to_u32(), rank }) }
+            for i in after..n { next.push(q[i]) }
+            q = next
+        }
+        4 => {
+            if a >= n { fail .Bad }
+            let next: Vec<Entry> = Vec.with_capacity(n)
+            for i in 0..n {
+                if i != a { next.push(q[i]) }
+            }
+            q = next
+            if a < now || now >= q.len() && now > 0 { now -= 1 }
+        }
+        5 => {
+            if a >= n || b >= n { fail .Bad }
+            let moved: Entry = q[a]
+            let next: Vec<Entry> = Vec.with_capacity(n)
+            for i in 0..n {
+                if i != a { next.push(q[i]) }
+            }
+            let all: Vec<Entry> = Vec.with_capacity(n)
+            for i in 0..b { all.push(next[i]) }
+            all.push(moved)
+            for i in b..next.len() { all.push(next[i]) }
+            q = all
+            now = if a == now {
+                b
+            } else if a < now && b >= now {
+                now - 1
+            } else if a > now && b <= now {
+                now + 1
+            } else {
+                now
+            }
+            // Without shuffle the order on screen is the order.
+            if !shuffled {
+                for i in 0..q.len() { q[i].rank = i }
+            }
+        }
+        _ => fail .Bad
+    }
+    renumber(mut q)
+    put(mut out, q.len())
+    put(mut out, now)
+    for e in q {
+        out.push_u32_le(e.from)
+        put(mut out, e.rank)
+    }
+}
+
+pub fn step(mut r: std.bytes.Reader, mut out: std.bytes.Bytes) fails { Error } {
+    let n: u64 = word(mut r)?.to_u64()
+    let current: u64 = word(mut r)?.to_u64()
+    let repeat: u32 = word(mut r)?
+    let forward: bool = word(mut r)? == 1
+    let ended: bool = word(mut r)? == 1
+    let to: u32 = if n == 0 || current >= n {
+        NONE
+    } else if ended && repeat == 2 {
+        current.to_u32()
+    } else if forward {
+        // The button always goes somewhere: after the last comes the first.
+        if current + 1 < n { (current + 1).to_u32() } else if ended && repeat == 0 { NONE } else { 0 }
+    } else {
+        if current > 0 { (current - 1).to_u32() } else if repeat == 1 { (n - 1).to_u32() } else { 0 }
+    }
+    out.push_u32_le(to)
+}
+
+// Books
+
+pub fn seek(mut r: std.bytes.Reader, mut out: std.bytes.Bytes) fails { Error } {
+    let n: u64 = count(mut r, 4)?
+    let current: u64 = word(mut r)?.to_u64()
+    let position: u32 = word(mut r)?
+    let .Some(delta) = r.i32_le() else { fail .Bad }
+    if current >= n { fail .Bad }
+    let lengths: Vec<u64> = Vec.with_capacity(n)
+    let total: u64 = 0
+    let before: u64 = 0
+    for i in 0..n {
+        let d: u64 = word(mut r)?.to_u64()
+        if i < current { before += d }
+        total += d
+        lengths.push(d)
+    }
+    // The place in the whole book, moved, and then found again.
+    let place: u64 = before + position.to_u64()
+    if delta < 0 {
+        let back: u64 = (0 - delta.to_i64()).to_u64()
+        place = if back > place { 0 } else { place - back }
+    } else {
+        place += delta.to_u64()
+    }
+    let chapter: u64 = 0
+    let start: u64 = 0
+    if delta == 0 {
+        chapter = current
+        start = before
+    } else {
+        place = std.num.min(place, total)
+        while chapter + 1 < n && place >= start + lengths[chapter] {
+            start += lengths[chapter]
+            chapter += 1
+        }
+    }
+    put(mut out, chapter)
+    put(mut out, place - start)
+    out.push_u64_le(place)
+    out.push_u64_le(total)
+}
+
+// Times
+
+priv fn two(mut out: std.bytes.Bytes, v: u64) {
+    if v < 10 { out.push_byte('0') }
+    out.push_u64(v)
+}
+
+pub fn times(mut r: std.bytes.Reader, mut out: std.bytes.Bytes) fails { Error } {
+    if r.remaining() % 4 != 0 { fail .Bad }
+    let first: bool = true
+    while r.remaining() > 0 {
+        let s: u64 = word(mut r)?.to_u64() / 1000
+        if !first { out.push_byte('\n') }
+        first = false
+        if s >= 3600 {
+            out.push_u64(s / 3600)
+            out.push_byte(':')
+            two(mut out, s / 60 % 60)
+        } else {
+            out.push_u64(s / 60)
+        }
+        out.push_byte(':')
+        two(mut out, s % 60)
+    }
+}
+
+// M3U
+
+priv fn one_line(s: str) -> str {
+    if !s.contains("\n") && !s.contains("\r") { return s.clone() }
+    s.replace("\r", " ").replace("\n", " ")
+}
+
+pub fn export_list(mut r: std.bytes.Reader, mut out: std.bytes.Bytes) fails { Error } {
+    let n: u64 = count(mut r, 10)?
+    out.push_str("#EXTM3U\n")
+    for i in 0..n {
+        let ms: u32 = word(mut r)?
+        let artist = text(mut r)?
+        let title = text(mut r)?
+        let path = text(mut r)?
+        out.push_str("#EXTINF:")
+        out.push_u64(ms.to_u64() / 1000)
+        out.push_byte(',')
+        if !artist.is_empty() {
+            out.push_str(one_line(artist))
+            out.push_str(" - ")
+        }
+        out.push_str(one_line(title))
+        out.push_byte('\n')
+        out.push_str(one_line(path))
+        out.push_byte('\n')
+    }
+}
+
+/// The folded parts of a path, last first; `.`, `..` and drive letters say nothing.
+priv fn parts(path: str) -> Vec<str> {
+    let all: Vec<str> = []
+    for p in path.replace("\\", "/").split("/") {
+        if p.is_empty() || p == "." || p == ".." || p.ends_with(":") { continue }
+        let f = folded(p)
+        let s: str = f.to_str() catch { _ => p.clone() }
+        all.push(s)
+    }
+    let back: Vec<str> = Vec.with_capacity(all.len())
+    for i in 0..all.len() { back.push(all[all.len() - 1 - i].clone()) }
+    back
+}
+
+/// Percent escapes of a `file://` address; anything odd stays as it is.
+priv fn unescape(s: str) -> str {
+    let out = std.bytes.Bytes.with_capacity(s.len())
+    let at: u64 = 0
+    while at < s.len() {
+        let c: u8 = s.byte(at)
+        if c == '%' && at + 2 < s.len() {
+            let h: u64 = hex(s.byte(at + 1))
+            let l: u64 = hex(s.byte(at + 2))
+            if h < 16 && l < 16 {
+                out.push_byte((h * 16 + l).to_u8())
+                at += 3
+                continue
+            }
+        }
+        out.push_byte(c)
+        at += 1
+    }
+    out.to_str() catch { _ => s.clone() }
+}
+
+priv fn hex(c: u8) -> u64 {
+    if c >= '0' && c <= '9' { (c - '0').to_u64() } else if c >= 'a' && c <= 'f' { (c - 'a').to_u64() + 10 } else if c >= 'A' && c <= 'F' { (c - 'A').to_u64() + 10 } else { 16 }
+}
+
+/// Each entry finds the song whose path ends like it: the file name must match, and more folders win.
+pub fn import_list(mut r: std.bytes.Reader, mut out: std.bytes.Bytes) fails { Error } {
+    let size: u64 = word(mut r)?.to_u64()
+    let .Some(raw) = r.take(size) else { fail .Bad }
+    // Old playlists are often not UTF-8: Latin-1 reads every byte.
+    let file: str = std.text.from_utf8_slice(raw) catch { _ => latin(raw) }
+    if file.starts_with("\u{FEFF}") { file = file["\u{FEFF}".len()..file.len()].clone() }
+    let n: u64 = count(mut r, 2)?
+    let paths: Vec<Vec<str>> = Vec.with_capacity(n)
+    let named = Map.new<str, u64>()
+    let chain: Vec<u64> = Vec.with_capacity(n)
+    for i in 0..n {
+        let p = parts(text(mut r)?)
+        if p.is_empty() {
+            chain.push(n)
+        } else {
+            // Songs sharing a file name are chained.
+            chain.push(named.lookup(p[0]) ?? n)
+            named.insert(p[0].clone(), i)
+        }
+        paths.push(p)
+    }
+    let found: Vec<u64> = []
+    let missing: u64 = 0
+    for raw_line in file.split("\n") {
+        let line: str = raw_line.trim()
+        if line.is_empty() || line.starts_with("#") { continue }
+        if line.starts_with("file:") { line = unescape(line["file:".len()..line.len()].clone()) }
+        let want = parts(line)
+        if want.is_empty() { continue }
+        let best: u64 = n
+        let score: u64 = 0
+        let at: u64 = named.lookup(want[0]) ?? n
+        while at < n {
+            let same: u64 = 1
+            while same < want.len() && same < paths[at].len() && want[same] == paths[at][same] { same += 1 }
+            if same > score {
+                score = same
+                best = at
+            }
+            at = chain[at]
+        }
+        if best < n { found.push(best) } else { missing += 1 }
+        if found.len() > MAX_ITEMS { fail .Bad }
+    }
+    put_all(mut out, found.view_of())
+    put(mut out, missing)
+}
+
+priv fn latin(raw: [u8]) -> str {
+    let out: str = ""
+    for i in 0..raw.len() { std.text.push_scalar(mut out, raw[i].to_u32()) }
+    out
+}
+
+pub fn order(mut r: std.bytes.Reader, mut out: std.bytes.Bytes) fails { Error } {
+    let n: u64 = count(mut r, 2)?
+    let keys: Vec<std.bytes.Bytes> = Vec.with_capacity(n)
+    for i in 0..n { keys.push(key(text(mut r)?)) }
+    put_all(mut out, order_of(keys).view_of())
+}
+
+// The door
+
+pub fn run(op: u32, input: [u8]) -> std.bytes.Bytes fails { Error } {
+    let r = std.bytes.Reader.new(input)
+    let out = std.bytes.Bytes.new()
+    match op {
+        0 => index(mut r, mut out)?
+        1 => search(mut r, mut out)?
+        2 => queue(mut r, mut out)?
+        3 => step(mut r, mut out)?
+        4 => seek(mut r, mut out)?
+        5 => times(mut r, mut out)?
+        6 => export_list(mut r, mut out)?
+        7 => import_list(mut r, mut out)?
+        8 => order(mut r, mut out)?
+        _ => fail .Bad
+    }
+    out
+}
+
+@export("bloody_call")
+pub fn bloody_call(op: u32, input: [u8], mut output: [u8]) -> i32 {
+    let all = run(op, input) catch { Error.Bad => return -1 }
+    if all.len() > output.len() { return -5 }
+    let b: [u8] = all.view_of()
+    for i in 0..b.len() { output[i] = b[i] }
+    b.len().to_i32()
+}
