@@ -2,7 +2,7 @@
 
 **Your week at a glance, without another account.** It shows the calendars already on your phone, Google included, and lets the system do the syncing.
 
-[Download 0.1.1](https://github.com/Pakvothe/bloody-fran-suite/releases/tag/calendar-v0.1.1) · Android 10 or newer · 440 / 596 KB (64 / 32-bit) · [the whole suite](../README.md)
+[Download 0.1.2](https://github.com/Pakvothe/bloody-fran-suite/releases/tag/calendar-v0.1.2) · Android 10 or newer · 439 / 595 KB (64 / 32-bit) · [the whole suite](../README.md)
 
 ![Week, month and agenda](../docs/calendar.webp)
 
@@ -37,6 +37,7 @@ The app signs in nowhere and has no `INTERNET` permission. Android keeps the acc
 ## Permissions
 
 - **Calendar (read)**: asked on first start, to show events. **(write)**: asked at the first change, including showing or hiding a calendar.
+- **Exact alarms**: granted on install; so a snoozed reminder comes back on time.
 - **Sync settings (read)**: granted on install; only to say that automatic sync is off.
 - **Notifications** (Android 13+): only if reminders are switched on.
 

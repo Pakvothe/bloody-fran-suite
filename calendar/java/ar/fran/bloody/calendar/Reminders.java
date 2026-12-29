@@ -1,7 +1,6 @@
 package ar.fran.bloody.calendar;
 
 import android.app.Notification;
-import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.content.BroadcastReceiver;
@@ -22,7 +21,7 @@ import android.util.Log;
  * already notify; while off the receiver is disabled and nothing of the app ever runs for it.
  */
 public final class Reminders extends BroadcastReceiver {
-    private static final String CHANNEL = "reminders";
+    private static final String CHANNEL = "reminder";
 
     static boolean enabled(Context c) {
         return c.getPackageManager().getComponentEnabledSetting(new ComponentName(c, Reminders.class))
@@ -92,8 +91,7 @@ public final class Reminders extends BroadcastReceiver {
 
     static void show(Context c, long event, long begin, long end, boolean allDay, String title, String place) {
         NotificationManager n = c.getSystemService(NotificationManager.class);
-        n.createNotificationChannel(new NotificationChannel(CHANNEL, c.getString(R.string.reminders),
-                NotificationManager.IMPORTANCE_HIGH));
+        ar.fran.bloody.Alerts.channel(c, CHANNEL, "reminders", c.getString(R.string.reminders));
         int id = Long.hashCode(event * 31 + begin);
         Intent open = new Intent(c, DetailActivity.class)
                 .setData(ContentUris.withAppendedId(CalendarContract.Events.CONTENT_URI, event))

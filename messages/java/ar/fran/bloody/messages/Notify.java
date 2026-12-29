@@ -20,7 +20,7 @@ import java.util.List;
  * that there is a message, when the phone is set to hide what is private.
  */
 final class Notify {
-    static final String MESSAGES = "messages", PROBLEMS = "problems";
+    static final String MESSAGES = "incoming", PROBLEMS = "problems";
     /** The conversation on screen: what arrives there is read, and not announced. */
     static volatile long showing = -1;
 
@@ -32,9 +32,8 @@ final class Notify {
 
     static NotificationManager manager(Context c) {
         NotificationManager n = c.getSystemService(NotificationManager.class);
-        if (n.getNotificationChannel(PROBLEMS) == null) {
-            n.createNotificationChannel(new NotificationChannel(MESSAGES, c.getString(R.string.channel_messages),
-                    NotificationManager.IMPORTANCE_HIGH));
+        if (n.getNotificationChannel(MESSAGES) == null) {
+            ar.fran.bloody.Alerts.channel(c, MESSAGES, "messages", c.getString(R.string.channel_messages));
             n.createNotificationChannel(new NotificationChannel(PROBLEMS, c.getString(R.string.channel_problems),
                     NotificationManager.IMPORTANCE_DEFAULT));
         }

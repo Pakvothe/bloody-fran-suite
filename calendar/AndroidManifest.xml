@@ -3,6 +3,9 @@
     <uses-permission android:name="android.permission.READ_CALENDAR" />
     <uses-permission android:name="android.permission.WRITE_CALENDAR" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- A snoozed reminder comes back on time. Granted on install; Android 12 lets it be turned off, and then it may be late. -->
+    <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" android:maxSdkVersion="32" />
     <!-- To say that automatic sync is off; it only reads that setting. -->
     <uses-permission android:name="android.permission.READ_SYNC_SETTINGS" />
 

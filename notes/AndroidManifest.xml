@@ -2,6 +2,9 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="ar.fran.bloody.notes">
     <!-- Notifications for reminders, asked for when the first one is set. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- A reminder arrives on time. Granted on install; Android 12 lets it be turned off, and then it may be late. -->
+    <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" android:maxSdkVersion="32" />
     <!-- Alarms are lost on restart and have to be set again. -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <application android:label="@string/app_name" android:icon="@mipmap/icon" android:theme="@style/Bloody"

@@ -2,7 +2,6 @@ package ar.fran.bloody.notes;
 
 import android.app.AlarmManager;
 import android.app.Notification;
-import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.content.Context;
@@ -10,11 +9,12 @@ import android.content.Intent;
 import android.net.Uri;
 import java.util.Calendar;
 import java.util.GregorianCalendar;
+import ar.fran.bloody.Alerts;
 
-/** Alarms and notifications. The alarms are inexact on purpose: the phone may group them to save battery. */
+/** Alarms and notifications. The alarms are exact: each wakes the phone once, whether it is on time or late. */
 final class Reminders {
     static final String FIRE = "ar.fran.bloody.notes.FIRE", DONE = "ar.fran.bloody.notes.DONE";
-    private static final String CHANNEL = "reminders";
+    private static final String CHANNEL = "reminder";
 
     private Reminders() {}
 
@@ -58,7 +58,7 @@ final class Reminders {
     }
 
     static void set(Context c, long id, long at) {
-        c.getSystemService(AlarmManager.class).setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, broadcast(c, id, FIRE));
+        Alerts.at(c, at, broadcast(c, id, FIRE));
     }
 
     static void unset(Context c, long id) {
@@ -76,8 +76,7 @@ final class Reminders {
     }
 
     static void channel(Context c) {
-        c.getSystemService(NotificationManager.class).createNotificationChannel(new NotificationChannel(CHANNEL,
-                c.getString(R.string.reminders), NotificationManager.IMPORTANCE_HIGH));
+        Alerts.channel(c, CHANNEL, "reminders", c.getString(R.string.reminders));
     }
 
     static void notify(Context c, Note n) {

@@ -18,10 +18,10 @@ Free, open source, for Android 10 or newer.
 |---|---|---|---|
 | <img src="docs/icons/launcher.svg" width="40" alt=""> | **[Launcher](launcher/)** | A big clock, the apps you use most next to your thumb, and search that forgives typos | [2.0.6](https://github.com/Pakvothe/bloody-fran-suite/releases/tag/launcher-v2.0.6) |
 | <img src="docs/icons/phone.svg" width="40" alt=""> | **[Phone](phone/)** | Calls, recents, contacts and a keypad that finds people as you type | [0.1.3](https://github.com/Pakvothe/bloody-fran-suite/releases/tag/phone-v0.1.3) |
-| <img src="docs/icons/messages.svg" width="40" alt=""> | **[Messages](messages/)** | SMS and MMS, with one tap to copy a code | [0.1.1](https://github.com/Pakvothe/bloody-fran-suite/releases/tag/messages-v0.1.1) |
-| <img src="docs/icons/calendar.svg" width="40" alt=""> | **[Calendar](calendar/)** | Agenda, day, week and month over the calendars already on your phone, Google included | [0.1.1](https://github.com/Pakvothe/bloody-fran-suite/releases/tag/calendar-v0.1.1) |
+| <img src="docs/icons/messages.svg" width="40" alt=""> | **[Messages](messages/)** | SMS and MMS, with one tap to copy a code | [0.1.2](https://github.com/Pakvothe/bloody-fran-suite/releases/tag/messages-v0.1.2) |
+| <img src="docs/icons/calendar.svg" width="40" alt=""> | **[Calendar](calendar/)** | Agenda, day, week and month over the calendars already on your phone, Google included | [0.1.2](https://github.com/Pakvothe/bloody-fran-suite/releases/tag/calendar-v0.1.2) |
 | <img src="docs/icons/gallery.svg" width="40" alt=""> | **[Gallery](gallery/)** | Photos and videos by date and album, with crop and rotate | [0.1.2](https://github.com/Pakvothe/bloody-fran-suite/releases/tag/gallery-v0.1.2) |
-| <img src="docs/icons/notes.svg" width="40" alt=""> | **[Notes](notes/)** | Notes, checklists and reminders | [0.1.2](https://github.com/Pakvothe/bloody-fran-suite/releases/tag/notes-v0.1.2) |
+| <img src="docs/icons/notes.svg" width="40" alt=""> | **[Notes](notes/)** | Notes, checklists and reminders | [0.1.3](https://github.com/Pakvothe/bloody-fran-suite/releases/tag/notes-v0.1.3) |
 | <img src="docs/icons/alarm.svg" width="40" alt=""> | **[Alarm](alarm/)** | Alarms, timers, stopwatch and world clock | [0.1.3](https://github.com/Pakvothe/bloody-fran-suite/releases/tag/alarm-v0.1.3) |
 | <img src="docs/icons/files.svg" width="40" alt=""> | **[Files](files/)** | File manager with ZIP, trash, duplicates and what takes space | [0.1.2](https://github.com/Pakvothe/bloody-fran-suite/releases/tag/files-v0.1.2) |
 | <img src="docs/icons/reader.svg" width="40" alt=""> | **[Reader](reader/)** | EPUB and PDF books | [0.1.1](https://github.com/Pakvothe/bloody-fran-suite/releases/tag/reader-v0.1.1) |
@@ -40,14 +40,14 @@ Median of five cold starts on two real phones, and the memory each app uses for 
 | App | Nokia 1 opens in | Nokia 1 memory | S24 Ultra opens in | S24 Ultra memory | Download, 64 / 32-bit |
 |---|---|---|---|---|---|
 | Reader | 513 ms | 13 MB | 129 ms | 13 MB | 475 / 911 KB |
-| Calendar | 540 ms | 17 MB | 176 ms | 21 MB | 440 / 596 KB |
+| Calendar | 540 ms | 17 MB | 176 ms | 21 MB | 439 / 595 KB |
 | Launcher | 559 ms | 23 MB | 149 ms | [see its page](launcher/#measured) | 435 / 351 KB |
 | Gallery | 562 ms | 19 MB | 156 ms | 46 MB, scrolling photos | 408 / 404 KB |
 | Files | 591 ms | 12 MB | 144 ms | 17 MB | 396 / 460 KB |
-| Messages | 618 ms | 14 MB | 127 ms | 14 MB | 468 / 736 KB |
+| Messages | 618 ms | 14 MB | 127 ms | 14 MB | 467 / 735 KB |
 | Alarm | 640 ms | 17 MB | 120 ms | 15 MB | 362 / 490 KB |
 | Calculator | 644 ms | 21 MB | 116 ms | 14 MB | 339 / 575 KB |
-| Notes | 691 ms | 16 MB | 141 ms | 14 MB | 376 / 540 KB |
+| Notes | 691 ms | 16 MB | 141 ms | 14 MB | 375 / 539 KB |
 | Phone | 741 ms | 13 MB | 147 ms | 15 MB | 408 / 564 KB |
 
 The picture on the screen adds memory that depends on the phone more than on the app: 3 to 5 MB on the Nokia (480 × 854), 22 MB or more on the S24 Ultra (1440 × 3120). Several apps were measured empty or without permissions; each page says so. Battery use over a whole day has not been measured yet.

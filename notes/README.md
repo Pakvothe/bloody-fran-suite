@@ -2,7 +2,7 @@
 
 **Write it down before you forget it.** Notes, checklists and reminders that save themselves, stay on your phone and leave as plain Markdown whenever you want.
 
-[Download 0.1.2](https://github.com/Pakvothe/bloody-fran-suite/releases/tag/notes-v0.1.2) · Android 10 or newer · 376 / 540 KB (64 / 32-bit) · [the whole suite](../README.md)
+[Download 0.1.3](https://github.com/Pakvothe/bloody-fran-suite/releases/tag/notes-v0.1.3) · Android 10 or newer · 375 / 539 KB (64 / 32-bit) · [the whole suite](../README.md)
 
 ![The list, a checklist and the light theme](../docs/notes.webp)
 
@@ -12,7 +12,7 @@
 - Saves by itself while you write and whenever you leave. Undo and redo. Empty notes are not kept, and one you empty goes to the trash with the text it had.
 - Search in titles and texts, ignoring accents and case, with the match marked.
 - Six colors to label and filter. Pin, archive, and a trash that keeps notes for 30 days.
-- A reminder per note, once or every day or week, with a notification that opens the note. It is inexact on purpose: the phone may delay it a few minutes to save battery.
+- A reminder per note, once or every day or week, with a notification that opens the note. It arrives on time, and vibrates when the phone is on vibrate.
 - Share a note as text, or share text from another app into a new note.
 - Export everything to a ZIP of Markdown files and import it back.
 - Links, addresses and phone numbers can be tapped while reading.
@@ -23,6 +23,7 @@ A note holds up to 400,000 characters. Checklists of more than 500 items are edi
 ## Permissions
 
 - **Notifications** (Android 13 or newer): asked for when you set the first reminder. Say no and everything else works.
+- **Exact alarms**: so a reminder arrives at its minute. Granted on install.
 - **Run at startup**: only to set reminders again after a restart.
 
 No internet, no storage permission: files are chosen with the phone's file picker.
