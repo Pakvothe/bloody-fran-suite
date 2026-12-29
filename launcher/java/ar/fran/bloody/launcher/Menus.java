@@ -4,8 +4,8 @@ import android.app.Dialog;
 import android.content.ActivityNotFoundException;
 import android.content.Context;
 import android.content.Intent;
-import android.graphics.Bitmap;
 import android.graphics.drawable.BitmapDrawable;
+import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.provider.Settings;
 import android.text.InputFilter;
@@ -144,6 +144,8 @@ final class Menus {
     }
 
     private void addShortcuts(LinearLayout into, List<Apps.Shortcut> found) {
+        if (found.isEmpty()) return;
+        LinearLayout card = card(into);
         int size = Ui.dp(activity, 28);
         for (Apps.Shortcut sc : found) {
             LinearLayout row = Ui.row(activity, 0, sc.label, null, v -> {
@@ -158,7 +160,7 @@ final class Menus {
                 l.setMarginEnd(Ui.dp(activity, 14));
                 row.addView(i, 0, l);
             }
-            into.addView(row);
+            card.addView(row);
         }
     }
 
@@ -185,19 +187,22 @@ final class Menus {
         show(new Sheet(activity, activity.getString(ar.fran.bloody.R.string.settings)).item(body), SETTINGS);
     }
 
-    private void fillSettings(LinearLayout l) {
+    private void fillSettings(LinearLayout body) {
         Config c = stage.config;
+        LinearLayout l = card(body);
         label(l, ar.fran.bloody.R.string.b_theme);
         inset(l, Look.options(activity));
+        recess((LinearLayout) l.getChildAt(l.getChildCount() - 1));
         label(l, R.string.set_bg);
         segments(l, c.background, i -> stage.setBackground(i), R.string.bg_bloody, R.string.bg_orbs, R.string.bg_wall,
                 R.string.bg_plain);
-        if (c.background == Config.BG_WALLPAPER) action(l, R.string.wallpaper_pick, null, () -> Launch.start(activity,
+        if (c.background == Config.BG_WALLPAPER) opens(l, 0, R.string.wallpaper_pick, null, () -> Launch.start(activity,
                 Intent.createChooser(new Intent(Intent.ACTION_SET_WALLPAPER), null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)));
+        gap(l);
 
+        l = card(body);
         label(l, R.string.set_home_screen);
         toggle(l, R.string.set_icons, null, c.icons, () -> stage.setIcons(!c.icons));
-        toggle(l, R.string.set_phase, null, c.followPhase, () -> stage.setFollowPhase(!c.followPhase));
         boolean listening = stage.listening();
         toggle(l, R.string.set_playing, c.nowPlaying && !listening ? s(R.string.grant) : null, c.nowPlaying && listening,
                 () -> {
@@ -205,38 +210,62 @@ final class Menus {
                         Launch.settings(activity, Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS);
                     else stage.setNowPlaying(!c.nowPlaying);
                 });
-
         label(l, R.string.set_order);
         boolean usage = Usage.granted(activity);
-        segments(l, c.manualOrder || !usage ? 1 : 0, i -> {
+        segments(l, c.manualOrder ? 1 : 0, i -> {
             if (i == 0 && !Usage.granted(activity)) Launch.settings(activity, Settings.ACTION_USAGE_ACCESS_SETTINGS);
             stage.setManualOrder(i == 1);
         }, R.string.order_usage, R.string.order_manual);
-        if (!usage) action(l, R.string.welcome_usage, s(R.string.grant),
+        if (!usage) opens(l, R.drawable.l_usage, R.string.welcome_usage, s(R.string.grant),
                 () -> Launch.settings(activity, Settings.ACTION_USAGE_ACCESS_SETTINGS));
+        gap(l);
+
+        l = card(body);
+        label(l, R.string.set_clock);
+        toggle(l, R.string.set_phase, null, c.followPhase, () -> stage.setFollowPhase(!c.followPhase));
         label(l, R.string.set_hour);
         segments(l, c.hourFormat, i -> stage.setHourFormat(i), R.string.hour_system, R.string.hour_24, R.string.hour_12);
+        label(l, R.string.set_ambient);
+        CharSequence[] rest = new CharSequence[Config.AMBIENT_SECONDS.length];
+        for (int i = 0; i < rest.length; i++) rest[i] = Config.AMBIENT_SECONDS[i] == 0 ? s(R.string.off)
+                : activity.getString(R.string.seconds, Config.AMBIENT_SECONDS[i]);
+        LinearLayout resting = Ui.segments(activity, rest, c.ambient, i -> {
+            stage.setAmbient(i);
+            refresh();
+        });
+        inset(l, resting);
+        recess(resting);
         if (!activity.isPhone()) {
             label(l, R.string.set_rotation);
             segments(l, c.rotation, i -> stage.setRotation(i), R.string.rot_auto, R.string.rot_portrait,
                     R.string.rot_landscape);
         }
-        label(l, R.string.set_ambient);
-        CharSequence[] rest = new CharSequence[Config.AMBIENT_SECONDS.length];
-        for (int i = 0; i < rest.length; i++) rest[i] = Config.AMBIENT_SECONDS[i] == 0 ? s(R.string.off)
-                : activity.getString(R.string.seconds, Config.AMBIENT_SECONDS[i]);
-        inset(l, Ui.segments(activity, rest, c.ambient, i -> stage.setAmbient(i)));
+        gap(l);
 
-        label(l, R.string.set_more);
-        if (!c.hidden.isEmpty()) action(l, R.string.set_hidden, String.valueOf(c.hidden.size()), this::hidden);
-        action(l, R.string.set_home, activity.isDefaultHome() ? s(R.string.yes) : null, activity::requestHome);
-        action(l, R.string.set_export, null, () -> stage.export());
-        action(l, R.string.set_import, null, () -> stage.pickImport());
-        action(l, R.string.set_system, null, () -> Launch.systemSettings(activity));
-        action(l, ar.fran.bloody.R.string.about, null, () -> {
+        l = card(body);
+        if (!c.hidden.isEmpty()) opens(l, R.drawable.l_hide, R.string.set_hidden, String.valueOf(c.hidden.size()), this::hidden);
+        opens(l, R.drawable.l_home, R.string.set_home, activity.isDefaultHome() ? s(R.string.yes) : null, activity::requestHome);
+        opens(l, R.drawable.l_export, R.string.set_export, null, () -> stage.export());
+        opens(l, R.drawable.l_import, R.string.set_import, null, () -> stage.pickImport());
+        opens(l, ar.fran.bloody.R.drawable.b_settings, R.string.set_system, null, () -> Launch.systemSettings(activity));
+        opens(l, ar.fran.bloody.R.drawable.b_info, ar.fran.bloody.R.string.about, null, () -> {
             close();
             Ui.about(activity);
         });
+    }
+
+    /** Settings that go together, on their own layer. */
+    private LinearLayout card(LinearLayout into) {
+        LinearLayout card = Ui.card(activity);
+        LinearLayout.LayoutParams l = new LinearLayout.LayoutParams(-1, -2);
+        l.setMargins(Ui.dp(activity, 12), 0, Ui.dp(activity, 12), Ui.dp(activity, 12));
+        into.addView(card, l);
+        return card;
+    }
+
+    /** Room under a card that ends in a control rather than a row. */
+    private void gap(LinearLayout card) {
+        card.setPadding(0, 0, 0, Ui.dp(activity, 8));
     }
 
     private void label(LinearLayout into, int text) {
@@ -247,21 +276,44 @@ final class Menus {
 
     private void inset(LinearLayout into, View v) {
         LinearLayout.LayoutParams l = new LinearLayout.LayoutParams(-1, -2);
-        l.setMargins(Ui.dp(activity, 16), 0, Ui.dp(activity, 16), 0);
+        l.setMargins(Ui.dp(activity, 12), 0, Ui.dp(activity, 12), Ui.dp(activity, 4));
         into.addView(v, l);
+    }
+
+    /** On a card the options not chosen sink to the sheet's color; their own is the card's and would not show. */
+    private void recess(LinearLayout segments) {
+        for (int i = 0; i < segments.getChildCount(); i++) {
+            View v = segments.getChildAt(i);
+            if (v.isSelected()) continue;
+            GradientDrawable d = Ui.shape(activity, activity.getColor(ar.fran.bloody.R.color.surface), 14);
+            d.setStroke(Math.max(1, Ui.dp(activity, 1)), activity.getColor(ar.fran.bloody.R.color.stroke));
+            v.setBackground(d);
+        }
     }
 
     private void segments(LinearLayout into, int chosen, Ui.Pick pick, int... names) {
         CharSequence[] n = new CharSequence[names.length];
         for (int i = 0; i < n.length; i++) n[i] = s(names[i]);
-        inset(into, Ui.segments(activity, n, chosen, i -> {
+        LinearLayout segments = Ui.segments(activity, n, chosen, i -> {
             pick.pick(i);
             refresh();
-        }));
+        });
+        inset(into, segments);
+        recess(segments);
     }
 
-    private void action(LinearLayout into, int line, String second, Runnable run) {
-        into.addView(Ui.row(activity, 0, s(line), second, v -> run.run()));
+    /** A row that leads somewhere, with what it is and an arrow. */
+    private LinearLayout opens(LinearLayout into, int icon, int line, String second, Runnable run) {
+        LinearLayout row = Ui.row(activity, icon, s(line), second, v -> run.run());
+        row.addView(end(ar.fran.bloody.R.drawable.b_next, ar.fran.bloody.R.color.dim));
+        into.addView(row);
+        return row;
+    }
+
+    private ImageView end(int icon, int color) {
+        ImageView i = new ImageView(activity);
+        i.setImageDrawable(Ui.icon(activity, icon, color, 24));
+        return i;
     }
 
     private void toggle(LinearLayout into, int line, String second, boolean on, Runnable flip) {
@@ -310,19 +362,30 @@ final class Menus {
         drop();
         body = column();
         fillWelcome(body);
-        show(new Sheet(activity, s(R.string.welcome)).text(s(R.string.welcome_sub)).item(body)
-                .primary(s(R.string.welcome_done), () -> { }), WELCOME);
+        Sheet sheet = new Sheet(activity, s(R.string.welcome));
+        // Left out where it would push the button off a small screen.
+        if (activity.getResources().getConfiguration().screenHeightDp >= 640) sheet.view(new WelcomeArt(activity));
+        show(sheet.text(s(R.string.welcome_sub)).item(body).primary(s(R.string.welcome_done), () -> { }), WELCOME);
     }
 
     private void fillWelcome(LinearLayout l) {
-        boolean home = activity.isDefaultHome(), usage = Usage.granted(activity), playing = stage.listening();
-        action(l, R.string.set_home, home ? s(R.string.yes) : null, activity::requestHome);
-        action(l, R.string.welcome_usage, s(usage ? R.string.yes : R.string.grant), () -> {
-            if (!Usage.granted(activity)) Launch.settings(activity, Settings.ACTION_USAGE_ACCESS_SETTINGS);
-        });
-        action(l, R.string.set_playing, s(playing ? R.string.yes : R.string.grant), () -> {
-            if (!stage.listening()) Launch.settings(activity, Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS);
-        });
+        boolean usage = Usage.granted(activity), playing = stage.listening();
+        offer(l, R.drawable.l_home, R.string.set_home, R.string.why_home, activity.isDefaultHome(), activity::requestHome);
+        offer(l, R.drawable.l_usage, R.string.welcome_usage, R.string.why_usage, usage, () ->
+                Launch.settings(activity, Settings.ACTION_USAGE_ACCESS_SETTINGS));
+        offer(l, R.drawable.l_bell, R.string.set_playing, R.string.why_playing, playing, () ->
+                Launch.settings(activity, Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS));
+    }
+
+    /** One grant of the welcome: what it gives, and whether it is already given. */
+    private void offer(LinearLayout into, int icon, int line, int why, boolean done, Runnable run) {
+        LinearLayout card = card(into);
+        LinearLayout row = Ui.row(activity, icon, s(line), s(why), done ? null : v -> run.run());
+        ImageView mark = end(done ? ar.fran.bloody.R.drawable.b_check : ar.fran.bloody.R.drawable.b_next,
+                done ? ar.fran.bloody.R.color.ok : ar.fran.bloody.R.color.accent);
+        if (done) mark.setContentDescription(s(R.string.yes));
+        row.addView(mark);
+        card.addView(row);
     }
 
     void confirmImport(Config found) {

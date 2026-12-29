@@ -14,7 +14,7 @@
     <string name="uninstall">Desinstalar</string>
     <string name="set_bg">Fundo</string>
     <string name="bg_orbs">Orbes</string>
-    <string name="bg_wall">Papel de parede</string>
+    <string name="bg_wall">Foto</string>
     <string name="bg_bloody">Bloody</string>
     <string name="set_icons">Ícones</string>
     <string name="set_phase">Seguir a hora do dia</string>
@@ -65,4 +65,8 @@
     <string name="replace">Substituir</string>
     <string name="seconds">%d s</string>
     <string name="welcome_sub">Tudo é opcional e fica nos ajustes.</string>
+    <string name="set_clock">Relógio</string>
+    <string name="why_home">O botão início traz você aqui</string>
+    <string name="why_usage">Seus apps mais usados, perto do polegar</string>
+    <string name="why_playing">Tocar, pausar e um número por app</string>
 </resources>

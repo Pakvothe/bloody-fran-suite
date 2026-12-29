@@ -238,6 +238,8 @@ public final class Ui {
     /** Two to four options in sight; the chosen one is outlined in red. */
     public static LinearLayout segments(Context c, CharSequence[] names, int chosen, Pick pick) {
         LinearLayout l = new LinearLayout(c);
+        // Options whose text shrinks to fit have different baselines: aligning them would move their boxes.
+        l.setBaselineAligned(false);
         for (int i = 0; i < names.length; i++) {
             int k = i;
             TextView t = text(c, names[i], 15, R.color.text);
