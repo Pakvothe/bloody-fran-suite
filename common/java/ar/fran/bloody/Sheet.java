@@ -86,7 +86,7 @@ public final class Sheet {
 
     /** One option of a menu; closes the sheet. {@code icon} may be 0. */
     public Sheet row(int icon, CharSequence line, CharSequence second, Runnable run) {
-        return add(Ui.row(a, icon, line, second, v -> close(run)));
+        return item(Ui.row(a, icon, line, second, v -> close(run)));
     }
 
     /** One of several, with the current one marked. */
@@ -98,7 +98,7 @@ public final class Sheet {
             i.setImageDrawable(Ui.icon(a, R.drawable.b_check, R.color.accent, 24));
             r.addView(i);
         }
-        return add(r);
+        return item(r);
     }
 
     /** Deletes or ends something: its own color, always with an icon and a word. */
@@ -106,10 +106,11 @@ public final class Sheet {
         LinearLayout r = Ui.row(a, icon, line, null, v -> close(run));
         ((ImageView) r.getChildAt(0)).setImageDrawable(Ui.icon(a, icon, R.color.danger, 24));
         ((TextView) ((ViewGroup) r.getChildAt(1)).getChildAt(0)).setTextColor(a.getColor(R.color.danger));
-        return add(r);
+        return item(r);
     }
 
-    private Sheet add(View row) {
+    /** A row built by the caller, aligned like the others; unlike {@link #row}, tapping it does not close the sheet. */
+    public Sheet item(View row) {
         LinearLayout.LayoutParams l = new LinearLayout.LayoutParams(-1, -2);
         l.setMargins(Ui.dp(a, 4), 0, Ui.dp(a, 4), 0);
         content.addView(row, l);
