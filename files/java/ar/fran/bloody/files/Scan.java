@@ -74,8 +74,6 @@ final class Scan extends Thread {
         if (System.nanoTime() - told > 300_000_000L) tell(false);
     }
 
-    private static boolean under(File f) { return !Ops.isLink(f) && f.isDirectory(); }
-
     // Search: level by level, so what is close shows first.
 
     private void search() throws IOException {
@@ -90,8 +88,9 @@ final class Scan extends Thread {
                 if (n.equals(Trash.DIR) || !hidden && n.startsWith(".")) continue;
                 asked.add(n);
                 r.add(n);
-                File f = new File(dir, n);
-                if (under(f)) open.add(f);
+                String path = dir.getPath() + "/" + n;
+                Stat s = Stat.of(path);
+                if (s.dir && !s.link) open.add(new File(path));
             }
             looked += asked.size();
             for (int i : Core.numbers(r.run(Core.MATCH))) {

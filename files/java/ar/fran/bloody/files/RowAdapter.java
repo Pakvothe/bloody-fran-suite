@@ -20,11 +20,16 @@ import java.util.Set;
 final class RowAdapter extends BaseAdapter {
     private final Context context;
     private final Set<String> selected;
-    final List<Row> rows = new ArrayList<>();
+    final ArrayList<Row> rows = new ArrayList<>();
+
+    // Made once: binding happens on every frame of a scroll.
+    private final ColorStateList accent, dim;
 
     RowAdapter(Context c, Set<String> selected) {
         context = c;
         this.selected = selected;
+        accent = ColorStateList.valueOf(c.getColor(R.color.accent));
+        dim = ColorStateList.valueOf(c.getColor(R.color.text_dim));
     }
 
     void set(List<Row> all) {
@@ -33,9 +38,13 @@ final class RowAdapter extends BaseAdapter {
         notifyDataSetChanged();
     }
 
-    static int icon(Row r) {
-        if (r.icon != 0) return r.icon;
-        if (r.dir) return R.drawable.ic_folder;
+    /** Looked up the first time a row is shown, then kept in the row. */
+    private static int icon(Row r) {
+        if (r.icon == 0) r.icon = r.dir ? R.drawable.ic_folder : type(r);
+        return r.icon;
+    }
+
+    private static int type(Row r) {
         String type = OpenProvider.type(r.name.toLowerCase(Locale.ROOT));
         if (type.startsWith("image/")) return R.drawable.ic_image;
         if (type.startsWith("video/")) return R.drawable.ic_video;
@@ -95,8 +104,7 @@ final class RowAdapter extends BaseAdapter {
         }
         boolean on = row.file != null && selected.contains(row.file.getPath());
         h.icon.setImageResource(on ? R.drawable.ic_check : icon(row));
-        h.icon.setImageTintList(ColorStateList.valueOf(context.getColor(
-                on || row.dir || row.icon != 0 ? R.color.accent : R.color.text_dim)));
+        h.icon.setImageTintList(on || row.dir || row.action != null ? accent : dim);
         h.name.setText(row.name);
         h.sub.setText(row.sub);
         h.sub.setVisibility(row.sub.isEmpty() ? View.GONE : View.VISIBLE);

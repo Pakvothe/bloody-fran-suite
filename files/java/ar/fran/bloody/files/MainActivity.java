@@ -7,7 +7,6 @@ import android.content.ClipData;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
-import android.content.res.Configuration;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -62,6 +61,9 @@ public final class MainActivity extends BloodyActivity implements Scan.Words {
         String query = "";
         boolean everywhere;
         int first, top;
+        /** A finished walk, kept so that coming back to it does not walk again. */
+        List<Row> results;
+        String said;
         Screen(int kind, File dir) { this.kind = kind; this.dir = dir; }
     }
 
@@ -168,6 +170,17 @@ public final class MainActivity extends BloodyActivity implements Scan.Words {
         ui.removeCallbacks(watchJob);
     }
 
+    /** A huge listing is rebuilt on return rather than held while the app is away. */
+    @Override public void onTrimMemory(int level) {
+        super.onTrimMemory(level);
+        if (level < TRIM_MEMORY_UI_HIDDEN || !built || top().kind != FOLDER || adapter.getCount() < 2000) return;
+        loading++;
+        adapter.rows.clear();
+        adapter.rows.trimToSize();
+        adapter.notifyDataSetChanged();
+        interrupted = true;
+    }
+
     @Override protected void onDestroy() {
         super.onDestroy();
         if (scan != null) scan.stop = true;
@@ -177,11 +190,6 @@ public final class MainActivity extends BloodyActivity implements Scan.Words {
             questionDialog.setOnCancelListener(null);
             questionDialog.dismiss();
         }
-    }
-
-    @Override public void onConfigurationChanged(Configuration c) {
-        super.onConfigurationChanged(c);
-        if (built) list.requestLayout();
     }
 
     // Permission
@@ -408,7 +416,20 @@ public final class MainActivity extends BloodyActivity implements Scan.Words {
         searchKey.setVisibility(s.kind == HOME || s.kind == FOLDER ? View.VISIBLE : View.GONE);
         menuKey.setVisibility(s.kind == HOME || s.kind == FOLDER || s.kind == TRASH ? View.VISIBLE : View.GONE);
         aboutKey.setVisibility(s.kind == HOME ? View.VISIBLE : View.GONE);
-        if (s.kind == HOME) {
+        if (s.results != null) {
+            if (s.kind == SEARCH) {
+                if (!query.getText().toString().equals(s.query)) query.setText(s.query);
+                setScopeKeys(s);
+            } else {
+                title.setText(s.kind == SPACE ? R.string.space : R.string.duplicates);
+            }
+            statusLine.setVisibility(View.VISIBLE);
+            stopKey.setVisibility(View.GONE);
+            status.setText(s.said);
+            adapter.set(s.results);
+            prune(s);
+            list.setSelectionFromTop(s.first, s.top);
+        } else if (s.kind == HOME) {
             title.setText(R.string.app_name);
             home();
         } else if (s.kind == FOLDER) {
@@ -563,6 +584,7 @@ public final class MainActivity extends BloodyActivity implements Scan.Words {
                 + (all ? '1' : '0');
         android.content.Context c = getApplicationContext();
         load(s, R.string.empty_folder, () -> {
+            long t0 = System.nanoTime();
             String[] names = dir.list();
             if (names == null) throw new IOException("can't read");
             Core.Request r = new Core.Request(order);
@@ -574,9 +596,12 @@ public final class MainActivity extends BloodyActivity implements Scan.Words {
                 rows.add(row);
                 r.add((row.dir ? "d" : "f") + row.size + ":" + row.time + ":" + name);
             }
+            long t1 = System.nanoTime();
             List<Row> sorted = new ArrayList<>(rows.size());
             for (int i : Core.numbers(r.run(Core.SORT))) sorted.add(rows.get(i));
+            long t2 = System.nanoTime();
             Format.describe(c, sorted);
+            android.util.Log.i("BFT", "n=" + names.length + " stat=" + (t1 - t0) / 1000000 + " sort=" + (t2 - t1) / 1000000 + " describe=" + (System.nanoTime() - t2) / 1000000);
             return sorted;
         });
     }
@@ -633,6 +658,7 @@ public final class MainActivity extends BloodyActivity implements Scan.Words {
         if (scan != null) scan.stop = true;
         selected.clear();
         refreshSelection();
+        s.results = null;
         adapter.set(Collections.emptyList());
         empty.setText("");
         if (s.query.trim().isEmpty()) {
@@ -674,6 +700,8 @@ public final class MainActivity extends BloodyActivity implements Scan.Words {
                     status.setText(getString(R.string.found, n));
                     empty.setText(n == 0 ? getString(search ? R.string.no_results : kind == Scan.SPACE
                             ? R.string.empty_folder : R.string.no_duplicates) : "");
+                    s.results = new ArrayList<>(adapter.rows);
+                    s.said = status.getText().toString();
                     refreshSelection();
                 } else {
                     status.setText(getString(search ? R.string.searching : R.string.scanning, looked));
@@ -681,6 +709,31 @@ public final class MainActivity extends BloodyActivity implements Scan.Words {
             });
         });
         scan.start();
+    }
+
+    /** Drops rows of files that are gone, and groups of duplicates left with one. */
+    private void prune(Screen s) {
+        List<Row> left = new ArrayList<>(), group = new ArrayList<>();
+        Row header = null;
+        for (Row row : s.results) {
+            if (row.header) {
+                close(s, header, group, left);
+                header = row;
+            } else if (Ops.taken(row.file)) {
+                group.add(row);
+            }
+        }
+        close(s, header, group, left);
+        s.results = left;
+        adapter.set(left);
+    }
+
+    private static void close(Screen s, Row header, List<Row> group, List<Row> out) {
+        if (group.size() > (s.kind == DUPLICATES ? 1 : 0)) {
+            if (header != null) out.add(header);
+            out.addAll(group);
+        }
+        group.clear();
     }
 
     private void stopScan() {
@@ -1168,8 +1221,9 @@ public final class MainActivity extends BloodyActivity implements Scan.Words {
                         ui.post(watchJob);
                     }).setCancelable(false).show();
         }
-        progressName.setText(job.name);
-        progressBar.setIndeterminate(job.total == 0);
+        // Setting the same text would lay the dialog out again for nothing.
+        if (!TextUtils.equals(progressName.getText(), job.name)) progressName.setText(job.name);
+        if (progressBar.isIndeterminate() != (job.total == 0)) progressBar.setIndeterminate(job.total == 0);
         if (job.total > 0) progressBar.setProgress((int) (job.bytes * 1000 / job.total));
         Job.Question q = job.question;
         if (q != null && (q != asked || questionDialog == null || !questionDialog.isShowing())) ask(job, q);
@@ -1207,7 +1261,12 @@ public final class MainActivity extends BloodyActivity implements Scan.Words {
         } else if (ops.skipped > 0) {
             toast(getString(R.string.skipped, ops.skipped));
         }
-        if (built) {
+        if (!built) return;
+        // A walk is not repeated for what was just changed: what is gone leaves the list.
+        if (top().results != null) {
+            prune(top());
+            refreshSelection();
+        } else {
             keepPlace();
             show();
         }

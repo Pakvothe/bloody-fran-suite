@@ -6,8 +6,9 @@
 ///       Records `FSIZE:TIME:NAME`, F being d(ir) or f(ile). Answers the positions in display order, `2,0,1`.
 /// op 1, match names. Header: the query. Records: names. Answers the positions whose name has every word.
 /// op 2, free name. Header `FNAME`. Records: names already there. Answers NAME, or `NAME (2)` and so on.
-/// op 3, describe. Header `SNOW`: decimal separator and local time in seconds. Records `SIZE:TIME`, local seconds too;
-///       an empty SIZE has none. Answers one `SIZE_TEXT;K,Y,M,D,H,MIN` per record, K being t(oday), y(ear) or o(ld).
+/// op 3, describe. Header `SCNOW`: decimal separator, 1 for a 24-hour clock, and local time in seconds. Then the twelve
+///       month names, and records `SIZE:TIME`, local seconds too; an empty SIZE has none. Answers one line of text per
+///       record, `1.5 MB · 3 Mar`, joined with `/`: the time for today, the year only when it is another one.
 /// op 4, duplicates. Header ignored. Records: keys starting with the size in digits. Answers the groups of equal keys,
 ///       most wasted space first, `0,2;1,3`. Empty files never count.
 /// op 5, biggest. Header: how many. Records: sizes. Answers the positions of the biggest ones, biggest first.
@@ -420,32 +421,54 @@ priv fn civil(days: u64) -> Day {
 
 priv const LAST_TIME: u64 = 253402300799
 
+priv fn two(mut out: std.bytes.Bytes, n: u64) {
+    if n < 10 { out.push_byte('0') }
+    out.push_u64(n)
+}
+
 pub fn describe(d: [u8]) -> std.bytes.Bytes fails { Error } {
     let recs = records(d)?
     let h: Span = recs[0]
-    if h.to - h.from < 2 { fail .Bad }
+    // The header and the twelve month names.
+    if h.to - h.from < 3 || recs.len() < 13 { fail .Bad }
     let separator: u8 = d[h.from]
     if separator != '.' && separator != ',' { fail .Bad }
-    let now: u64 = std.num.min(number(d, Span { from: h.from + 1, to: h.to })?, LAST_TIME)
+    let day_clock: bool = d[h.from + 1] == '1'
+    let now: u64 = std.num.min(number(d, Span { from: h.from + 2, to: h.to })?, LAST_TIME)
     let today: u64 = now / 86400
     let this_year: u64 = civil(today).year
-    let out = std.bytes.Bytes.with_capacity(recs.len() * 32)
-    for i in 1..recs.len() {
+    let out = std.bytes.Bytes.with_capacity(recs.len() * 24)
+    for i in 13..recs.len() {
         let s: Span = recs[i]
         let colon: u64 = std.bytes.find_byte(d, s.from, s.to, ':')
         if colon == s.to { fail .Bad }
         let time: u64 = std.num.min(number(d, Span { from: colon + 1, to: s.to })?, LAST_TIME)
-        if i > 1 { out.push_byte('/') }
-        if colon > s.from { push_size(mut out, number(d, Span { from: s.from, to: colon })?, separator) }
+        if i > 13 { out.push_byte('/') }
+        if colon > s.from {
+            push_size(mut out, number(d, Span { from: s.from, to: colon })?, separator)
+            out.push_str(" · ")
+        }
         let days: u64 = time / 86400
-        let date: Day = civil(days)
-        let kind: u8 = if days == today { 't' } else if date.year == this_year { 'y' } else { 'o' }
-        out.push_byte(';')
-        out.push_byte(kind)
-        let parts: [u64; 5] = [date.year, date.month, date.day, time % 86400 / 3600, time % 3600 / 60]
-        for p in parts {
-            out.push_byte(',')
-            out.push_u64(p)
+        if days == today {
+            let hour: u64 = time % 86400 / 3600
+            if day_clock {
+                two(mut out, hour)
+            } else {
+                out.push_u64((hour + 11) % 12 + 1)
+            }
+            out.push_byte(':')
+            two(mut out, time % 3600 / 60)
+            if !day_clock { out.push_str(if hour < 12 { " a.m." } else { " p.m." }) }
+        } else {
+            let date: Day = civil(days)
+            let month: Span = recs[date.month]
+            out.push_u64(date.day)
+            out.push_byte(' ')
+            out.push_bytes(d[month.from..month.to])
+            if date.year != this_year {
+                out.push_byte(' ')
+                out.push_u64(date.year)
+            }
         }
     }
     out

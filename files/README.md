@@ -1,6 +1,6 @@
 # Bloody Files
 
-A file manager. 293 KB on 64-bit phones, 369 KB on 32-bit ones. No internet access.
+A file manager. 297 KB on 64-bit phones, 361 KB on 32-bit ones. No internet access.
 
 - Internal storage, SD cards and USB drives, with used and free space. Shortcuts to the usual folders.
 - Folders first; sorted by name, date, size or type, either way. Names sort as people read them: `file2` before `file10`, accents and case ignored.
