@@ -206,8 +206,8 @@ final class Editor extends FrameLayout {
         int heap = activity.getSystemService(android.app.ActivityManager.class).getMemoryClass();
         long most = heap * 1024L * 1024 / 16;
         BitmapRegionDecoder region = null;
-        try (InputStream in = r.openInputStream(source)) {
-            region = BitmapRegionDecoder.newInstance(in, false);
+        try (ParcelFileDescriptor f = r.openFileDescriptor(source, "r")) {
+            region = BitmapRegionDecoder.newInstance(f.getFileDescriptor(), false);
         } catch (java.io.IOException unsupported) {
             // Decoded whole below.
         }

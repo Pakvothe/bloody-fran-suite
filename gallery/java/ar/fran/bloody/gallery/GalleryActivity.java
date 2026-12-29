@@ -347,6 +347,7 @@ public final class GalleryActivity extends BloodyActivity implements PhotoGrid.L
                 main.postDelayed(reload, 500);
             }
         };
+        viewer.start();
         getContentResolver().registerContentObserver(MediaStore.Files.getContentUri("external"), true, observer);
         reload();
     }
@@ -491,6 +492,7 @@ public final class GalleryActivity extends BloodyActivity implements PhotoGrid.L
         getSystemService(InputMethodManager.class).hideSoftInputFromWindow(search.getWindowToken(), 0);
         search.setText("");
         query = "";
+        library.forgetNames();
         main.removeCallbacks(searchNow);
     }
 
@@ -667,6 +669,11 @@ public final class GalleryActivity extends BloodyActivity implements PhotoGrid.L
 
     @Override public Library library() {
         return library;
+    }
+
+    /** The grid under an opaque viewer would only cost the GPU work nobody sees. */
+    @Override public void covering(boolean on) {
+        column.setVisibility(on ? View.INVISIBLE : View.VISIBLE);
     }
 
     @Override public void closeViewer() {

@@ -18,6 +18,8 @@ import java.util.TimeZone;
 /** The photos and videos on the phone, newest first: one slot per item in primitive arrays. */
 final class Library {
     static final int VIDEO = 1, FAVOURITE = 2, SCREENSHOT = 4;
+    /** Only used on this side: a GIF is not edited. */
+    static final int GIF = 8;
 
     static final class Album {
         long id;
@@ -81,7 +83,7 @@ final class Library {
     static Library load(ContentResolver r, boolean trash) {
         boolean stars = Build.VERSION.SDK_INT >= 30;
         List<String> columns = new ArrayList<>(List.of("_id", "media_type", "datetaken", "date_modified", "bucket_id",
-                "bucket_display_name", "relative_path", "duration"));
+                "bucket_display_name", "relative_path", "duration", "mime_type"));
         if (stars) columns.add("is_favorite");
         HashMap<Long, Album> albums = new HashMap<>();
         try (Cursor c = query(r, columns.toArray(new String[0]), trash)) {
@@ -106,7 +108,8 @@ final class Library {
                 }
                 all.duration[n] = video ? (int) Math.min(c.getLong(7), Integer.MAX_VALUE) : 0;
                 all.flags[n] = (byte) ((video ? VIDEO : 0) | (a.screenshots ? SCREENSHOT : 0)
-                        | (stars && c.getInt(8) != 0 ? FAVOURITE : 0));
+                        | ("image/gif".equals(c.getString(8)) ? GIF : 0)
+                        | (stars && c.getInt(9) != 0 ? FAVOURITE : 0));
                 n++;
             }
             return all.sorted(n);
@@ -179,6 +182,11 @@ final class Library {
             }
         }
         return names = found;
+    }
+
+    /** Names are only worth their memory while searching. */
+    synchronized void forgetNames() {
+        names = null;
     }
 
     /** The items among {@code list} that pass the filter and, if there is one, the search. */

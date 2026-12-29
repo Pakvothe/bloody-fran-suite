@@ -32,6 +32,7 @@ public final class ViewActivity extends BloodyActivity implements Viewer.Host {
         }
         String type = intent.getType() != null ? intent.getType() : getContentResolver().getType(uri);
         single = new Media(uri, type != null && type.startsWith("video/"), Media.inMediaStore(uri));
+        single.gif = "image/gif".equals(type);
         actions = new Actions(this);
         info = new Info(this);
         viewer = new Viewer(this, this, actions, info);
@@ -123,6 +124,11 @@ public final class ViewActivity extends BloodyActivity implements Viewer.Host {
 
     @Override protected void onBack() {
         if (!viewer.handleBack()) finish();
+    }
+
+    @Override protected void onStart() {
+        super.onStart();
+        if (viewer != null) viewer.start();
     }
 
     @Override protected void onStop() {

@@ -13,6 +13,7 @@ import android.text.TextPaint;
 import android.text.TextUtils;
 import android.text.format.DateFormat;
 import android.text.format.DateUtils;
+import android.util.SparseArray;
 import android.util.TypedValue;
 import android.view.GestureDetector;
 import android.view.MotionEvent;
@@ -52,7 +53,9 @@ final class PhotoGrid extends View {
     private Library.Album[] albums;
     private boolean headers = true;
     private Core.Rows rows = new Core.Rows();
-    private String[] titles = new String[0];
+    private String[] titles = new String[0], albumNames = new String[0], albumCounts = new String[0];
+    /** "1:23" by length in seconds, so that scrolling formats nothing. */
+    private final SparseArray<String> durations = new SparseArray<>();
     private final BitSet selection = new BitSet();
     private int selected;
     private boolean selectable = true;
@@ -169,7 +172,14 @@ final class PhotoGrid extends View {
         return r < rows.value.length && scroll > 0 ? library.id[items[rows.value[r]]] : -1;
     }
 
+    /** Asked before the grid had a size: done when it gets one. */
+    private long pendingId = -1;
+
     void scrollToId(long id) {
+        if (rows.value.length == 0) {
+            pendingId = id;
+            return;
+        }
         for (int i = 0; i < items.length; i++) {
             if (library.id[items[i]] != id) continue;
             scroll = clamp(rows.top[rows.rowOf(i)]);
@@ -209,6 +219,9 @@ final class PhotoGrid extends View {
             rows = Core.layout(columns, rowHeight, headerHeight, days, items.length);
         }
         titles = new String[rows.sectionDate.length];
+        int n = albums == null ? 0 : albums.length;
+        albumNames = new String[n];
+        albumCounts = new String[n];
     }
 
     private static int maxColumns(float dp) {
@@ -218,7 +231,11 @@ final class PhotoGrid extends View {
     @Override protected void onSizeChanged(int w, int h, int oldW, int oldH) {
         long anchor = w != oldW ? firstVisibleId() : -1;
         if (w != oldW) relayout();
-        if (anchor >= 0) scrollToId(anchor);
+        if (anchor < 0) anchor = pendingId;
+        if (anchor >= 0 && rows.value.length > 0) {
+            pendingId = -1;
+            scrollToId(anchor);
+        }
         scroll = clamp(scroll);
     }
 
@@ -246,11 +263,14 @@ final class PhotoGrid extends View {
     private boolean place(int position, RectF into) {
         if (rows.value.length == 0) return false;
         int r = rows.rowOf(position);
-        int column = position - rows.value[r];
-        float x = albums != null ? gap * 4 + column * (cell + gap * 4) : column * (cell + gap);
-        float y = rows.top[r] - scroll;
-        into.set(x, y, x + cell, y + rowHeight - (albums != null ? 0 : gap));
+        place(position, position - rows.value[r], rows.top[r], into);
         return true;
+    }
+
+    private void place(int position, int column, int top, RectF into) {
+        float x = albums != null ? gap * 4 + column * (cell + gap * 4) : column * (cell + gap);
+        float y = top - scroll;
+        into.set(x, y, x + cell, y + rowHeight - (albums != null ? 0 : gap));
     }
 
     // ---- selection ----
@@ -336,15 +356,16 @@ final class PhotoGrid extends View {
     @Override protected void onDraw(Canvas canvas) {
         thumbs.begin();
         if (rows.value.length > 0) {
-            for (int r = rows.rowAt(scroll); r < rows.value.length && rows.top[r] < scroll + getHeight(); r++) {
+            // Bottom up: the thumbnails asked for last load first, so the top of the screen fills first.
+            for (int r = rows.rowAt(scroll + getHeight() - 1), first = rows.rowAt(scroll); r >= first; r--) {
                 int v = rows.value[r];
                 if (v < 0) {
                     String s = dayTitle(v & ~Core.HEADER);
                     title.setColor(getContext().getColor(R.color.text));
                     canvas.drawText(s, 12 * density, rows.top[r] - scroll + headerHeight - 10 * density, title);
                 } else {
-                    for (int p = v, end = rows.end(r); p < end; p++) {
-                        place(p, to);
+                    for (int p = rows.end(r) - 1; p >= v; p--) {
+                        place(p, p - v, rows.top[r], to);
                         if (albums != null) drawAlbum(canvas, p);
                         else drawItem(canvas, p);
                     }
@@ -386,7 +407,9 @@ final class PhotoGrid extends View {
         picture(canvas, i, to, chosen ? 8 * density : 0);
         float pad = 6 * density;
         if (library.video(i)) {
-            String d = time(library.duration[i]);
+            int seconds = (library.duration[i] + 500) / 1000;
+            String d = durations.get(seconds);
+            if (d == null) durations.put(seconds, d = time(library.duration[i]));
             small.setColor(0xFFFFFFFF);
             small.setShadowLayer(3 * density, 0, 0, 0xFF000000);
             float x = to.right - pad - small.measureText(d);
@@ -437,9 +460,13 @@ final class PhotoGrid extends View {
         picture(canvas, a.first, to, 12 * density);
         float line = y + cell + gap * 2 - title.ascent();
         title.setColor(getContext().getColor(R.color.text));
-        canvas.drawText(TextUtils.ellipsize(a.name, title, cell, TextUtils.TruncateAt.END).toString(), x, line, title);
+        if (albumNames[p] == null) {
+            albumNames[p] = TextUtils.ellipsize(a.name, title, cell, TextUtils.TruncateAt.END).toString();
+            albumCounts[p] = String.valueOf(a.count);
+        }
+        canvas.drawText(albumNames[p], x, line, title);
         small.setColor(getContext().getColor(R.color.text_dim));
-        canvas.drawText(String.valueOf(a.count), x, line + title.descent() - small.ascent(), small);
+        canvas.drawText(albumCounts[p], x, line + title.descent() - small.ascent(), small);
     }
 
     private float thumbTop() {

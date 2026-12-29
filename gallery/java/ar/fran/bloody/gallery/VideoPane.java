@@ -46,10 +46,11 @@ final class VideoPane extends FrameLayout implements TextureView.SurfaceTextureL
         }
     };
 
-    VideoPane(Activity a, Uri uri, Runnable tapped) {
+    VideoPane(Activity a, Uri uri, int from, Runnable tapped) {
         super(a);
         activity = a;
         this.uri = uri;
+        resumeAt = from;
         this.tapped = tapped;
         setBackgroundColor(0xFF000000);
         setClickable(true);

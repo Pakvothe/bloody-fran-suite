@@ -25,6 +25,8 @@ final class Viewer extends FrameLayout implements PhotoView.Listener {
         int count();
         Media get(int position);
         Library library();
+        /** Whether the screen behind is fully hidden, so it need not be composited. */
+        default void covering(boolean on) {}
         /** The viewer asks to go away. */
         void closeViewer();
         /** Something was changed; read the phone again. */
@@ -42,10 +44,12 @@ final class Viewer extends FrameLayout implements PhotoView.Listener {
     private final TextView title;
     private final ImageButton star, share, edit, delete, restore;
     private VideoPane video;
+    /** Where a video was when the app was left. */
+    private android.net.Uri resume;
+    private int resumeAt;
     private Editor editor;
     private boolean bars = true, sliding;
     private final android.graphics.Rect safe = new android.graphics.Rect();
-    private float dragged;
 
     private final Runnable slide = new Runnable() {
         @Override public void run() {
@@ -129,6 +133,7 @@ final class Viewer extends FrameLayout implements PhotoView.Listener {
         setBars(true);
         photo.show(position);
         moved(photo.position());
+        host.covering(true);
     }
 
     boolean opened() {
@@ -173,6 +178,7 @@ final class Viewer extends FrameLayout implements PhotoView.Listener {
     }
 
     void close() {
+        host.covering(false);
         stopSlides();
         closeVideo();
         closeEditor();
@@ -181,9 +187,18 @@ final class Viewer extends FrameLayout implements PhotoView.Listener {
         setVisibility(GONE);
     }
 
+    /** Off screen nothing stays: no player, no neighbours, no sharp piece. */
     void stop() {
         stopSlides();
-        if (video != null) video.pause();
+        if (video != null) {
+            resume = photo.media() == null ? null : photo.media().uri;
+            resumeAt = closeVideo();
+        }
+        photo.trim();
+    }
+
+    void start() {
+        if (opened()) photo.restore();
     }
 
     void destroy() {
@@ -211,8 +226,7 @@ final class Viewer extends FrameLayout implements PhotoView.Listener {
         star.setVisibility(stars ? VISIBLE : GONE);
         Icons.set(star, m.favourite ? R.drawable.ic_heart_on : R.drawable.ic_heart,
                 m.favourite ? R.string.unfavourite : R.string.favourite);
-        boolean gif = !m.video && "image/gif".equals(activity.getContentResolver().getType(m.uri));
-        edit.setVisibility(!m.video && !m.trashed && !gif ? VISIBLE : GONE);
+        edit.setVisibility(!m.video && !m.trashed && !m.gif ? VISIBLE : GONE);
         share.setVisibility(m.trashed ? GONE : VISIBLE);
         restore.setVisibility(m.trashed ? VISIBLE : GONE);
         delete.setVisibility(m.owned ? VISIBLE : GONE);
@@ -227,23 +241,25 @@ final class Viewer extends FrameLayout implements PhotoView.Listener {
         Media m = photo.media();
         if (m == null || !m.video || video != null) return;
         stopSlides();
-        video = new VideoPane(activity, m.uri, () -> setBars(!bars));
+        video = new VideoPane(activity, m.uri, m.uri.equals(resume) ? resumeAt : 0, () -> setBars(!bars));
+        resume = null;
         video.bars(bars, safe.left, safe.right, bars ? safe.bottom : 0);
         // Above the picture, below the top bar; the bottom bar would cover its controls.
         addView(video, 1);
         bottom.setVisibility(GONE);
     }
 
-    private void closeVideo() {
-        if (video == null) return;
-        video.release();
+    private int closeVideo() {
+        if (video == null) return 0;
+        int at = video.release();
         removeView(video);
         video = null;
         bottom.setVisibility(bars ? VISIBLE : GONE);
+        return at;
     }
 
     @Override public void dragged(float part) {
-        dragged = part;
+        host.covering(part == 0);
         int alpha = 255 - Math.min(255, (int) (part * 500));
         setBackgroundColor(alpha << 24);
         boolean show = bars && part == 0;

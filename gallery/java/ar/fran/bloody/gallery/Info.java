@@ -46,7 +46,17 @@ final class Info {
         }
     }
 
+    /** The query and the camera data are read off the main thread. */
     void show(Media m) {
+        new Thread(() -> {
+            String text = describe(m);
+            activity.runOnUiThread(() -> {
+                if (!activity.isDestroyed()) dialog(m, text);
+            });
+        }).start();
+    }
+
+    private String describe(Media m) {
         ContentResolver r = activity.getContentResolver();
         StringBuilder t = new StringBuilder();
         String name = null, folder = null;
@@ -76,9 +86,13 @@ final class Info {
         if (duration > 0) line(t, R.string.duration, PhotoGrid.time((int) duration));
         if (!m.video) camera(t, m.uri);
         if (folder != null) line(t, R.string.path, folder + (name == null ? "" : name));
+        return t.toString().trim();
+    }
+
+    private void dialog(Media m, String text) {
         AlertDialog.Builder d = new AlertDialog.Builder(activity)
                 .setTitle(R.string.details)
-                .setMessage(t.toString().trim())
+                .setMessage(text)
                 .setPositiveButton(R.string.ok, null);
         if (m.owned) d.setNeutralButton(R.string.show_place, (x, w) -> place(m));
         d.show();

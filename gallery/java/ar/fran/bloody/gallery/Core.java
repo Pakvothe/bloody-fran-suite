@@ -76,12 +76,18 @@ final class Core {
     static Rows layout(int columns, int rowHeight, int headerHeight, int[] days, int n) {
         ByteBuffer in = buffer(16 + n * 4);
         in.putInt(columns).putInt(rowHeight).putInt(headerHeight).putInt(n);
-        for (int i = 0; i < n; i++) in.putInt(days == null ? 0 : days[i]);
+        int sections = 0;
+        for (int i = 0; i < n; i++) {
+            int day = days == null ? 0 : days[i];
+            in.putInt(day);
+            if (i == 0 || headerHeight > 0 && day != days[i - 1]) sections++;
+        }
         Rows r = new Rows();
-        // Worst case: every item alone in its day.
-        ByteBuffer out = call(1, in.array(), 12 + n * 28);
+        // A section has its own 12 bytes, a header row and at most one partly filled row.
+        ByteBuffer out = call(1, in.array(), 12 + sections * 28 + (n / columns + 1) * 8);
         if (out == null) return r;
-        int sections = out.getInt(), rows = out.getInt();
+        sections = out.getInt();
+        int rows = out.getInt();
         r.height = out.getInt();
         r.items = n;
         r.sectionFirst = new int[sections];

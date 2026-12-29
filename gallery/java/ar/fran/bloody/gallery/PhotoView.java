@@ -20,6 +20,7 @@ import android.graphics.drawable.BitmapDrawable;
 import android.graphics.drawable.Drawable;
 import android.media.ExifInterface;
 import android.net.Uri;
+import android.os.ParcelFileDescriptor;
 import android.util.Size;
 import android.view.GestureDetector;
 import android.view.MotionEvent;
@@ -50,8 +51,9 @@ final class PhotoView extends View {
 
     private static final class Slot {
         int position = -1;
-        Media media;
-        Drawable drawable;
+        volatile Media media;
+        volatile Drawable drawable;
+        boolean loading;
         /** Size of the whole picture as shown, after its orientation. */
         int width, height;
         /** Pieces can be decoded from it. */
@@ -176,8 +178,9 @@ final class PhotoView extends View {
 
     private void load(Slot s) {
         int w = getWidth(), h = getHeight();
-        if (s.media == null || s.drawable != null || w == 0 || h == 0) return;
+        if (s.media == null || s.drawable != null || s.loading || w == 0 || h == 0) return;
         Media m = s.media;
+        s.loading = true;
         loader.execute(() -> {
             // Swiped past before its turn came.
             if (s.media == null || !s.media.uri.equals(m.uri) || s.drawable != null) return;
@@ -204,6 +207,7 @@ final class PhotoView extends View {
             Drawable done = d;
             boolean pieces = tiled;
             post(() -> {
+                s.loading = false;
                 if (s.media == null || !s.media.uri.equals(m.uri) || done == null) return;
                 s.drawable = done;
                 s.tiled = pieces;
@@ -251,14 +255,39 @@ final class PhotoView extends View {
         current = new Slot();
         next = new Slot();
         dropTile();
-        if (region != null) region.recycle();
-        region = null;
-        regionUri = null;
+        dropRegion();
+    }
+
+    /** The decoder belongs to the loading thread. */
+    private void dropRegion() {
+        if (loader.isShutdown()) return;
+        loader.execute(() -> {
+            if (region != null) region.recycle();
+            region = null;
+            regionUri = null;
+        });
+    }
+
+    /** Keeps only the screen-size picture being looked at. */
+    void trim() {
+        stopMotion();
+        for (Slot s : new Slot[] {previous, next}) {
+            release(s);
+            s.drawable = null;
+        }
+        if (current.drawable instanceof AnimatedImageDrawable) ((AnimatedImageDrawable) current.drawable).stop();
+        zoom.reset();
+        dropTile();
+        dropRegion();
+    }
+
+    void restore() {
+        if (current.position >= 0 && current.position < listener.count()) show(current.position);
     }
 
     void destroy() {
         clear();
-        loader.shutdownNow();
+        loader.shutdown();
     }
 
     // ---- drawing ----
@@ -337,8 +366,9 @@ final class PhotoView extends View {
                 Math.min(s.width, (int) Math.ceil((getWidth() - left) / scale)),
                 Math.min(s.height, (int) Math.ceil((getHeight() - top) / scale)));
         if (seen.isEmpty()) return;
+        // Between 0.75 and 1.5 decoded pixels per screen pixel.
         int sample = 1;
-        while (sample * 2 * scale <= 1) sample *= 2;
+        while (sample * 2 * scale <= 1.34f) sample *= 2;
         int request = ++tileRequest, step = sample;
         Media m = s.media;
         int fullW = s.width, fullH = s.height;
@@ -356,8 +386,9 @@ final class PhotoView extends View {
                             regionExif = exif.getAttributeInt(ExifInterface.TAG_ORIENTATION, 1);
                         }
                     }
-                    try (InputStream in = resolver.openInputStream(m.uri)) {
-                        region = BitmapRegionDecoder.newInstance(in, false);
+                    // From the file itself: a stream would be copied whole into memory.
+                    try (ParcelFileDescriptor f = resolver.openFileDescriptor(m.uri, "r")) {
+                        region = BitmapRegionDecoder.newInstance(f.getFileDescriptor(), false);
                     }
                     regionUri = m.uri;
                 }
