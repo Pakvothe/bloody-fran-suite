@@ -6,7 +6,7 @@ They run on Android 10 or newer, including 32-bit phones with 1 GB of memory.
 
 | App | What it does | Status |
 |---|---|---|
-| [Bloody Calculator](calculator/) | Classic and scientific, with history | [0.1.3](https://github.com/Pakvothe/bloody-fran-suite/releases/tag/calculator-v0.1.3) |
+| [Bloody Calculator](calculator/) | Classic and scientific, with history | [0.2.0](https://github.com/Pakvothe/bloody-fran-suite/releases/tag/calculator-v0.2.0) |
 | Bloody Files | Browse, search, copy, move, delete, find what takes space | In progress |
 | Bloody Notes | Notes and checklists | In progress |
 | Bloody Alarm | Alarms, timer, stopwatch | In progress |
@@ -21,6 +21,8 @@ They run on Android 10 or newer, including 32-bit phones with 1 GB of memory.
 Also by the same author, in its own repository: [Fran Launcher](https://github.com/Pakvothe/fran-launcher), an ultralight home screen for phones and tablets.
 
 Light by design: nothing runs when an app is closed, and nothing is redrawn while it is idle. Each app's README has its measurements. They come from a Galaxy S24 Ultra, whose very large screen raises the graphics memory; smaller phones need much less.
+
+They share one look, with automatic, light and dark themes: see [DESIGN.md](DESIGN.md).
 
 ## How it is built
 
