@@ -725,7 +725,8 @@ final class Stage extends View implements MediaWatcher.Listener, ClockTicker.Lis
                         postOnAnimation(homeFling);
                     }
                 } else if (dragDrawer) {
-                    if (vy < -minFling * 4 || drawer.node.getTranslationY() < h * 0.7f) openDrawer();
+                    // Judged where the finger lifts: a busy frame can merge a whole swipe into one early move.
+                    if (vy < -minFling * 4 || h + (y - downY) < h * 0.7f) openDrawer();
                     else closeDrawer(true);
                 } else if (!moved) {
                     int hit = home.hit(x, y);
@@ -742,7 +743,7 @@ final class Stage extends View implements MediaWatcher.Listener, ClockTicker.Lis
                 }
                 break;
             case T_DRAWER_CLOSE:
-                if (vy > minFling * 4 || drawer.node.getTranslationY() > h * 0.3f) closeDrawer(true);
+                if (vy > minFling * 4 || y - downY > h * 0.3f) closeDrawer(true);
                 else openDrawer();
                 break;
             case T_DRAWER:

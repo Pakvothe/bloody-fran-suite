@@ -29,7 +29,15 @@ public final class Sheet {
 
     public Sheet(Activity a, CharSequence title) {
         this.a = a;
-        dialog = new Dialog(a, R.style.Bloody_Sheet);
+        dialog = new Dialog(a, R.style.Bloody_Sheet) {
+            // A keyboard opened for a field of the sheet would stay up over the screen below.
+            @Override public void dismiss() {
+                View v = getWindow() == null ? null : getWindow().peekDecorView();
+                if (v != null && v.getWindowToken() != null) a.getSystemService(android.view.inputmethod.InputMethodManager.class)
+                        .hideSoftInputFromWindow(v.getWindowToken(), 0);
+                super.dismiss();
+            }
+        };
         panel = new LinearLayout(a);
         panel.setOrientation(LinearLayout.VERTICAL);
         GradientDrawable d = Ui.shape(a, a.getColor(R.color.surface), 24);
