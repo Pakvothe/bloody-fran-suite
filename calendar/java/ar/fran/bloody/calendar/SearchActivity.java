@@ -12,6 +12,7 @@ import android.text.InputType;
 import android.text.TextWatcher;
 import android.util.LongSparseArray;
 import android.view.Gravity;
+import android.view.View;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
@@ -30,20 +31,27 @@ public final class SearchActivity extends BloodyActivity {
 
     private EditText query;
     private EventList adapter;
+    private View nothing;
     private Index index;
     private volatile int generation;
     private final Runnable search = this::search;
 
     @Override protected void onCreate(Bundle saved) {
         super.onCreate(saved);
-        Form f = new Form(this, "");
-        f.bar.removeView(f.title);
-        query = new EditText(this);
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout bar = new LinearLayout(this);
+        bar.setGravity(Gravity.CENTER_VERTICAL);
+        bar.setPadding(Ui.dp(this, 4), Ui.dp(this, 8), Ui.dp(this, 12), Ui.dp(this, 8));
+        bar.addView(Ui.iconButton(this, R.drawable.b_back, getString(R.string.b_back), false, v -> finish()));
+        query = Ui.field(new EditText(this));
         query.setHint(R.string.search_hint);
         query.setSingleLine(true);
         query.setInputType(InputType.TYPE_CLASS_TEXT);
-        query.setMinHeight(Ui.dp(this, 52));
-        f.bar.addView(query, new LinearLayout.LayoutParams(0, -2, 1));
+        LinearLayout.LayoutParams q = new LinearLayout.LayoutParams(0, -2, 1);
+        q.setMarginStart(Ui.dp(this, 4));
+        bar.addView(query, q);
+        root.addView(bar);
         ListView list = new ListView(this);
         list.setDivider(null);
         adapter = new EventList(this);
@@ -56,11 +64,13 @@ public final class SearchActivity extends BloodyActivity {
                     .putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, e.begin)
                     .putExtra(CalendarContract.EXTRA_EVENT_END_TIME, e.end));
         });
+        nothing = Ui.empty(this, R.drawable.b_search, getString(R.string.no_results), null);
+        nothing.setVisibility(View.GONE);
         FrameLayout center = new FrameLayout(this);
-        int width = getResources().getConfiguration().screenWidthDp;
-        center.addView(list, new FrameLayout.LayoutParams(width > 640 ? Ui.dp(this, 640) : -1, -1, Gravity.CENTER_HORIZONTAL));
-        f.root.addView(center, new LinearLayout.LayoutParams(-1, 0, 1));
-        setScreen(f.root);
+        center.addView(list, new FrameLayout.LayoutParams(Form.width(this), -1, Gravity.CENTER_HORIZONTAL));
+        center.addView(nothing);
+        root.addView(center, new LinearLayout.LayoutParams(-1, 0, 1));
+        setScreen(root);
         query.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
             @Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
@@ -117,6 +127,7 @@ public final class SearchActivity extends BloodyActivity {
             adapter.rows.clear();
             adapter.rows.addAll(rows);
             adapter.notifyDataSetChanged();
+            nothing.setVisibility(rows.isEmpty() && !words.trim().isEmpty() ? View.VISIBLE : View.GONE);
         });
     }
 
@@ -146,7 +157,6 @@ public final class SearchActivity extends BloodyActivity {
             out.add(EventList.note(c.getString(R.string.past), 0, null));
             add(c, out, past);
         }
-        if (out.isEmpty()) out.add(EventList.note(c.getString(R.string.no_results), 0, null));
         return out;
     }
 

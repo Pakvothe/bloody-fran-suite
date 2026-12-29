@@ -16,14 +16,12 @@ import android.os.SystemClock;
 import android.provider.CalendarContract;
 import android.provider.Settings;
 import android.view.Gravity;
-import android.view.Menu;
 import android.view.View;
 import android.widget.AbsListView;
 import android.widget.FrameLayout;
-import android.widget.ImageButton;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ListView;
-import android.widget.PopupMenu;
 import android.widget.TextView;
 import ar.fran.bloody.BloodyActivity;
 import ar.fran.bloody.Ui;
@@ -45,6 +43,8 @@ public final class MainActivity extends BloodyActivity {
     private long day, lastToday;
     private TextView title;
     private LinearLayout tabs;
+    private FrameLayout notice;
+    private boolean noCalendars;
     private SwipeFrame body;
     private View add;
     private ListView list;
@@ -69,6 +69,7 @@ public final class MainActivity extends BloodyActivity {
     private final Runnable reload = () -> {
         changedSince = 0;
         load();
+        checkAccounts();
     };
     private final BroadcastReceiver clock = new BroadcastReceiver() {
         @Override public void onReceive(Context c, Intent i) {
@@ -95,72 +96,49 @@ public final class MainActivity extends BloodyActivity {
 
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        LinearLayout bar = new LinearLayout(this);
-        bar.setGravity(Gravity.CENTER_VERTICAL);
-        bar.setPadding(Ui.dp(this, 8), Ui.dp(this, 4), Ui.dp(this, 4), 0);
-        title = Ui.button(this, "", 20, R.color.text, 0, null, v -> pickDate());
+        LinearLayout bar = Ui.bar(this, "", null,
+                Ui.iconButton(this, R.drawable.ic_today, getString(R.string.today), false, v -> go(Fmt.today())),
+                Ui.iconButton(this, R.drawable.b_search, getString(R.string.search), false,
+                        v -> startActivity(new Intent(this, SearchActivity.class))),
+                Ui.iconButton(this, R.drawable.b_settings, getString(R.string.settings), false,
+                        v -> startActivity(new Intent(this, SettingsActivity.class))));
+        // The month is the way to any date. It shrinks rather than lose its year on narrow screens.
+        title = (TextView) bar.getChildAt(0);
+        Ui.fit(title, 22);
         title.setGravity(Gravity.CENTER_VERTICAL);
-        title.setPadding(Ui.dp(this, 8), 0, 0, 0);
-        title.setMaxLines(2);
-        bar.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
-        TextView today = Ui.button(this, getString(R.string.today), 14, R.color.accent, 0, null, v -> go(Fmt.today()));
-        today.setPadding(Ui.dp(this, 8), 0, Ui.dp(this, 8), 0);
-        bar.addView(today);
-        bar.addView(icon(R.drawable.ic_search, R.string.search, v -> startActivity(new Intent(this, SearchActivity.class))));
-        bar.addView(icon(R.drawable.ic_more, R.string.more, this::menu));
+        title.setClickable(true);
+        title.setFocusable(true);
+        title.setBackground(Ui.round(this, 0, 14));
+        title.getLayoutParams().height = Ui.dp(this, 48 * Math.max(1, getResources().getConfiguration().fontScale));
+        title.setOnClickListener(v -> pickDate());
         root.addView(bar, new LinearLayout.LayoutParams(-1, -2));
 
-        tabs = new LinearLayout(this);
-        tabs.setPadding(Ui.dp(this, 8), 0, Ui.dp(this, 8), Ui.dp(this, 4));
-        int[] names = {R.string.agenda, R.string.day, R.string.week, R.string.month};
-        for (int i = 0; i < names.length; i++) {
-            int m = i;
-            TextView t = Ui.button(this, getString(names[i]), 14, R.color.text, 0, null, v -> setMode(m));
-            t.setMaxLines(1);
-            Ui.fit(t, 14);
-            tabs.addView(t, new LinearLayout.LayoutParams(0, Ui.dp(this, 48), 1));
-        }
-        root.addView(tabs, new LinearLayout.LayoutParams(-1, -2));
-
+        notice = new FrameLayout(this);
+        root.addView(notice, new LinearLayout.LayoutParams(-1, -2));
         FrameLayout stack = new FrameLayout(this);
         body = new SwipeFrame(this);
         stack.addView(body, new FrameLayout.LayoutParams(-1, -1));
-        ImageButton plus = icon(R.drawable.ic_add, R.string.new_event, v -> create(defaultStart()));
-        plus.setBackground(Ui.round(this, getColor(R.color.accent), 28));
+        ImageView plus = new ImageView(this);
+        plus.setImageDrawable(Ui.icon(this, R.drawable.b_add, R.color.on_accent, 24));
+        plus.setScaleType(ImageView.ScaleType.CENTER);
+        plus.setBackground(Ui.round(this, getColor(R.color.action), 999));
         plus.setElevation(Ui.dp(this, 4));
+        plus.setContentDescription(getString(R.string.new_event));
+        plus.setFocusable(true);
+        plus.setOnClickListener(v -> create(defaultStart()));
         add = plus;
         FrameLayout.LayoutParams at = new FrameLayout.LayoutParams(Ui.dp(this, 56), Ui.dp(this, 56), Gravity.BOTTOM | Gravity.END);
         at.setMargins(0, 0, Ui.dp(this, 16), Ui.dp(this, 16));
         stack.addView(plus, at);
         root.addView(stack, new LinearLayout.LayoutParams(-1, 0, 1));
+
+        tabs = Ui.tabs(this, new int[] {R.drawable.ic_agenda, R.drawable.ic_day, R.drawable.ic_week, R.drawable.ic_month},
+                new CharSequence[] {getString(R.string.agenda), getString(R.string.day), getString(R.string.week),
+                        getString(R.string.month)}, mode, this::setMode);
+        root.addView(tabs, new LinearLayout.LayoutParams(-1, -2));
         setScreen(root);
         build();
         if (!Store.canRead(this) && saved == null) requestPermissions(new String[] {Manifest.permission.READ_CALENDAR}, 1);
-    }
-
-    private ImageButton icon(int drawable, int description, View.OnClickListener click) {
-        ImageButton b = new ImageButton(this);
-        b.setImageResource(drawable);
-        b.setBackground(Ui.round(this, 0, 24));
-        b.setContentDescription(getString(description));
-        b.setOnClickListener(click);
-        b.setMinimumWidth(Ui.dp(this, 48));
-        b.setMinimumHeight(Ui.dp(this, 48));
-        return b;
-    }
-
-    private void menu(View anchor) {
-        PopupMenu m = new PopupMenu(this, anchor);
-        m.getMenu().add(Menu.NONE, 1, 1, R.string.go_to_date);
-        m.getMenu().add(Menu.NONE, 2, 2, R.string.settings);
-        m.getMenu().add(Menu.NONE, 3, 3, R.string.about);
-        m.setOnMenuItemClickListener(i -> {
-            if (i.getItemId() == 1) pickDate();
-            else if (i.getItemId() == 2) startActivity(new Intent(this, SettingsActivity.class));
-            else Ui.about(this);
-            return true;
-        });
-        m.show();
     }
 
     /** Links to a date, and the launcher or another app asking for the calendar. */
@@ -195,6 +173,8 @@ public final class MainActivity extends BloodyActivity {
         registerReceiver(clock, f);
         lastToday = Fmt.today();
         load();
+        checkAccounts();
+        Widget.followTheme(this);
     }
 
     private void observe() {
@@ -306,17 +286,19 @@ public final class MainActivity extends BloodyActivity {
         monthEvents = null;
         agendaFrom = 1;
         agendaTo = 0;
-        for (int i = 0; i < tabs.getChildCount(); i++) {
-            TextView t = (TextView) tabs.getChildAt(i);
-            t.setSelected(i == mode);
-            t.setTextColor(getColor(i == mode ? R.color.on_accent : R.color.text));
-            t.setBackground(Ui.round(this, i == mode ? getColor(R.color.accent) : 0, 18));
-        }
+        Ui.tab(tabs, mode);
         allowed = Store.canRead(this);
         tabs.setVisibility(allowed ? View.VISIBLE : View.GONE);
         add.setVisibility(allowed ? View.VISIBLE : View.GONE);
         if (!allowed) {
+            notice.removeAllViews();
             ask();
+            return;
+        }
+        if (noCalendars) {
+            tabs.setVisibility(View.GONE);
+            add.setVisibility(View.GONE);
+            noAccount();
             return;
         }
         if (mode == AGENDA) {
@@ -381,14 +363,7 @@ public final class MainActivity extends BloodyActivity {
     }
 
     private void ask() {
-        LinearLayout box = new LinearLayout(this);
-        box.setOrientation(LinearLayout.VERTICAL);
-        box.setGravity(Gravity.CENTER);
-        box.setPadding(Ui.dp(this, 24), 0, Ui.dp(this, 24), 0);
-        TextView why = Ui.text(this, getString(R.string.need_access), 16, R.color.text_dim);
-        why.setGravity(Gravity.CENTER);
-        box.addView(why, new LinearLayout.LayoutParams(-1, -2));
-        TextView allow = Ui.button(this, getString(R.string.allow), 16, R.color.on_accent, R.color.accent, null, v -> {
+        android.view.View allow = Ui.primary(this, getString(R.string.allow), v -> {
             // Once refused for good, only the system settings can grant it.
             if (Store.prefs(this).getBoolean("asked", false)
                     && !shouldShowRequestPermissionRationale(Manifest.permission.READ_CALENDAR)) {
@@ -398,12 +373,33 @@ public final class MainActivity extends BloodyActivity {
                 requestPermissions(new String[] {Manifest.permission.READ_CALENDAR}, 1);
             }
         });
-        allow.setPadding(Ui.dp(this, 24), Ui.dp(this, 8), Ui.dp(this, 24), Ui.dp(this, 8));
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
-        lp.topMargin = Ui.dp(this, 16);
-        box.addView(allow, lp);
-        body.addView(box);
+        body.addView(Ui.empty(this, R.drawable.ic_today, getString(R.string.need_access), allow));
         title.setText(R.string.app_name);
+    }
+
+    /** Nothing to show and nowhere to write: the way out is an account, and the sync that fills it. */
+    private void noAccount() {
+        String why = getString(Accounts.googleSyncMissing(this) ? R.string.no_google_sync : R.string.no_calendars);
+        body.addView(Ui.empty(this, R.drawable.ic_today, why,
+                Ui.primary(this, getString(R.string.add_account), v -> Accounts.add(this))));
+        title.setText(R.string.app_name);
+    }
+
+    /** Whether there are calendars at all, and whether their changes can arrive. */
+    private void checkAccounts() {
+        if (!allowed) return;
+        Context app = getApplicationContext();
+        Io.load(this, () -> Store.calendars(app), calendars -> {
+            if (noCalendars != calendars.isEmpty()) {
+                noCalendars = calendars.isEmpty();
+                build();
+                load();
+            }
+            notice.removeAllViews();
+            View line = noCalendars ? null : Accounts.notice(this, calendars);
+            notice.setPadding(Ui.dp(this, 16), 0, Ui.dp(this, 16), line == null ? 0 : Ui.dp(this, 8));
+            if (line != null) notice.addView(line);
+        });
     }
 
     private void heading() {
@@ -424,7 +420,7 @@ public final class MainActivity extends BloodyActivity {
 
     /** Reads the days on screen, and a margin, away from the main thread. */
     private void load() {
-        if (!allowed || !Store.canRead(this)) return;
+        if (!allowed || noCalendars || !Store.canRead(this)) return;
         int mine = ++generation;
         loading = false;
         heading();

@@ -7,9 +7,6 @@
     <string name="month">Month</string>
     <string name="today">Today</string>
     <string name="tomorrow">Tomorrow</string>
-    <string name="more">More options</string>
-    <string name="back">Back</string>
-    <string name="go_to_date">Go to date</string>
     <string name="new_event">New event</string>
     <string name="edit_event">Edit event</string>
     <string name="edit">Edit</string>
@@ -81,12 +78,12 @@
     <string name="search_hint">Search events</string>
     <string name="past">Past</string>
     <string name="no_results">Nothing found</string>
-    <string name="shown_calendars">Calendars shown in this app</string>
-    <string name="no_calendars">No calendars. Allow access, or add an account in the phone\'s settings</string>
+    <string name="shown_calendars">Calendars</string>
+    <string name="no_calendars">No calendars on this phone yet. Add an account to see yours</string>
     <string name="first_day">First day of the week</string>
     <string name="automatic">Automatic</string>
     <string name="notify_reminders">Notify reminders</string>
-    <string name="notify_note">Off by default: the phone\'s own calendar may already notify, and you would get each reminder twice.</string>
+    <string name="notify_note">Off by default. If you turn it on, turn off the notifications of the other calendar app, or you get each reminder twice.</string>
     <string name="snooze">Snooze %d min</string>
     <string name="widget_description">Today and what comes next</string>
     <string name="widget_no_access">Tap to give access to the calendar</string>
@@ -134,4 +131,13 @@
         <item quantity="one">%1$d day before at %2$s</item>
         <item quantity="other">%1$d days before at %2$s</item>
     </plurals>
+    <string name="add_account">Add Google account</string>
+    <string name="refresh">Refresh now</string>
+    <string name="syncing">Syncing…</string>
+    <string name="nothing_to_sync">There is no account to sync</string>
+    <string name="no_google_sync">Google Calendar sync is missing or disabled on this phone, so Google calendars don\'t update</string>
+    <string name="sync_off">Automatic sync is off</string>
+    <string name="open_settings">Open settings</string>
+    <string name="open_settings_by_hand">Add it from the phone\'s settings, under Accounts</string>
+    <string name="need_write_calendars">Without permission to write, the calendars can\'t be switched</string>
 </resources>

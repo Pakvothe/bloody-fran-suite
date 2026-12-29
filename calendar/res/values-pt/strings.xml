@@ -7,9 +7,6 @@
     <string name="month">Mês</string>
     <string name="today">Hoje</string>
     <string name="tomorrow">Amanhã</string>
-    <string name="more">Mais opções</string>
-    <string name="back">Voltar</string>
-    <string name="go_to_date">Ir para uma data</string>
     <string name="new_event">Novo evento</string>
     <string name="edit_event">Editar evento</string>
     <string name="edit">Editar</string>
@@ -81,12 +78,12 @@
     <string name="search_hint">Buscar eventos</string>
     <string name="past">Anteriores</string>
     <string name="no_results">Nada encontrado</string>
-    <string name="shown_calendars">Agendas mostradas neste app</string>
-    <string name="no_calendars">Nenhuma agenda. Permita o acesso ou adicione uma conta nas configurações do telefone</string>
+    <string name="shown_calendars">Agendas</string>
+    <string name="no_calendars">Ainda não há agendas neste telefone. Adicione uma conta para ver as suas</string>
     <string name="first_day">Primeiro dia da semana</string>
     <string name="automatic">Automático</string>
     <string name="notify_reminders">Avisar lembretes</string>
-    <string name="notify_note">Desativado por padrão: o calendário do telefone pode já avisar, e cada lembrete chegaria duas vezes.</string>
+    <string name="notify_note">Desativado por padrão. Se ativar, desligue as notificações do outro app de agenda, ou cada lembrete chega duas vezes.</string>
     <string name="snooze">Adiar %d min</string>
     <string name="widget_description">Hoje e o que vem depois</string>
     <string name="widget_no_access">Toque para permitir o acesso ao calendário</string>
@@ -134,4 +131,13 @@
         <item quantity="one">%1$d dia antes às %2$s</item>
         <item quantity="other">%1$d dias antes às %2$s</item>
     </plurals>
+    <string name="add_account">Adicionar conta do Google</string>
+    <string name="refresh">Atualizar agora</string>
+    <string name="syncing">Sincronizando…</string>
+    <string name="nothing_to_sync">Não há nenhuma conta para sincronizar</string>
+    <string name="no_google_sync">A sincronização do Google Agenda não está instalada ou está desativada, então as agendas do Google não são atualizadas</string>
+    <string name="sync_off">A sincronização automática está desativada</string>
+    <string name="open_settings">Abrir configurações</string>
+    <string name="open_settings_by_hand">Adicione pelas configurações do telefone, em Contas</string>
+    <string name="need_write_calendars">Sem permissão de escrita não dá para ativar nem ocultar agendas</string>
 </resources>

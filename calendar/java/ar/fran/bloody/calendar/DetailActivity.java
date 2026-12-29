@@ -1,7 +1,6 @@
 package ar.fran.bloody.calendar;
 
 import android.Manifest;
-import android.app.AlertDialog;
 import android.content.ActivityNotFoundException;
 import android.content.ContentUris;
 import android.content.Context;
@@ -13,15 +12,17 @@ import android.provider.CalendarContract;
 import android.provider.CalendarContract.Attendees;
 import android.text.method.LinkMovementMethod;
 import android.text.util.Linkify;
+import android.util.Log;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
 import ar.fran.bloody.BloodyActivity;
+import ar.fran.bloody.Sheet;
 import ar.fran.bloody.Ui;
 import java.util.ArrayList;
 import java.util.List;
 
-/** One occurrence of an event, with what can be done with it. */
+/** One occurrence of an event, as a sheet over whatever opened it, with what can be done with it. */
 public final class DetailActivity extends BloodyActivity {
     private static final class Data {
         Store.Details event;
@@ -35,6 +36,7 @@ public final class DetailActivity extends BloodyActivity {
     private long id, begin, end;
     private Data data;
     private Runnable afterPermission;
+    private Sheet sheet, question;
 
     @Override protected void onCreate(Bundle saved) {
         super.onCreate(saved);
@@ -46,7 +48,6 @@ public final class DetailActivity extends BloodyActivity {
         }
         begin = getIntent().getLongExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, -1);
         end = getIntent().getLongExtra(CalendarContract.EXTRA_EVENT_END_TIME, -1);
-        draw();
         if (id < 0) finish();
         else if (!Store.canRead(this)) requestPermissions(new String[] {Manifest.permission.READ_CALENDAR}, 1);
     }
@@ -56,21 +57,40 @@ public final class DetailActivity extends BloodyActivity {
         load();
     }
 
+    @Override protected void onDestroy() {
+        hide();
+        if (question != null) question.dismiss();
+        super.onDestroy();
+    }
+
+    /** Takes the sheet away without that meaning the person closed it. */
+    private void hide() {
+        if (sheet == null) return;
+        sheet.onClose(() -> {}).dismiss();
+        sheet = null;
+    }
+
     private void load() {
         if (id < 0 || !Store.canRead(this)) return;
         Context app = getApplicationContext();
-        Io.load(this, () -> read(app, id), d -> {
+        long event = id;
+        // Nothing but the sheet is visible here, so a failure has to close the screen too.
+        Io.load(this, () -> {
+            try {
+                return read(app, event);
+            } catch (RuntimeException e) {
+                Log.w("calendar", e);
+                return null;
+            }
+        }, d -> {
             if (d == null) {
                 Toast.makeText(this, R.string.gone, Toast.LENGTH_SHORT).show();
                 finish();
                 return;
             }
             data = d;
-            if (begin < 0) {
-                begin = d.event.dtstart;
-                end = begin + d.event.length();
-            } else if (!d.event.repeats()) {
-                // It may have been edited since it was listed.
+            // A single event may have been edited since it was listed.
+            if (begin < 0 || !d.event.repeats()) {
                 begin = d.event.dtstart;
                 end = begin + d.event.length();
             }
@@ -95,89 +115,102 @@ public final class DetailActivity extends BloodyActivity {
     }
 
     private void draw() {
-        Form f = new Form(this, "");
-        if (data == null) {
-            f.show(this::setScreen);
-            return;
-        }
+        hide();
         Store.Details e = data.event;
-        if (writable()) {
-            f.bar.addView(f.icon(R.drawable.ic_edit, R.string.edit, v -> write(this::edit)));
-            f.bar.addView(f.icon(R.drawable.ic_delete, R.string.delete, v -> write(this::askDelete)));
-        }
-        TextView title = f.text(e.title.isEmpty() ? getString(R.string.no_title) : e.title, 24, R.color.text);
-        title.setTextIsSelectable(true);
-        String when = Fmt.when(this, begin, end, e.allDay);
-        if (!e.allDay && e.zone != null && !Writer.zoneOf(e.zone).getRules().equals(java.time.ZoneId.systemDefault().getRules())) {
-            when += "\n" + getString(R.string.in_zone, e.zone.replace('_', ' '));
-        }
-        f.text(when, 16, R.color.text);
-        if (e.repeats()) f.text(Repeat.describe(this, e.rrule, begin, e.allDay), 14, R.color.text_dim);
+        Sheet s = sheet = new Sheet(this, e.title.isEmpty() ? getString(R.string.no_title) : e.title);
+        when(s, e);
         if (data.link != null && !data.link.isEmpty()) {
-            TextView join = Form.action(this, R.string.join, true, v -> open(Uri.parse(data.link)));
-            f.column.addView(join, new LinearLayout.LayoutParams(-1, -2));
+            s.view(Ui.primary(this, getString(R.string.join), v -> open(Uri.parse(data.link))));
         }
+        LinearLayout facts = Form.card(this);
         if (!e.location.isEmpty()) {
-            f.label(R.string.place);
-            f.field(e.location, v -> open(e.location.startsWith("https://") ? Uri.parse(e.location)
-                    : Uri.parse("geo:0,0?q=" + Uri.encode(e.location))));
+            Form.into(facts, Ui.row(this, R.drawable.ic_place, e.location, null, v -> open(e.location.startsWith("https://")
+                    ? Uri.parse(e.location) : Uri.parse("geo:0,0?q=" + Uri.encode(e.location)))));
         }
-        if (!e.description.isEmpty()) {
-            f.label(R.string.description);
-            // Servers send HTML in this field.
-            CharSequence body = e.description.matches("(?s).*<(a|br|p|b|i|ul|ol|li|div|span)[ />].*")
-                    ? android.text.Html.fromHtml(e.description, android.text.Html.FROM_HTML_MODE_COMPACT) : e.description;
-            TextView t = f.text(body, 15, R.color.text);
-            t.setLinkTextColor(getColor(R.color.accent));
-            if (body instanceof String) Linkify.addLinks(t, Linkify.WEB_URLS | Linkify.EMAIL_ADDRESSES | Linkify.PHONE_NUMBERS);
-            t.setTextIsSelectable(true);
-            t.setMovementMethod(LinkMovementMethod.getInstance());
+        for (int[] r : data.reminders) {
+            Form.into(facts, Ui.row(this, R.drawable.ic_bell, Reminders.describe(this, r[0], e.allDay), null, null));
         }
-        if (!data.reminders.isEmpty()) {
-            f.label(R.string.reminders);
-            for (int[] r : data.reminders) f.text(Reminders.describe(this, r[0], e.allDay), 15, R.color.text);
+        if (data.calendar != null) Form.into(facts, Form.calendarRow(this, e.color, data.calendar.name, null, null));
+        if (facts.getChildCount() > 0) s.view(facts);
+        if (!e.description.isEmpty()) description(s, e.description);
+        guests(s);
+        if (writable()) {
+            LinearLayout actions = Form.card(this);
+            Form.into(actions, Ui.row(this, R.drawable.b_edit, getString(R.string.edit), null, v -> write(this::edit)));
+            LinearLayout delete = Form.into(actions, Ui.row(this, R.drawable.b_delete, getString(R.string.delete), null,
+                    v -> write(this::askDelete)));
+            ((android.widget.ImageView) delete.getChildAt(0)).setImageDrawable(Ui.icon(this, R.drawable.b_delete, R.color.danger, 24));
+            ((TextView) ((LinearLayout) delete.getChildAt(1)).getChildAt(0)).setTextColor(getColor(R.color.danger));
+            s.view(actions);
         }
-        if (data.calendar != null) {
-            f.label(R.string.calendar);
-            TextView t = f.text("● " + data.calendar.name, 15, R.color.text);
-            android.text.SpannableString s = new android.text.SpannableString(t.getText());
-            s.setSpan(new android.text.style.ForegroundColorSpan(e.color), 0, 1, 0);
-            t.setText(s);
-        }
-        guests(f);
-        f.show(this::setScreen);
+        s.onClose(this::finish).show();
     }
 
-    private void guests(Form f) {
+    /** The hours lead; an event of one day says its date above them. */
+    private void when(Sheet s, Store.Details e) {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        Event at = new Event(0, 0, begin, end, e.allDay, "", "", 0, 0, java.time.ZoneId.systemDefault());
+        if (!e.allDay && at.startDay == at.endDay) {
+            box.addView(Ui.detail(this, Fmt.date(at.startDay)));
+            TextView hours = Ui.figure(this, Fmt.time(this, at.startMinute)
+                    + (at.end == begin ? "" : " – " + Fmt.time(this, at.endMinute)), 28);
+            hours.setMaxLines(2);
+            box.addView(hours);
+        } else {
+            TextView t = Ui.body(this, Fmt.when(this, begin, end, e.allDay));
+            t.setTypeface(Ui.strong(this));
+            box.addView(t);
+        }
+        if (!e.allDay && e.zone != null && !Writer.zoneOf(e.zone).getRules().equals(java.time.ZoneId.systemDefault().getRules())) {
+            box.addView(Ui.detail(this, getString(R.string.in_zone, e.zone.replace('_', ' '))));
+        }
+        if (e.repeats()) box.addView(Ui.detail(this, Repeat.describe(this, e.rrule, begin, e.allDay)));
+        s.view(box);
+    }
+
+    private void description(Sheet s, String text) {
+        // Servers send HTML in this field.
+        CharSequence body = text.matches("(?s).*<(a|br|p|b|i|ul|ol|li|div|span)[ />].*")
+                ? android.text.Html.fromHtml(text, android.text.Html.FROM_HTML_MODE_COMPACT) : text;
+        TextView t = Form.padded(Ui.text(this, body, 15, R.color.text_dim));
+        t.setLinkTextColor(getColor(R.color.accent));
+        if (body instanceof String) Linkify.addLinks(t, Linkify.WEB_URLS | Linkify.EMAIL_ADDRESSES | Linkify.PHONE_NUMBERS);
+        t.setTextIsSelectable(true);
+        t.setMovementMethod(LinkMovementMethod.getInstance());
+        LinearLayout card = Form.card(this);
+        card.addView(t);
+        s.view(card);
+    }
+
+    private void guests(Sheet s) {
         if (data.guests.isEmpty()) return;
         Store.Guest self = null;
         for (Store.Guest g : data.guests) {
             if (data.calendar != null && g.email.equalsIgnoreCase(data.calendar.owner)) self = g;
         }
         if (self != null && self.relationship != Attendees.RELATIONSHIP_ORGANIZER && writable()) {
-            f.label(R.string.going);
-            LinearLayout row = new LinearLayout(this);
-            int[][] answers = {{R.string.yes, Attendees.ATTENDEE_STATUS_ACCEPTED},
-                    {R.string.maybe, Attendees.ATTENDEE_STATUS_TENTATIVE}, {R.string.no, Attendees.ATTENDEE_STATUS_DECLINED}};
+            s.view(Ui.label(this, getString(R.string.going)));
+            int[] answers = {Attendees.ATTENDEE_STATUS_ACCEPTED, Attendees.ATTENDEE_STATUS_TENTATIVE,
+                    Attendees.ATTENDEE_STATUS_DECLINED};
             Store.Guest me = self;
-            for (int[] a : answers) {
-                TextView t = Form.action(this, a[0], me.status == a[1], v -> write(() -> answer(me, a[1])));
-                t.setSelected(me.status == a[1]);
-                LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, -1, 1);
-                p.setMarginEnd(Ui.dp(this, 6));
-                row.addView(t, p);
-            }
-            f.column.addView(row, new LinearLayout.LayoutParams(-1, -2));
+            int chosen = -1;
+            for (int i = 0; i < answers.length; i++) if (me.status == answers[i]) chosen = i;
+            s.view(Ui.segments(this, new CharSequence[] {getString(R.string.yes), getString(R.string.maybe),
+                    getString(R.string.no)}, chosen, i -> write(() -> answer(me, answers[i]))));
         }
-        f.label(R.string.guests);
+        s.view(Ui.label(this, getString(R.string.guests)));
+        LinearLayout card = Form.card(this);
         for (Store.Guest g : data.guests) {
             String name = g.name.isEmpty() ? g.email : g.name;
-            if (g.relationship == Attendees.RELATIONSHIP_ORGANIZER) name += " · " + getString(R.string.organizer);
             int answer = g.status == Attendees.ATTENDEE_STATUS_ACCEPTED ? R.string.accepted
                     : g.status == Attendees.ATTENDEE_STATUS_DECLINED ? R.string.declined
                     : g.status == Attendees.ATTENDEE_STATUS_TENTATIVE ? R.string.tentative : R.string.no_answer;
-            f.text(name + "\n" + getString(answer), 14, R.color.text);
+            String state = getString(answer);
+            if (g.relationship == Attendees.RELATIONSHIP_ORGANIZER) state += " · " + getString(R.string.organizer);
+            Form.into(card, Ui.row(this, 0, name, state, null));
         }
+        s.view(card);
     }
 
     private void open(Uri u) {
@@ -201,7 +234,8 @@ public final class DetailActivity extends BloodyActivity {
     @Override public void onRequestPermissionsResult(int code, String[] names, int[] results) {
         if (results.length == 0) return;
         if (results[0] != PackageManager.PERMISSION_GRANTED) {
-            Toast.makeText(this, R.string.need_write, Toast.LENGTH_LONG).show();
+            Toast.makeText(this, code == 1 ? R.string.need_access : R.string.need_write, Toast.LENGTH_LONG).show();
+            if (code == 1) finish();
         } else if (code == 1) {
             load();
         } else if (afterPermission != null) {
@@ -221,26 +255,29 @@ public final class DetailActivity extends BloodyActivity {
     private void askDelete() {
         Store.Details e = data.event;
         if (!e.repeats() || e.hasOriginal) {
-            new AlertDialog.Builder(this).setMessage(R.string.delete_ask)
-                    .setPositiveButton(R.string.delete, (d, w) -> delete(Writer.ALL))
-                    .setNegativeButton(R.string.cancel, null).show();
+            question = new Sheet(this, getString(R.string.delete_ask))
+                    .danger(R.drawable.b_delete, getString(R.string.delete), () -> delete(Writer.ALL));
+            question.show();
             return;
         }
         List<Integer> scopes = new ArrayList<>();
-        List<String> names = new ArrayList<>();
+        List<Integer> names = new ArrayList<>();
         if (data.single) {
             scopes.add(Writer.ONE);
-            names.add(getString(R.string.only_this));
+            names.add(R.string.only_this);
         }
         if (e.rrule != null && begin > e.dtstart) {
             scopes.add(Writer.FOLLOWING);
-            names.add(getString(R.string.this_and_following));
+            names.add(R.string.this_and_following);
         }
         scopes.add(Writer.ALL);
-        names.add(getString(R.string.all_events));
-        new AlertDialog.Builder(this).setTitle(R.string.delete_ask_repeat)
-                .setItems(names.toArray(new String[0]), (d, w) -> delete(scopes.get(w)))
-                .setNegativeButton(R.string.cancel, null).show();
+        names.add(R.string.all_events);
+        question = new Sheet(this, getString(R.string.delete_ask_repeat));
+        for (int i = 0; i < scopes.size(); i++) {
+            int scope = scopes.get(i);
+            question.danger(R.drawable.b_delete, getString(names.get(i)), () -> delete(scope));
+        }
+        question.show();
     }
 
     private void delete(int scope) {
@@ -259,9 +296,10 @@ public final class DetailActivity extends BloodyActivity {
             send(me, status, false);
             return;
         }
-        String[] names = {getString(R.string.only_this), getString(R.string.all_events)};
-        new AlertDialog.Builder(this).setItems(names, (d, w) -> send(me, status, w == 0))
-                .setNegativeButton(R.string.cancel, null).show();
+        question = new Sheet(this, getString(R.string.going))
+                .row(0, getString(R.string.only_this), null, () -> send(me, status, true))
+                .row(0, getString(R.string.all_events), null, () -> send(me, status, false));
+        question.show();
     }
 
     private void send(Store.Guest me, int status, boolean onlyThis) {

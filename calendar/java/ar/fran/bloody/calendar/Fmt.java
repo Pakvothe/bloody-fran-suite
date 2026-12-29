@@ -44,6 +44,14 @@ final class Fmt {
                 LocalDate.ofEpochDay(day)));
     }
 
+    /** The weekday, for headings that show the day number apart; the month only when it is not this one. */
+    static String weekdayMonth(long day) {
+        LocalDate d = LocalDate.ofEpochDay(day), now = LocalDate.now();
+        String name = format("EEEE", d);
+        if (d.getYear() == now.getYear() && d.getMonth() == now.getMonth()) return name;
+        return name + " · " + format(d.getYear() == now.getYear() ? "LLLL" : "LLLLy", d);
+    }
+
     static String shortDate(long day) {
         return capital(format("EEEdMMMy", LocalDate.ofEpochDay(day)));
     }

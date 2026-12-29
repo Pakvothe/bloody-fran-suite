@@ -18,9 +18,8 @@ import android.provider.CalendarContract.Reminders;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.ArrayList;
-import java.util.HashSet;
 import java.util.List;
-import java.util.Set;
+import java.util.Locale;
 
 /** Everything that reads the phone's calendar provider. Call it off the main thread. */
 final class Store {
@@ -28,7 +27,10 @@ final class Store {
         long id;
         String name, account, accountType, owner;
         int color, access;
-        boolean visible, shown;
+        /** Downloaded to the phone; the one of the account itself. */
+        boolean synced, primary;
+        /** Visible and downloaded. */
+        boolean shown;
 
         boolean writable() { return access >= Calendars.CAL_ACCESS_CONTRIBUTOR; }
         boolean local() { return CalendarContract.ACCOUNT_TYPE_LOCAL.equals(accountType); }
@@ -52,27 +54,39 @@ final class Store {
     static int firstDayOfWeek(Context c) {
         int chosen = prefs(c).getInt("first_day", 0);
         if (chosen != 0) return chosen;
-        return java.time.temporal.WeekFields.of(java.util.Locale.getDefault()).getFirstDayOfWeek().getValue();
+        // The phone's own calendar rules, which include the choice made in its regional settings. 1 is Sunday there.
+        int first = android.icu.util.Calendar.getInstance().getFirstDayOfWeek();
+        // Old Android versions say Sunday for Argentina, where the week starts on Monday. A day chosen in the phone's
+        // regional preferences (the "fw" extension of the locale) still wins.
+        Locale locale = Locale.getDefault();
+        if (first == 1 && "AR".equals(locale.getCountry()) && locale.getUnicodeLocaleType("fw") == null) return 1;
+        return first == 1 ? 7 : first - 1;
     }
 
-    /** The provider's visibility decides, unless this app was told otherwise. The provider is never changed. */
-    static void setShown(Context c, long id, boolean shown) {
-        SharedPreferences p = prefs(c);
-        Set<String> on = new HashSet<>(p.getStringSet("shown", new HashSet<>()));
-        Set<String> off = new HashSet<>(p.getStringSet("hidden", new HashSet<>()));
-        (shown ? on : off).add(Long.toString(id));
-        (shown ? off : on).remove(Long.toString(id));
-        p.edit().putStringSet("shown", on).putStringSet("hidden", off).apply();
+    /**
+     * Shows or hides a calendar, in the provider, where the system's sync and other apps see it. A calendar that was
+     * never downloaded stays empty until it is also told to sync.
+     */
+    static void setShown(Context c, Calendar k, boolean shown) {
+        ContentValues v = new ContentValues();
+        v.put(Calendars.VISIBLE, shown ? 1 : 0);
+        boolean download = shown && !k.synced;
+        if (download) v.put(Calendars.SYNC_EVENTS, 1);
+        c.getContentResolver().update(ContentUris.withAppendedId(Calendars.CONTENT_URI, k.id), v, null, null);
+        k.shown = shown;
+        if (download) {
+            k.synced = true;
+            if (!k.local()) Accounts.sync(new android.accounts.Account(k.account, k.accountType));
+        }
     }
 
     static List<Calendar> calendars(Context c) {
         List<Calendar> out = new ArrayList<>();
         if (!canRead(c)) return out;
-        Set<String> on = prefs(c).getStringSet("shown", new HashSet<>());
-        Set<String> off = prefs(c).getStringSet("hidden", new HashSet<>());
         try (Cursor q = c.getContentResolver().query(Calendars.CONTENT_URI, new String[] {Calendars._ID,
                 Calendars.CALENDAR_DISPLAY_NAME, Calendars.ACCOUNT_NAME, Calendars.ACCOUNT_TYPE, Calendars.OWNER_ACCOUNT,
-                Calendars.CALENDAR_COLOR, Calendars.CALENDAR_ACCESS_LEVEL, Calendars.VISIBLE},
+                Calendars.CALENDAR_COLOR, Calendars.CALENDAR_ACCESS_LEVEL, Calendars.VISIBLE,
+                Calendars.SYNC_EVENTS, Calendars.IS_PRIMARY},
                 null, null, Calendars.ACCOUNT_NAME + "," + Calendars.CALENDAR_DISPLAY_NAME)) {
             while (q != null && q.moveToNext()) {
                 Calendar k = new Calendar();
@@ -83,9 +97,9 @@ final class Store {
                 k.owner = string(q, 4);
                 k.color = q.getInt(5) | 0xFF000000;
                 k.access = q.getInt(6);
-                k.visible = q.getInt(7) != 0;
-                String id = Long.toString(k.id);
-                k.shown = on.contains(id) || (k.visible && !off.contains(id));
+                k.synced = q.getInt(8) != 0;
+                k.shown = q.getInt(7) != 0 && k.synced;
+                k.primary = q.isNull(9) ? k.owner.equalsIgnoreCase(k.account) : q.getInt(9) != 0;
                 out.add(k);
             }
         }

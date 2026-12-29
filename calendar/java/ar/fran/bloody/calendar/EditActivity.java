@@ -1,7 +1,6 @@
 package ar.fran.bloody.calendar;
 
 import android.Manifest;
-import android.app.AlertDialog;
 import android.app.DatePickerDialog;
 import android.app.TimePickerDialog;
 import android.content.ContentUris;
@@ -16,14 +15,18 @@ import android.text.Editable;
 import android.text.InputType;
 import android.text.TextWatcher;
 import android.text.format.DateFormat;
+import android.view.View;
+import android.view.ViewGroup;
 import android.widget.ArrayAdapter;
 import android.widget.EditText;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ListView;
 import android.widget.Switch;
 import android.widget.TextView;
 import android.widget.Toast;
 import ar.fran.bloody.BloodyActivity;
+import ar.fran.bloody.Sheet;
 import ar.fran.bloody.Ui;
 import java.time.Duration;
 import java.time.Instant;
@@ -50,6 +53,7 @@ public final class EditActivity extends BloodyActivity {
     private boolean single, ruleChanged, changed, ready, saving;
     private Bundle restored;
     private Form form;
+    private Sheet question;
 
     @Override protected void onCreate(Bundle saved) {
         super.onCreate(saved);
@@ -131,9 +135,12 @@ public final class EditActivity extends BloodyActivity {
         for (Store.Calendar k : calendars) {
             if (k.id == last) pick = k;
         }
-        // The account's own calendar, the one its address names.
-        if (pick == null) {
-            for (Store.Calendar k : calendars) if (k.shown && k.owner.equalsIgnoreCase(k.account)) pick = k;
+        // The primary calendar of the first Google account, else of any account.
+        for (Store.Calendar k : calendars) {
+            if (pick == null && k.primary && k.shown && Accounts.GOOGLE.equals(k.accountType)) pick = k;
+        }
+        for (Store.Calendar k : calendars) {
+            if (pick == null && k.primary && k.shown) pick = k;
         }
         draft.calendarId = (pick != null ? pick : calendars.get(0)).id;
 
@@ -219,9 +226,15 @@ public final class EditActivity extends BloodyActivity {
     }
 
     @Override protected void onBack() {
-        new AlertDialog.Builder(this).setMessage(R.string.discard_ask)
-                .setPositiveButton(R.string.discard, (d, w) -> finish())
-                .setNegativeButton(R.string.keep_editing, null).show();
+        question = new Sheet(this, getString(R.string.discard_ask))
+                .danger(R.drawable.b_delete, getString(R.string.discard), this::finish)
+                .secondary(getString(R.string.keep_editing), () -> {});
+        question.show();
+    }
+
+    @Override protected void onDestroy() {
+        if (question != null) question.dismiss();
+        super.onDestroy();
     }
 
     private Store.Calendar calendar() {
@@ -230,36 +243,40 @@ public final class EditActivity extends BloodyActivity {
     }
 
     private void draw() {
-        android.view.View focus = getCurrentFocus();
+        View focus = getCurrentFocus();
         if (focus != null) focus.clearFocus();
         // The form is rebuilt after a choice: it has to stay where it was.
         int at = form == null || form.scroll == null ? 0 : form.scroll.getScrollY();
         Form f = form = new Form(this, getString(original == null ? R.string.new_event : R.string.edit_event));
-        f.bar.addView(Form.action(this, R.string.save, true, v -> save()));
+        f.footer(Ui.primary(this, getString(R.string.save), v -> save()));
 
         input(f, R.string.title, draft.title, InputType.TYPE_TEXT_FLAG_CAP_SENTENCES, s -> draft.title = s);
 
+        LinearLayout when = f.card();
         Switch all = new Switch(this);
         all.setText(R.string.all_day);
-        all.setTextSize(16);
+        all.setTextSize(17);
+        all.setTextColor(getColor(R.color.text));
         all.setChecked(draft.allDay);
-        all.setMinHeight(Ui.dp(this, 52));
+        all.setMinHeight(Ui.dp(this, 56));
+        all.setPadding(Ui.dp(this, 16), 0, Ui.dp(this, 16), 0);
         all.setOnCheckedChangeListener((b, on) -> {
             draft.allDay = on;
             touched();
             draw();
         });
-        f.column.addView(all, new LinearLayout.LayoutParams(-1, -2));
-        moment(f, R.string.starts, true);
-        moment(f, R.string.ends_at, false);
-        if (!draft.allDay) f.field(draft.zone.replace('_', ' '), v -> pickZone()).setContentDescription(
-                getString(R.string.time_zone) + ": " + draft.zone);
+        Form.into(when, all);
+        moment(when, R.string.starts, true);
+        moment(when, R.string.ends_at, false);
+        if (!draft.allDay) {
+            Form.into(when, Ui.row(this, R.drawable.ic_globe, draft.zone.replace('_', ' '), getString(R.string.time_zone),
+                    v -> pickZone()));
+        }
 
         if (original == null || !original.hasOriginal) {
-            f.label(R.string.repetition);
             boolean custom = draft.rrule != null && Rule.parse(draft.rrule) == null;
-            f.field(draft.rrule == null ? getString(R.string.never_repeats)
-                    : Repeat.describe(this, draft.rrule, draft.begin(), draft.allDay), v -> {
+            Form.into(f.card(), Ui.row(this, R.drawable.ic_repeat, draft.rrule == null ? getString(R.string.never_repeats)
+                    : Repeat.describe(this, draft.rrule, draft.begin(), draft.allDay), getString(R.string.repetition), v -> {
                 // A rule the editor cannot express is kept exactly as it is.
                 if (custom) Toast.makeText(this, R.string.custom_kept, Toast.LENGTH_LONG).show();
                 else Repeat.ask(this, draft.rrule, draft.start.toLocalDate(), draft.allDay, draft.zoneId(),
@@ -269,7 +286,7 @@ public final class EditActivity extends BloodyActivity {
                             touched();
                             draw();
                         });
-            });
+            }));
         }
 
         input(f, R.string.place, draft.location, InputType.TYPE_TEXT_FLAG_CAP_SENTENCES, s -> draft.location = s);
@@ -277,20 +294,26 @@ public final class EditActivity extends BloodyActivity {
                 InputType.TYPE_TEXT_FLAG_MULTI_LINE | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES, s -> draft.description = s);
 
         f.label(R.string.reminders);
+        LinearLayout alerts = f.card();
         for (int[] r : draft.reminders) {
-            f.field(ar.fran.bloody.calendar.Reminders.describe(this, r[0], draft.allDay) + "   ✕", v -> {
+            String text = ar.fran.bloody.calendar.Reminders.describe(this, r[0], draft.allDay);
+            LinearLayout row = Ui.row(this, R.drawable.ic_bell, text, null, null);
+            row.setPaddingRelative(Ui.dp(this, 16), Ui.dp(this, 4), Ui.dp(this, 4), Ui.dp(this, 4));
+            row.addView(Ui.iconButton(this, R.drawable.b_close, getString(R.string.remove_reminder, text), false, v -> {
                 draft.reminders.remove(r);
                 touched();
                 draw();
-            }).setContentDescription(getString(R.string.remove_reminder,
-                    ar.fran.bloody.calendar.Reminders.describe(this, r[0], draft.allDay)));
+            }));
+            Form.into(alerts, row);
         }
-        if (draft.reminders.size() < 5) f.field(getString(R.string.add_reminder), v -> addReminder());
+        if (draft.reminders.size() < 5) {
+            Form.into(alerts, Ui.row(this, R.drawable.b_add, getString(R.string.add_reminder), null, v -> addReminder()));
+        }
 
         f.label(R.string.calendar);
         Store.Calendar k = calendar();
-        f.field(k.name + "\n" + k.account, v -> pickCalendar());
-        f.show(this::setScreen);
+        Form.into(f.card(), Form.calendarRow(this, k.color, k.name, k.account, v -> pickCalendar()));
+        setScreen(f.build());
         f.scroll.post(() -> f.scroll.scrollTo(0, at));
     }
 
@@ -299,11 +322,10 @@ public final class EditActivity extends BloodyActivity {
     }
 
     private void input(Form f, int hint, String value, int type, Text set) {
-        EditText e = new EditText(this);
+        EditText e = Ui.field(new EditText(this));
         e.setHint(hint);
         e.setInputType(InputType.TYPE_CLASS_TEXT | type);
         e.setText(value);
-        e.setMinHeight(Ui.dp(this, 52));
         e.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
             @Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
@@ -312,27 +334,37 @@ public final class EditActivity extends BloodyActivity {
                 touched();
             }
         });
-        f.column.addView(e, new LinearLayout.LayoutParams(-1, -2));
+        f.add(e, 12);
     }
 
-    private void moment(Form f, int label, boolean first) {
-        f.label(label);
+    /** "Starts" or "Ends" over its date and, unless it takes the whole day, its time. */
+    private void moment(LinearLayout card, int label, boolean first) {
         LocalDateTime t = first ? draft.start : draft.end;
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(Ui.dp(this, 16), Ui.dp(this, 12), Ui.dp(this, 16), Ui.dp(this, 12));
+        box.addView(Ui.detail(this, getString(label)));
         LinearLayout row = new LinearLayout(this);
-        TextView date = Ui.button(this, Fmt.shortDate(t.toLocalDate().toEpochDay()), 16, R.color.text, R.color.surface, null,
+        row.setPadding(0, Ui.dp(this, 4), 0, 0);
+        // Aligning by baseline would push the mono time out of the row.
+        row.setBaselineAligned(false);
+        TextView date = Ui.secondary(this, Fmt.shortDate(t.toLocalDate().toEpochDay()),
                 v -> new DatePickerDialog(this, (p, y, m, d) -> set(first, t.withDayOfMonth(1).withYear(y)
                         .withMonth(m + 1).withDayOfMonth(d)), t.getYear(), t.getMonthValue() - 1, t.getDayOfMonth()).show());
+        date.setContentDescription(getString(label) + ": " + date.getText());
         row.addView(date, new LinearLayout.LayoutParams(0, -2, 1));
         if (!draft.allDay) {
-            TextView time = Ui.button(this, Fmt.time(this, t), 16, R.color.text, R.color.surface, null,
+            TextView time = Ui.secondary(this, Fmt.time(this, t),
                     v -> new TimePickerDialog(this, (p, h, m) -> set(first, t.withHour(h).withMinute(m)), t.getHour(),
                             t.getMinute(), DateFormat.is24HourFormat(this)).show());
-            time.setPadding(Ui.dp(this, 16), 0, Ui.dp(this, 16), 0);
-            LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-2, -1);
+            time.setTypeface(Ui.mono(this));
+            time.setContentDescription(getString(label) + ": " + time.getText());
+            LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-2, -2);
             p.setMarginStart(Ui.dp(this, 8));
             row.addView(time, p);
         }
-        f.column.addView(row, new LinearLayout.LayoutParams(-1, -2));
+        box.addView(row);
+        Form.into(card, box);
     }
 
     /** Moving the start keeps the length; an end before the start takes the start with it. */
@@ -354,14 +386,24 @@ public final class EditActivity extends BloodyActivity {
         Collections.sort(all);
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
-        EditText filter = new EditText(this);
+        EditText filter = Ui.field(new EditText(this));
         filter.setHint(R.string.search);
         filter.setSingleLine(true);
         box.addView(filter);
         ListView list = new ListView(this);
-        ArrayAdapter<String> adapter = new ArrayAdapter<>(this, android.R.layout.simple_list_item_1, all);
+        list.setDivider(null);
+        ArrayAdapter<String> adapter = new ArrayAdapter<String>(this, android.R.layout.simple_list_item_1, all) {
+            @Override public View getView(int i, View old, ViewGroup parent) {
+                TextView t = (TextView) super.getView(i, old, parent);
+                t.setTypeface(Ui.regular(getContext()));
+                return t;
+            }
+        };
         list.setAdapter(adapter);
-        box.addView(list);
+        // A list inside the sheet needs a height of its own.
+        list.setNestedScrollingEnabled(true);
+        box.addView(list, new LinearLayout.LayoutParams(-1,
+                Math.min(Ui.dp(this, 360), getResources().getDisplayMetrics().heightPixels / 2)));
         filter.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
             @Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
@@ -374,39 +416,51 @@ public final class EditActivity extends BloodyActivity {
                 adapter.addAll(found);
             }
         });
-        AlertDialog d = new AlertDialog.Builder(this).setTitle(R.string.time_zone).setView(box)
-                .setNegativeButton(R.string.cancel, null).show();
+        Sheet sheet = question = new Sheet(this, getString(R.string.time_zone)).view(box);
         list.setOnItemClickListener((p, v, i, n) -> {
             draft.zone = adapter.getItem(i);
-            d.dismiss();
+            sheet.dismiss();
             touched();
             draw();
         });
+        sheet.show();
     }
 
     private void addReminder() {
         // For all-day events, minutes count back from midnight: 420 is 5 pm the day before.
         int[] minutes = draft.allDay ? new int[] {420, 900, 2340, 9540} : new int[] {0, 5, 10, 15, 30, 60, 120, 1440, 2880, 10080};
-        String[] names = new String[minutes.length];
-        for (int i = 0; i < minutes.length; i++) names[i] = ar.fran.bloody.calendar.Reminders.describe(this, minutes[i], draft.allDay);
-        new AlertDialog.Builder(this).setTitle(R.string.add_reminder).setItems(names, (d, w) -> {
-            for (int[] r : draft.reminders) if (r[0] == minutes[w]) return;
-            draft.reminders.add(new int[] {minutes[w], Reminders.METHOD_ALERT});
-            touched();
-            draw();
-        }).show();
+        Sheet sheet = question = new Sheet(this, getString(R.string.add_reminder));
+        for (int m : minutes) {
+            sheet.row(0, ar.fran.bloody.calendar.Reminders.describe(this, m, draft.allDay), null, () -> {
+                for (int[] r : draft.reminders) if (r[0] == m) return;
+                draft.reminders.add(new int[] {m, Reminders.METHOD_ALERT});
+                touched();
+                draw();
+            });
+        }
+        sheet.show();
     }
 
     private void pickCalendar() {
         // One occurrence cannot live in another calendar than its series.
         if (original != null && original.hasOriginal) return;
-        String[] names = new String[calendars.size()];
-        for (int i = 0; i < names.length; i++) names[i] = calendars.get(i).name + "\n" + calendars.get(i).account;
-        new AlertDialog.Builder(this).setTitle(R.string.calendar).setItems(names, (d, w) -> {
-            draft.calendarId = calendars.get(w).id;
-            touched();
-            draw();
-        }).show();
+        Sheet sheet = question = new Sheet(this, getString(R.string.calendar));
+        for (Store.Calendar k : calendars) {
+            LinearLayout row = Form.calendarRow(this, k.color, k.name, k.account, v -> {
+                sheet.dismiss();
+                draft.calendarId = k.id;
+                touched();
+                draw();
+            });
+            if (k.id == draft.calendarId) {
+                row.setSelected(true);
+                ImageView check = new ImageView(this);
+                check.setImageDrawable(Ui.icon(this, R.drawable.b_check, R.color.accent, 24));
+                row.addView(check);
+            }
+            sheet.view(row);
+        }
+        sheet.show();
     }
 
     private void save() {
@@ -434,9 +488,12 @@ public final class EditActivity extends BloodyActivity {
             write(Writer.ALL);
             return;
         }
-        new AlertDialog.Builder(this).setTitle(R.string.save_ask_repeat)
-                .setItems(names.toArray(new String[0]), (d, w) -> write(scopes.get(w)))
-                .setNegativeButton(R.string.cancel, null).show();
+        Sheet sheet = question = new Sheet(this, getString(R.string.save_ask_repeat));
+        for (int i = 0; i < scopes.size(); i++) {
+            int scope = scopes.get(i);
+            sheet.row(0, names.get(i), null, () -> write(scope));
+        }
+        sheet.show();
     }
 
     private void write(int scope) {

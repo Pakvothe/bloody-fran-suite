@@ -36,6 +36,7 @@ final class MonthView extends ViewGroup {
         super(c);
         setWillNotDraw(false);
         small.setTextSize(sp(10));
+        small.setTypeface(Ui.regular(c));
         header = Math.round(sp(12) * 2);
         for (int i = 0; i < cells.length; i++) {
             cells[i] = new Cell(c);
@@ -123,12 +124,12 @@ final class MonthView extends ViewGroup {
         if (weeks == 0) return;
         paint.setTextSize(sp(12));
         paint.setTextAlign(Paint.Align.CENTER);
-        paint.setTypeface(Typeface.DEFAULT);
-        paint.setColor(getContext().getColor(R.color.text_dim));
+        paint.setTypeface(Ui.strong(getContext()));
+        paint.setColor(getContext().getColor(R.color.dim));
         for (int i = 0; i < 7; i++) {
             c.drawText(Fmt.weekday(first + i), (i + 0.5f) * getWidth() / 7, header / 2f + paint.getTextSize() / 3, paint);
         }
-        paint.setColor(getContext().getColor(R.color.surface_high));
+        paint.setColor(getContext().getColor(R.color.hairline));
         float height = getHeight() - header;
         for (int y = 0; y < weeks; y++) c.drawRect(0, header + y * height / weeks, getWidth(), header + y * height / weeks + 1, paint);
     }
@@ -160,14 +161,22 @@ final class MonthView extends ViewGroup {
             boolean today = day == Fmt.today(), other = date.getMonthValue() != month;
             float number = sp(13), width = getWidth(), circle = number * 0.85f;
             float cx = width / 2, cy = circle + Ui.dp(context, 2);
-            paint.setTypeface(today || day == selected ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
+            paint.setTypeface(Ui.mono(context));
             paint.setTextSize(number);
             paint.setTextAlign(Paint.Align.CENTER);
-            if (today || day == selected) {
-                paint.setColor(context.getColor(today ? R.color.accent : R.color.surface_high));
+            if (today) {
+                paint.setColor(context.getColor(R.color.action));
                 c.drawCircle(cx, cy, circle, paint);
+            } else if (day == selected) {
+                paint.setColor(context.getColor(R.color.tint));
+                c.drawCircle(cx, cy, circle, paint);
+                paint.setStyle(Paint.Style.STROKE);
+                paint.setStrokeWidth(Ui.dp(context, 1.5f));
+                paint.setColor(context.getColor(R.color.accent));
+                c.drawCircle(cx, cy, circle, paint);
+                paint.setStyle(Paint.Style.FILL);
             }
-            paint.setColor(context.getColor(today ? R.color.on_accent : other ? R.color.text_dim : R.color.text));
+            paint.setColor(context.getColor(today ? R.color.on_accent : other ? R.color.dim : R.color.text));
             c.drawText(Integer.toString(date.getDayOfMonth()), cx, cy + number * 0.36f, paint);
 
             float top = cy + circle + Ui.dp(context, 2), line = small.getTextSize() * 1.35f;
@@ -176,7 +185,7 @@ final class MonthView extends ViewGroup {
                 float r = Math.min(Ui.dp(context, 3), width / 12);
                 int dots = Math.min(3, bars.size());
                 for (int i = 0; i < dots; i++) {
-                    paint.setColor(bars.get(i).event.color);
+                    paint.setColor(Colors.mark(context, bars.get(i).event.color));
                     c.drawCircle(cx + (i - (dots - 1) / 2f) * r * 3, Math.min(top + r, getHeight() - r), r, paint);
                 }
                 return;
@@ -186,13 +195,18 @@ final class MonthView extends ViewGroup {
                 if (b.row >= room) continue;
                 drawn++;
                 float y = top + b.row * line, left = b.first ? Ui.dp(context, 1) : 0, right = width - (b.last ? Ui.dp(context, 1) : 0);
-                paint.setColor(b.event.color);
+                float bottom = y + line - Ui.dp(context, 2), r = Ui.dp(context, 3);
                 if (b.event.allDay || b.event.startDay != b.event.endDay) {
-                    c.drawRect(left, y, right, y + line - Ui.dp(context, 1), paint);
-                    small.setColor(on(b.event.color));
+                    // Rounded only where the event starts or ends: the rest joins its neighbour.
+                    paint.setColor(Colors.fill(context, b.event.color));
+                    c.drawRoundRect(left, y, right, bottom, r, r, paint);
+                    if (!b.first) c.drawRect(left, y, left + r, bottom, paint);
+                    if (!b.last) c.drawRect(right - r, y, right, bottom, paint);
+                    small.setColor(Colors.ink(context, b.event.color));
                 } else {
-                    c.drawRect(left, y, left + Ui.dp(context, 2), y + line - Ui.dp(context, 1), paint);
-                    small.setColor(context.getColor(other ? R.color.text_dim : R.color.text));
+                    paint.setColor(Colors.mark(context, b.event.color));
+                    c.drawRoundRect(left, y + 1, left + Ui.dp(context, 2), bottom - 1, r, r, paint);
+                    small.setColor(context.getColor(other ? R.color.dim : R.color.text));
                 }
                 if (b.first) {
                     String title = b.event.title.isEmpty() ? context.getString(R.string.no_title) : b.event.title;
@@ -201,15 +215,9 @@ final class MonthView extends ViewGroup {
                 }
             }
             if (count > drawn) {
-                small.setColor(context.getColor(R.color.text_dim));
+                small.setColor(context.getColor(R.color.dim));
                 c.drawText("+" + (count - drawn), Ui.dp(context, 3), top + room * line + small.getTextSize(), small);
             }
         }
-    }
-
-    /** Black or white, whichever reads on a calendar color. */
-    static int on(int color) {
-        int light = ((color >> 16 & 255) * 299 + (color >> 8 & 255) * 587 + (color & 255) * 114) / 1000;
-        return light > 150 ? 0xFF000000 : 0xFFFFFFFF;
     }
 }

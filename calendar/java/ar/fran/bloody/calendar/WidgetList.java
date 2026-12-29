@@ -57,8 +57,14 @@ public final class WidgetList extends RemoteViewsService {
             if (i >= events.size()) return null;
             Event e = events.get(i);
             long today = Fmt.today(), day = Math.max(today, e.startDay);
-            RemoteViews v = new RemoteViews(context.getPackageName(), R.layout.widget_row);
-            v.setInt(R.id.bar, "setColorFilter", e.color);
+            Context themed = Widget.themed(context);
+            RemoteViews v = new RemoteViews(context.getPackageName(),
+                    themed == null ? R.layout.widget_row : R.layout.widget_row_fixed);
+            if (themed != null) {
+                v.setTextColor(R.id.title, themed.getColor(R.color.text));
+                v.setTextColor(R.id.detail, themed.getColor(R.color.dim));
+            }
+            v.setInt(R.id.bar, "setColorFilter", Colors.mark(themed == null ? context : themed, e.color));
             v.setTextViewText(R.id.title, e.title.isEmpty() ? context.getString(R.string.no_title) : e.title);
             String when = day == today ? context.getString(R.string.today)
                     : day == today + 1 ? context.getString(R.string.tomorrow) : Fmt.shortDate(day);
@@ -68,7 +74,7 @@ public final class WidgetList extends RemoteViewsService {
         }
 
         @Override public RemoteViews getLoadingView() { return null; }
-        @Override public int getViewTypeCount() { return 1; }
+        @Override public int getViewTypeCount() { return 2; }
         @Override public long getItemId(int i) { return i; }
         @Override public boolean hasStableIds() { return false; }
     }

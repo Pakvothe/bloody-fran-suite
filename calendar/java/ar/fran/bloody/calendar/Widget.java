@@ -9,9 +9,12 @@ import android.content.ContentUris;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.content.res.Configuration;
 import android.net.Uri;
 import android.provider.CalendarContract;
 import android.widget.RemoteViews;
+import ar.fran.bloody.Look;
+import java.time.LocalDate;
 
 /**
  * Today's and the next events on the home screen. It is redrawn when the provider says the calendar changed, and by one
@@ -22,6 +25,24 @@ public final class Widget extends AppWidgetProvider {
 
     private static int[] ids(Context c) {
         return AppWidgetManager.getInstance(c).getAppWidgetIds(new ComponentName(c, Widget.class));
+    }
+
+    /** After the theme was changed in the app, the widget is drawn again. */
+    static void followTheme(Context c) {
+        int theme = Look.get(c);
+        if (Store.prefs(c).getInt("widget_theme", Look.AUTO) == theme) return;
+        Store.prefs(c).edit().putInt("widget_theme", theme).apply();
+        refresh(c);
+    }
+
+    /** Colors to set by hand when the app's theme is not the phone's; null when the resources already follow it. */
+    static Context themed(Context c) {
+        int theme = Look.get(c);
+        if (theme == Look.AUTO) return null;
+        Configuration cfg = new Configuration(c.getResources().getConfiguration());
+        cfg.uiMode = cfg.uiMode & ~Configuration.UI_MODE_NIGHT_MASK
+                | (theme == Look.DARK ? Configuration.UI_MODE_NIGHT_YES : Configuration.UI_MODE_NIGHT_NO);
+        return c.createConfigurationContext(cfg);
     }
 
     static void refresh(Context c) {
@@ -45,11 +66,20 @@ public final class Widget extends AppWidgetProvider {
     }
 
     private static RemoteViews views(Context c, int id) {
-        RemoteViews v = new RemoteViews(c.getPackageName(), R.layout.widget);
+        Context themed = themed(c);
+        // Another layout id makes the launcher inflate it anew, so colors set by hand do not outlive their theme.
+        RemoteViews v = new RemoteViews(c.getPackageName(), themed == null ? R.layout.widget : R.layout.widget_fixed);
+        if (themed != null) {
+            v.setInt(R.id.background, "setColorFilter", themed.getColor(R.color.bg));
+            v.setTextColor(R.id.date, themed.getColor(R.color.text));
+            v.setTextColor(R.id.empty, themed.getColor(R.color.dim));
+            v.setInt(R.id.add, "setColorFilter", themed.getColor(R.color.text));
+        }
         long today = Fmt.today();
-        v.setTextViewText(R.id.date, Fmt.date(today));
+        v.setTextViewText(R.id.number, Integer.toString(LocalDate.ofEpochDay(today).getDayOfMonth()));
+        v.setTextViewText(R.id.date, Fmt.weekdayMonth(today));
         Uri now = Uri.parse("content://com.android.calendar/time/" + System.currentTimeMillis());
-        v.setOnClickPendingIntent(R.id.date, PendingIntent.getActivity(c, 0, new Intent(c, MainActivity.class)
+        v.setOnClickPendingIntent(R.id.header, PendingIntent.getActivity(c, 0, new Intent(c, MainActivity.class)
                 .setData(now).putExtra("agenda", true), PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT));
         v.setOnClickPendingIntent(R.id.add, PendingIntent.getActivity(c, 1, new Intent(c, EditActivity.class),
                 PendingIntent.FLAG_IMMUTABLE));

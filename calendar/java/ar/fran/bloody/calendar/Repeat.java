@@ -1,17 +1,15 @@
 package ar.fran.bloody.calendar;
 
-import android.app.AlertDialog;
+import android.app.Activity;
 import android.app.DatePickerDialog;
 import android.content.Context;
 import android.content.res.Resources;
 import android.text.InputType;
 import android.view.View;
-import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.LinearLayout;
-import android.widget.RadioButton;
-import android.widget.RadioGroup;
-import android.widget.ScrollView;
+import android.widget.TextView;
+import ar.fran.bloody.Sheet;
 import ar.fran.bloody.Ui;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -21,7 +19,7 @@ import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.util.function.Consumer;
 
-/** A repetition rule in words, and the dialog that builds one. */
+/** A repetition rule in words, and the sheet that builds one. */
 final class Repeat {
     private Repeat() {}
 
@@ -60,119 +58,120 @@ final class Repeat {
     }
 
     /** {@code current} may be null. The answer is null for an event that does not repeat. */
-    static void ask(Context c, String current, LocalDate start, boolean allDay, ZoneId zone, int firstDay,
+    static void ask(Activity c, String current, LocalDate start, boolean allDay, ZoneId zone, int firstDay,
                     Consumer<String> done) {
         Rule parsed = Rule.parse(current);
         Rule r = parsed != null ? parsed : new Rule();
-        LinearLayout box = new LinearLayout(c);
-        box.setOrientation(LinearLayout.VERTICAL);
-        box.setPadding(Ui.dp(c, 20), Ui.dp(c, 8), Ui.dp(c, 20), 0);
+        // Frequency 0 to 3, or -1 for none; how it ends: 0 never, 1 on a date, 2 after a number of times.
+        int[] kind = {current == null ? -1 : r.freq};
+        long known = untilDay(r.until, allDay ? ZoneOffset.UTC : zone);
+        int[] ending = {r.count > 0 ? 2 : known >= 0 ? 1 : 0};
+        LocalDate[] until = {known >= 0 ? LocalDate.ofEpochDay(known) : start.plusMonths(r.freq == Rule.YEARLY ? 60 : 3)};
 
-        RadioGroup kind = new RadioGroup(c);
-        int[] names = {R.string.never_repeats, R.string.daily, R.string.weekly, R.string.monthly, R.string.yearly};
-        for (int i = 0; i < names.length; i++) {
-            RadioButton b = new RadioButton(c);
-            b.setId(100 + i);
-            b.setText(names[i]);
-            b.setMinHeight(Ui.dp(c, 48));
-            kind.addView(b);
-        }
-        box.addView(kind);
-
-        LinearLayout more = new LinearLayout(c);
-        more.setOrientation(LinearLayout.VERTICAL);
-        more.addView(Ui.text(c, c.getString(R.string.interval), 13, R.color.text_dim));
+        LinearLayout box = column(c);
+        LinearLayout kinds = column(c);
+        box.addView(kinds);
+        LinearLayout more = column(c);
+        more.addView(label(c, R.string.interval));
         EditText interval = number(c, r.interval);
         more.addView(interval);
 
-        // Rows of at most four, so the names fit narrow screens and large fonts.
-        LinearLayout days = new LinearLayout(c);
-        days.setOrientation(LinearLayout.VERTICAL);
-        CheckBox[] checks = new CheckBox[7];
-        LinearLayout line = null;
+        LinearLayout days = column(c);
+        days.setPadding(0, Ui.dp(c, 8), 0, 0);
+        boolean[] on = new boolean[7];
         int chosen = r.weekdays != 0 ? r.weekdays : 1 << (start.getDayOfWeek().getValue() - 1);
+        CharSequence[] names = new CharSequence[7];
         for (int n = 0; n < 7; n++) {
             int i = (firstDay - 1 + n) % 7;
-            if (n % 4 == 0) {
-                line = new LinearLayout(c);
-                days.addView(line);
-            }
-            checks[i] = new CheckBox(c);
-            checks[i].setText(Fmt.weekday(4 + i));
-            checks[i].setChecked((chosen & 1 << i) != 0);
-            checks[i].setMinHeight(Ui.dp(c, 48));
-            line.addView(checks[i], new LinearLayout.LayoutParams(0, -2, 1));
+            on[n] = (chosen & 1 << i) != 0;
+            names[n] = Fmt.weekday(4 + i);
         }
-        for (int n = line.getChildCount(); n < 4; n++) line.addView(new View(c), new LinearLayout.LayoutParams(0, 0, 1));
+        TextView[][] weekdays = new TextView[1][];
+        weekdays[0] = Pills.grid(days, names, 4, n -> {
+            on[n] = !on[n];
+            Pills.choose(weekdays[0][n], on[n]);
+        });
+        for (int n = 0; n < 7; n++) Pills.choose(weekdays[0][n], on[n]);
         more.addView(days);
 
-        more.addView(Ui.text(c, c.getString(R.string.ends), 13, R.color.text_dim));
-        RadioGroup ends = new RadioGroup(c);
-        int[] endNames = {R.string.ends_never, R.string.ends_on, R.string.ends_after};
-        RadioButton[] end = new RadioButton[3];
-        for (int i = 0; i < 3; i++) {
-            end[i] = new RadioButton(c);
-            end[i].setId(200 + i);
-            end[i].setText(endNames[i]);
-            end[i].setMinHeight(Ui.dp(c, 48));
-            ends.addView(end[i]);
-        }
-        more.addView(ends);
-        long known = untilDay(r.until, allDay ? ZoneOffset.UTC : zone);
-        LocalDate[] until = {known >= 0 ? LocalDate.ofEpochDay(known) : start.plusMonths(r.freq == Rule.YEARLY ? 60 : 3)};
-        android.widget.TextView date = Ui.button(c, Fmt.shortDate(until[0].toEpochDay()), 16, R.color.text, R.color.surface, null, null);
+        more.addView(label(c, R.string.ends));
+        LinearLayout endings = column(c);
+        more.addView(endings);
+        TextView date = Ui.secondary(c, Fmt.shortDate(until[0].toEpochDay()), null);
         date.setOnClickListener(v -> new DatePickerDialog(c, (p, y, m, d) -> {
             until[0] = LocalDate.of(y, m + 1, d);
             date.setText(Fmt.shortDate(until[0].toEpochDay()));
         }, until[0].getYear(), until[0].getMonthValue() - 1, until[0].getDayOfMonth()).show());
-        more.addView(date);
+        more.addView(date, below(c));
         EditText count = number(c, r.count > 0 ? r.count : 10);
         count.setContentDescription(c.getString(R.string.ends_after));
-        more.addView(count);
+        more.addView(count, below(c));
         box.addView(more);
 
+        TextView[][] kindPills = new TextView[1][], endPills = new TextView[1][];
         Runnable update = () -> {
-            int k = kind.getCheckedRadioButtonId() - 101;
-            more.setVisibility(k < 0 ? View.GONE : View.VISIBLE);
-            days.setVisibility(k == Rule.WEEKLY ? View.VISIBLE : View.GONE);
-            date.setVisibility(ends.getCheckedRadioButtonId() == 201 ? View.VISIBLE : View.GONE);
-            count.setVisibility(ends.getCheckedRadioButtonId() == 202 ? View.VISIBLE : View.GONE);
+            for (int i = 0; i < 5; i++) Pills.choose(kindPills[0][i], i == kind[0] + 1);
+            for (int i = 0; i < 3; i++) Pills.choose(endPills[0][i], i == ending[0]);
+            more.setVisibility(kind[0] < 0 ? View.GONE : View.VISIBLE);
+            days.setVisibility(kind[0] == Rule.WEEKLY ? View.VISIBLE : View.GONE);
+            date.setVisibility(ending[0] == 1 ? View.VISIBLE : View.GONE);
+            count.setVisibility(ending[0] == 2 ? View.VISIBLE : View.GONE);
         };
-        kind.setOnCheckedChangeListener((g, id) -> update.run());
-        ends.setOnCheckedChangeListener((g, id) -> update.run());
-        kind.check(current == null ? 100 : 101 + r.freq);
-        ends.check(r.count > 0 ? 202 : known >= 0 ? 201 : 200);
+        kindPills[0] = Pills.grid(kinds, new CharSequence[] {c.getString(R.string.never_repeats), c.getString(R.string.daily),
+                c.getString(R.string.weekly), c.getString(R.string.monthly), c.getString(R.string.yearly)}, 2, i -> {
+            kind[0] = i - 1;
+            update.run();
+        });
+        endPills[0] = Pills.grid(endings, new CharSequence[] {c.getString(R.string.ends_never), c.getString(R.string.ends_on),
+                c.getString(R.string.ends_after)}, 3, i -> {
+            ending[0] = i;
+            update.run();
+        });
         update.run();
 
-        ScrollView scroll = new ScrollView(c);
-        scroll.addView(box);
-        new AlertDialog.Builder(c).setTitle(R.string.repetition).setView(scroll)
-                .setNegativeButton(R.string.cancel, null)
-                .setPositiveButton(R.string.ok, (d, w) -> {
-                    int k = kind.getCheckedRadioButtonId() - 101;
-                    if (k < 0) {
-                        done.accept(null);
-                        return;
-                    }
-                    Rule out = new Rule();
-                    out.freq = k;
-                    out.weekStart = parsed != null ? parsed.weekStart : firstDay - 1;
-                    out.interval = value(interval, 999);
-                    if (k == Rule.WEEKLY) {
-                        for (int i = 0; i < 7; i++) if (checks[i].isChecked()) out.weekdays |= 1 << i;
-                    }
-                    if (ends.getCheckedRadioButtonId() == 202) out.count = value(count, 9999);
-                    if (ends.getCheckedRadioButtonId() == 201) {
-                        LocalDate last = until[0].isBefore(start) ? start : until[0];
-                        out.until = allDay ? last.format(DateTimeFormatter.BASIC_ISO_DATE)
-                                : Writer.utc(last.atTime(LocalTime.of(23, 59, 59)).atZone(zone).toInstant().toEpochMilli());
-                    }
-                    done.accept(out.text());
-                }).show();
+        new Sheet(c, c.getString(R.string.repetition)).view(box).primary(c.getString(R.string.ok), () -> {
+            if (kind[0] < 0) {
+                done.accept(null);
+                return;
+            }
+            Rule out = new Rule();
+            out.freq = kind[0];
+            out.weekStart = parsed != null ? parsed.weekStart : firstDay - 1;
+            out.interval = value(interval, 999);
+            if (out.freq == Rule.WEEKLY) {
+                for (int n = 0; n < 7; n++) if (on[n]) out.weekdays |= 1 << (firstDay - 1 + n) % 7;
+            }
+            if (ending[0] == 2) out.count = value(count, 9999);
+            if (ending[0] == 1) {
+                LocalDate last = until[0].isBefore(start) ? start : until[0];
+                out.until = allDay ? last.format(DateTimeFormatter.BASIC_ISO_DATE)
+                        : Writer.utc(last.atTime(LocalTime.of(23, 59, 59)).atZone(zone).toInstant().toEpochMilli());
+            }
+            done.accept(out.text());
+        }).show();
+    }
+
+    private static LinearLayout column(Context c) {
+        LinearLayout l = new LinearLayout(c);
+        l.setOrientation(LinearLayout.VERTICAL);
+        return l;
+    }
+
+    private static TextView label(Context c, int text) {
+        TextView t = Ui.label(c, c.getString(text));
+        t.setPadding(0, Ui.dp(c, 16), 0, Ui.dp(c, 8));
+        return t;
+    }
+
+    private static LinearLayout.LayoutParams below(Context c) {
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, -2);
+        p.topMargin = Ui.dp(c, 8);
+        return p;
     }
 
     private static EditText number(Context c, int value) {
-        EditText e = new EditText(c);
+        EditText e = Ui.field(new EditText(c));
+        e.setTypeface(Ui.mono(c));
         e.setInputType(InputType.TYPE_CLASS_NUMBER);
         e.setText(Integer.toString(value));
         e.setSingleLine(true);

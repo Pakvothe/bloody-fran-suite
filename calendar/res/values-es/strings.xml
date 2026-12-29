@@ -7,9 +7,6 @@
     <string name="month">Mes</string>
     <string name="today">Hoy</string>
     <string name="tomorrow">Mañana</string>
-    <string name="more">Más opciones</string>
-    <string name="back">Atrás</string>
-    <string name="go_to_date">Ir a una fecha</string>
     <string name="new_event">Nuevo evento</string>
     <string name="edit_event">Editar evento</string>
     <string name="edit">Editar</string>
@@ -81,12 +78,12 @@
     <string name="search_hint">Buscar eventos</string>
     <string name="past">Anteriores</string>
     <string name="no_results">No se encontró nada</string>
-    <string name="shown_calendars">Calendarios que muestra esta app</string>
-    <string name="no_calendars">No hay calendarios. Dá acceso, o agregá una cuenta en los ajustes del teléfono</string>
+    <string name="shown_calendars">Calendarios</string>
+    <string name="no_calendars">Todavía no hay calendarios en este teléfono. Agregá una cuenta para ver los tuyos</string>
     <string name="first_day">Primer día de la semana</string>
     <string name="automatic">Automático</string>
     <string name="notify_reminders">Avisar recordatorios</string>
-    <string name="notify_note">Apagado de entrada: el calendario del teléfono puede que ya avise, y cada recordatorio llegaría dos veces.</string>
+    <string name="notify_note">Desactivado por defecto. Si lo activás, apagá las notificaciones de la otra app de calendario o cada aviso llega dos veces.</string>
     <string name="snooze">Posponer %d min</string>
     <string name="widget_description">Hoy y lo que sigue</string>
     <string name="widget_no_access">Tocá para dar acceso al calendario</string>
@@ -134,4 +131,13 @@
         <item quantity="one">%1$d día antes a las %2$s</item>
         <item quantity="other">%1$d días antes a las %2$s</item>
     </plurals>
+    <string name="add_account">Agregar cuenta de Google</string>
+    <string name="refresh">Actualizar ahora</string>
+    <string name="syncing">Sincronizando…</string>
+    <string name="nothing_to_sync">No hay ninguna cuenta para sincronizar</string>
+    <string name="no_google_sync">Falta o está desactivada la sincronización de Google Calendar, así que sus calendarios no se actualizan</string>
+    <string name="sync_off">La sincronización automática está desactivada</string>
+    <string name="open_settings">Abrir ajustes</string>
+    <string name="open_settings_by_hand">Agregala desde los ajustes del teléfono, en Cuentas</string>
+    <string name="need_write_calendars">Sin permiso de escritura no se pueden activar ni ocultar calendarios</string>
 </resources>
