@@ -2,7 +2,7 @@
 
 **A home screen that gets out of your way.** A big clock, the apps you use most right next to your thumb, and everything else one swipe up. No ads, no accounts, no internet permission.
 
-[Download 2.0.5](https://github.com/Pakvothe/bloody-fran-suite/releases/tag/launcher-v2.0.5) · Android 10 or newer, phones and tablets · 434 / 350 KB (64 / 32-bit) · [the whole suite](../README.md)
+[Download 2.0.6](https://github.com/Pakvothe/bloody-fran-suite/releases/tag/launcher-v2.0.6) · Android 10 or newer, phones and tablets · 435 / 351 KB (64 / 32-bit) · [the whole suite](../README.md)
 
 ![Home, the app drawer and the light theme](../docs/launcher.webp)
 

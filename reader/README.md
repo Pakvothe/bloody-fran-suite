@@ -2,7 +2,7 @@
 
 **Open the book and read.** EPUB and PDF, your page always kept, dark pages for the night, and no store trying to sell you the next one.
 
-[Download 0.1.0](https://github.com/Pakvothe/bloody-fran-suite/releases/tag/reader-v0.1.0) · Android 10 or newer · 458 / 894 KB (64 / 32-bit) · [the whole suite](../README.md)
+[Download 0.1.1](https://github.com/Pakvothe/bloody-fran-suite/releases/tag/reader-v0.1.1) · Android 10 or newer · 475 / 911 KB (64 / 32-bit) · [the whole suite](../README.md)
 
 ![The shelf, a page at night and by day. Sample books](../docs/reader.webp)
 

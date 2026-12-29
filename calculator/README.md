@@ -2,7 +2,7 @@
 
 **Type, and the answer is already there.** Classic and scientific, with exact decimals: here `0.1 + 0.2` really is `0.3`. It asks for no permissions.
 
-[Download 0.2.1](https://github.com/Pakvothe/bloody-fran-suite/releases/tag/calculator-v0.2.1) · Android 10 or newer · 321 / 557 KB (64 / 32-bit) · [the whole suite](../README.md)
+[Download 0.2.2](https://github.com/Pakvothe/bloody-fran-suite/releases/tag/calculator-v0.2.2) · Android 10 or newer · 339 / 575 KB (64 / 32-bit) · [the whole suite](../README.md)
 
 ![Classic with the scientific keys, and the light theme](../docs/calculator.webp)
 

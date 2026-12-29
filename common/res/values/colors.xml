@@ -18,5 +18,4 @@
     <color name="danger">#8A3A05</color>
     <color name="ripple">#1C000000</color>
     <bool name="light_bars">true</bool>
-    <color name="icon_bg">#B3141F</color>
 </resources>

@@ -2,7 +2,7 @@
 
 **Write it down before you forget it.** Notes, checklists and reminders that save themselves, stay on your phone and leave as plain Markdown whenever you want.
 
-[Download 0.1.1](https://github.com/Pakvothe/bloody-fran-suite/releases/tag/notes-v0.1.1) · Android 10 or newer · 374 / 538 KB (64 / 32-bit) · [the whole suite](../README.md)
+[Download 0.1.2](https://github.com/Pakvothe/bloody-fran-suite/releases/tag/notes-v0.1.2) · Android 10 or newer · 376 / 540 KB (64 / 32-bit) · [the whole suite](../README.md)
 
 ![The list, a checklist and the light theme](../docs/notes.webp)
 

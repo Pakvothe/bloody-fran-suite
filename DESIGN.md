@@ -70,7 +70,9 @@ Text never loses its end where it matters: it wraps or shrinks (`Ui.fit`).
 
 System pickers for date and time stay; the theme already colors them.
 
-Icons are line drawings of 24 dp, 1.8 thick, round ends, one color. Never emoji or text symbols. Shared ones are `R.drawable.b_*`; do not repeat the same icon on every row of a list when it says nothing.
+App icons are the opposite: a filled red figure with one white detail, on near black with a red glow. They all come from `tools/icons.py`; add the shape there and run it.
+
+Inside the apps, icons are line drawings of 24 dp, 1.8 thick, round ends, one color. Never emoji or text symbols. Shared ones are `R.drawable.b_*`; do not repeat the same icon on every row of a list when it says nothing.
 
 ## Before calling a screen done
 

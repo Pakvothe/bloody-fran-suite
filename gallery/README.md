@@ -2,7 +2,7 @@
 
 **Just your photos, quickly.** By date and by album, with sharp zoom, video, crop and rotate. Nothing leaves the phone.
 
-[Download 0.1.1](https://github.com/Pakvothe/bloody-fran-suite/releases/tag/gallery-v0.1.1) · Android 10 or newer · 407 / 403 KB (64 / 32-bit) · [the whole suite](../README.md)
+[Download 0.1.2](https://github.com/Pakvothe/bloody-fran-suite/releases/tag/gallery-v0.1.2) · Android 10 or newer · 408 / 404 KB (64 / 32-bit) · [the whole suite](../README.md)
 
 ![Photos by date, the viewer and the light theme. Sample pictures](../docs/gallery.webp)
 
