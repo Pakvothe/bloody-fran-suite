@@ -94,7 +94,7 @@ public final class ThreadActivity extends Screen {
             List<String> who = id >= 0 ? Store.recipients(this, id) : addresses == null ? new ArrayList<>() : addresses;
             List<Store.Person> found = Store.people(this, who);
             long t = id;
-            if (t < 0 && !found.isEmpty() && Store.can(this, android.Manifest.permission.READ_SMS)) {
+            if (t < 0 && !found.isEmpty() && Store.isDefault(this)) {
                 t = Store.threadFor(this, Store.addresses(found));
             }
             if (jump > 0) upper = Store.windowTop(this, t, jump);
@@ -162,8 +162,8 @@ public final class ThreadActivity extends Screen {
 
     @Override public void onWindowFocusChanged(boolean has) {
         super.onWindowFocusChanged(has);
-        // A sheet over the conversation does not stop it from being read.
-        if (has) focused = true;
+        // Under the notification shade or a sheet, what arrives is still announced.
+        focused = has;
         visible();
     }
 
