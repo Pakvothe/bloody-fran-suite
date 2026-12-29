@@ -76,10 +76,15 @@ public final class MainActivity extends BloodyActivity implements RecordService.
     private Player player;
     private long openId;
 
-    /** A change waiting for the system to allow it, or for a rename being typed. */
+    /** A change waiting for the system to allow it. */
     private int pendingOp;
     private long pendingId;
     private String pendingName = "";
+    /** A rename half typed when the screen was built again, to open as it was. */
+    private long retypeId;
+    private String retype = "";
+    private EditText renameText;
+    private long renameId;
 
     @Override protected void onCreate(Bundle saved) {
         super.onCreate(saved);
@@ -95,6 +100,8 @@ public final class MainActivity extends BloodyActivity implements RecordService.
             pendingOp = saved.getInt("op");
             pendingId = saved.getLong("opId");
             pendingName = saved.getString("opName", "");
+            retypeId = saved.getLong("retypeId");
+            retype = saved.getString("retype", "");
             wantStart = saved.getBoolean("wantStart");
         }
         // Asked to record by another app: the button is the question, no list to wade through.
@@ -108,7 +115,9 @@ public final class MainActivity extends BloodyActivity implements RecordService.
         out.putLong("open", player != null ? player.id() : openId);
         out.putInt("op", pendingOp);
         out.putLong("opId", pendingId);
-        out.putString("opName", renameText != null ? renameText.getText().toString() : pendingName);
+        out.putString("opName", pendingName);
+        out.putLong("retypeId", renameText != null ? renameId : retypeId);
+        out.putString("retype", renameText != null ? renameText.getText().toString() : retype);
         out.putBoolean("wantStart", wantStart);
     }
 
@@ -118,7 +127,7 @@ public final class MainActivity extends BloodyActivity implements RecordService.
         RecordService.listener = this;
         if (showingRecorder != (RecordService.active != null)) build();
         changed();
-        recover();
+        recover(false);
         reload();
     }
 
@@ -142,7 +151,8 @@ public final class MainActivity extends BloodyActivity implements RecordService.
         if (RecordService.listener == this) RecordService.listener = null;
         if (recording != null) recording.stop();
         if (player != null) {
-            openId = 0;
+            // The sheet comes back, stopped, also after the screen is built again.
+            openId = player.id();
             player.close();
         }
         super.onStop();
@@ -421,8 +431,9 @@ public final class MainActivity extends BloodyActivity implements RecordService.
                     for (Recording r : all) if (r.id == openId) play(r, false);
                     openId = 0;
                 }
-                if (pendingOp == RENAME && renameText == null && pendingName != null && !pendingName.isEmpty()) {
-                    for (Recording r : all) if (r.id == pendingId) rename(r, pendingName);
+                if (retypeId != 0 && started) {
+                    for (Recording r : all) if (r.id == retypeId) rename(r, retype);
+                    retypeId = 0;
                 }
             });
         });
@@ -484,7 +495,7 @@ public final class MainActivity extends BloodyActivity implements RecordService.
         if (waiting == 0 || answer) return;
         LinearLayout card = Ui.card(this);
         card.addView(Ui.row(this, ar.fran.bloody.R.drawable.b_history, getResources().getQuantityString(
-                R.plurals.waiting, waiting, waiting), getString(R.string.tap_to_save), v -> recover()));
+                R.plurals.waiting, waiting, waiting), getString(R.string.tap_to_save), v -> recover(true)));
         FrameLayout.LayoutParams p = new FrameLayout.LayoutParams(-1, -2);
         p.setMargins(dp(16), 0, dp(16), dp(8));
         noticeBox.addView(card, p);
@@ -549,15 +560,19 @@ public final class MainActivity extends BloodyActivity implements RecordService.
 
     // Recovery
 
-    private void recover() {
+    /** {@code asked}: from the card, so a failure is said. */
+    private void recover(boolean asked) {
         Context app = getApplicationContext();
         DISK.execute(() -> {
             List<String> names = new ArrayList<>();
+            boolean failed = false;
             for (long id : Drafts.waiting(app)) {
                 if (id == RecordService.liveId) continue;
                 Drafts.Saved s = Drafts.finish(app, id);
                 if (s != null && s.uri != null) names.add(s.name);
+                else failed |= s != null;
             }
+            if (failed && asked) handler.post(() -> Toast.makeText(app, R.string.kept_for_later, Toast.LENGTH_LONG).show());
             if (names.isEmpty()) return;
             handler.post(() -> {
                 if (isDestroyed()) return;
@@ -615,8 +630,6 @@ public final class MainActivity extends BloodyActivity implements RecordService.
         }
     }
 
-    private EditText renameText;
-
     void rename(Recording r, String typed) {
         EditText e = Ui.field(new EditText(this));
         e.setText(typed);
@@ -626,8 +639,7 @@ public final class MainActivity extends BloodyActivity implements RecordService.
         e.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_DONE);
         e.setContentDescription(getString(R.string.name));
         renameText = e;
-        pendingOp = RENAME;
-        pendingId = r.id;
+        renameId = r.id;
         Sheet sheet = new Sheet(this, getString(R.string.rename));
         Runnable save = () -> {
             String wanted = e.getText().toString();
@@ -641,11 +653,7 @@ public final class MainActivity extends BloodyActivity implements RecordService.
         });
         sheet.view(e).primary(getString(R.string.save), save).keyboard().onClose(() -> {
             // Closed by hand, not by leaving: forget what was typed.
-            if (renameText == e && !isChangingConfigurations() && started) {
-                renameText = null;
-                pendingName = "";
-                pendingOp = 0;
-            }
+            if (renameText == e && !isChangingConfigurations() && started) renameText = null;
         });
         e.requestFocus();
         sheet.show();

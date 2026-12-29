@@ -165,7 +165,8 @@ final class Drafts {
             Log.w(TAG, "old entry", gone);
         }
         try {
-            if (repair(aac) == 0) {
+            // A header and nothing more is no recording. Anything bigger is kept, even if no frame is recognized.
+            if (repair(aac) == 0 && aac.length() < 1024) {
                 discard(c, id);
                 return null;
             }
