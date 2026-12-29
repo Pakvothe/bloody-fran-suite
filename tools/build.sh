@@ -4,12 +4,13 @@
 # Signs with BLOODY_KEYSTORE and the password in BLOODY_KEY_FILE; without them, with a throwaway debug key.
 set -euo pipefail
 . "$(dirname "$0")/env.sh"; A=$1; D=$ROOT/$A; PKG=ar.fran.bloody.$A
+CORE_OPT=3   # app.conf may set it: z for the smallest core, 3 for the fastest
 . "$D/app.conf"
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT; J=$ROOT/common/jni; O=$ROOT/out; mkdir -p "$O" "$T"/{gen,classes,dex,arm64/lib/arm64-v8a,armv7/lib/armeabi-v7a}
 CFLAGS="-shared -fPIC -O2 -Wall -Wno-unused-function -Wl,-z,max-page-size=16384 -Wl,--gc-sections -s"
 
 ( set -e; mkdir "$T/direct"
-  cd "$D/core"; env -u BLOOD_CC -u LD_LIBRARY_PATH nice "$BLOOD" build "$A" --emit cdylib --target android-arm64 --emit-header "$T/direct/blood_core.h" -o "$T/arm64/lib/arm64-v8a/libcore.so"
+  cd "$D/core"; env -u BLOOD_CC -u LD_LIBRARY_PATH nice "$BLOOD" build "$A" --emit cdylib --target android-arm64 --opt "$CORE_OPT" --emit-header "$T/direct/blood_core.h" -o "$T/arm64/lib/arm64-v8a/libcore.so"
   "$NDKBIN/aarch64-linux-android29-clang" $CFLAGS -I"$T/direct" -I"$J" "$J/bridge.c" "$J/core_direct.c" \
     -L"$T/arm64/lib/arm64-v8a" -lcore -o "$T/arm64/lib/arm64-v8a/libbridge.so" ) > "$T/arm64.log" 2>&1 & P1=$!
 ( set -e; mkdir "$T/wasm"; core_wasm "$A" "$T/wasm"
