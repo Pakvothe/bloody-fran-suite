@@ -1,0 +1,202 @@
+/// Text rules of the messages app: one-time codes, search snippets, the order of a conversation, the state of a
+/// message sent in parts, who is in a conversation, and the MMS packet format (mms.blood).
+///
+/// `bloody_call(op, input, output)`. Errors: -1 bad input, -5 output too small, -6 nothing to report.
+/// 0 code       message text -> the one-time code in it, -6 if none
+/// 1 snippet    `query\ntext` -> `s e s e ...\nsnippet` (UTF-16 offsets in the snippet), -6 no match
+/// 2 timeline   `limit\n` + one `ref date day\n` per message -> the newest `limit`, oldest first: `ref first_of_day(0|1)\n`
+/// 3 sent part  `total state part ok(0|1)` -> `state verdict` (state: `.` waiting, `s` sent, `f` failed; verdict P, S, F)
+/// 4 report     TP-Status (3GPP TS 23.040) -> the provider's status: 0 delivered, 32 pending, 64 failed
+/// 5 people     own numbers separated by `,` + one address per line -> one `repliable(0|1) match address\n` per other
+///              person (fields separated by tabs), sorted by `match`, which identifies them however they are written
+/// 6 MMS decode packet -> records (see mms.blood)
+/// 7 MMS encode records -> packet
+///
+/// Ops 6 and 7 are binary; the others are UTF-8.
+namespace messages
+
+pub enum Error { Bad, Missing }
+
+priv const MAX_TEXT: u64 = 100000
+priv const MAX_MESSAGES: u64 = 200000
+priv const MAX_PEOPLE: u64 = 200
+priv const MAX_PARTS_SENT: u64 = 255
+
+priv struct Moment {
+    name: str
+    date: u64
+    day: str
+    index: u64
+}
+
+priv fn number(s: str) -> u64 fails { Error } {
+    std.num.parse_u64(s) catch { _ => fail .Bad }
+}
+
+/// Messages of two tables in one line of time. The same date keeps the order given.
+priv fn timeline(input: str) -> str fails { Error } {
+    let all: Vec<str> = input.split("\n")
+    if all.len() > MAX_MESSAGES + 2 { fail .Bad }
+    let limit: u64 = number(all[0])?
+    let list: Vec<Moment> = []
+    for i in 1..all.len() {
+        if all[i].is_empty() { continue }
+        let f: Vec<str> = all[i].split(" ")
+        if f.len() != 3 { fail .Bad }
+        list.push(Moment { name: f[0].clone(), date: number(f[1])?, day: f[2].clone(), index: i })
+    }
+    list.sort_by { x, y => if x.date != y.date { x.date.cmp(y.date) } else { x.index.cmp(y.index) } }
+    let from: u64 = if list.len() > limit { list.len() - limit } else { 0 }
+    let out = std.bytes.Bytes.new()
+    let day: str = ""
+    for i in from..list.len() {
+        out.push_str(list[i].name)
+        out.push_str(if i == from || list[i].day != day { " 1\n" } else { " 0\n" })
+        day = list[i].day.clone()
+    }
+    out.to_str() catch { _ => fail .Bad }
+}
+
+/// One part of a long SMS answered. It is sent only when every part was; one failure is a failure for good.
+priv fn sent_part(input: str) -> str fails { Error } {
+    let f: Vec<str> = input.split(" ")
+    if f.len() != 4 { fail .Bad }
+    let total: u64 = number(f[0])?
+    let part: u64 = number(f[2])?
+    if total == 0 || total > MAX_PARTS_SENT || part >= total { fail .Bad }
+    let old: str = if f[1].len() == total { f[1].clone() } else { "" }
+    let state = std.bytes.Bytes.new()
+    let waiting: bool = false
+    let failed: bool = false
+    for i in 0..total {
+        let was: u8 = if old.is_empty() { '.' } else { old.byte(i) }
+        let now: u8 = if i != part || was == 'f' { was } else if f[3] == "1" { 's' } else { 'f' }
+        if now == 'f' { failed = true }
+        else if now != 's' { waiting = true }
+        state.push_byte(if now == 's' || now == 'f' { now } else { '.' })
+    }
+    state.push_str(if failed { " F" } else if waiting { " P" } else { " S" })
+    state.to_str() catch { _ => fail .Bad }
+}
+
+priv fn report(input: str) -> str fails { Error } {
+    let status: u64 = number(input)?
+    if status < 0x20 { "0" } else if status < 0x40 { "32" } else { "64" }
+}
+
+priv struct Person {
+    repliable: bool
+    key: str
+    address: str
+}
+
+/// A phone number without its punctuation, an email in lower case, or a sender's name as it came.
+priv fn clean(address: str) -> Person {
+    let s: str = address.trim()
+    if s.contains("@") {
+        let low: str = lower(s)
+        return Person { repliable: true, key: low.clone(), address: low }
+    }
+    let digits = std.bytes.Bytes.new()
+    let plus: bool = false
+    let count: u64 = 0
+    for c in s.chars() {
+        if c >= '0' && c <= '9' {
+            digits.push_byte(c.to_u8())
+            count += 1
+        } else if c == '+' && digits.len() == 0 {
+            digits.push_byte('+')
+            plus = true
+        } else if c == '*' || c == '#' {
+            digits.push_byte(c.to_u8())
+            count += 1
+        } else if c != ' ' && c != '-' && c != '(' && c != ')' && c != '.' && c != '/' && c != 0xA0 {
+            // Letters: the name of a company, which cannot be answered.
+            return Person { repliable: false, key: lower(s), address: s }
+        }
+    }
+    if count == 0 { return Person { repliable: false, key: lower(s), address: s } }
+    let number: str = digits.to_str() catch { _ => "" }
+    // The last ten digits are the same with or without the country and area prefixes.
+    let skip: u64 = if plus { 1 } else { 0 }
+    let from: u64 = if number.len() > skip + 10 { number.len() - 10 } else { skip }
+    Person { repliable: true, key: number[from..number.len()].clone(), address: number }
+}
+
+priv fn same_number(a: str, b: str) -> bool {
+    if a == b { return true }
+    let short: u64 = std.num.min(a.len(), b.len())
+    short >= 7 && a[a.len() - short..a.len()] == b[b.len() - short..b.len()]
+}
+
+priv fn people(input: str) -> str fails { Error } {
+    let all: Vec<str> = input.split("\n")
+    if all.len() > MAX_PEOPLE + 2 { fail .Bad }
+    let own: Vec<str> = []
+    for n in all[0].split(",") {
+        if !n.trim().is_empty() { own.push(clean(n).key.clone()) }
+    }
+    let found: Vec<Person> = []
+    let mine: Vec<Person> = []
+    let seen = Set.new<str>()
+    for i in 1..all.len() {
+        if all[i].trim().is_empty() { continue }
+        let p = clean(all[i])
+        if !seen.insert(p.key.clone()) { continue }
+        let me: bool = false
+        for n in own { if same_number(n, p.key) { me = true } }
+        if me { mine.push(move p) } else { found.push(move p) }
+    }
+    // A message to oneself is a conversation too.
+    if found.is_empty() { found = move mine }
+    found.sort_by { x, y => std.bytes.cmp(std.bytes.of_str(x.key).view_of(), std.bytes.of_str(y.key).view_of()) }
+    let out = std.bytes.Bytes.new()
+    for p in found {
+        out.push_str(if p.repliable { "1\t" } else { "0\t" })
+        out.push_str(p.key)
+        out.push_byte('\t')
+        out.push_str(p.address)
+        out.push_byte('\n')
+    }
+    out.to_str() catch { _ => fail .Bad }
+}
+
+priv fn run(op: u32, text: str) -> str fails { Error } {
+    if text.len() > MAX_TEXT && op < 2 { fail .Bad }
+    match op {
+        0 => code(text)?
+        1 => {
+            let a: u64 = text.find("\n") catch { _ => fail .Bad }
+            snippet(text[0..a].clone(), text[a + 1..text.len()].clone())?
+        }
+        2 => timeline(text)?
+        3 => sent_part(text)?
+        4 => report(text)?
+        5 => people(text)?
+        _ => fail .Bad
+    }
+}
+
+priv fn answer(all: [u8], mut output: [u8]) -> i32 {
+    if all.len() > output.len() { return -5 }
+    for i in 0..all.len() { output[i] = all[i] }
+    all.len().to_i32()
+}
+
+@export("bloody_call")
+pub fn bloody_call(op: u32, input: [u8], mut output: [u8]) -> i32 {
+    if input.len() > 8000000 { return -1 }
+    if op == 6 || op == 7 {
+        let done = try { if op == 6 { decode(input)? } else { encode(input)? } } catch {
+            Error.Bad => return -1
+            Error.Missing => return -6
+        }
+        return answer(done.view_of(), mut output)
+    }
+    let text = std.text.from_utf8_slice(input) catch { _ => return -1 }
+    let done = run(op, text) catch {
+        Error.Bad => return -1
+        Error.Missing => return -6
+    }
+    answer(std.bytes.of_str(done).view_of(), mut output)
+}
