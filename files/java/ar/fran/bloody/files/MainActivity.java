@@ -1120,6 +1120,10 @@ public final class MainActivity extends BloodyActivity implements Scan.Words, Ho
             done.run();
             return true;
         });
+        // The keyboard can outlive the sheet it was raised for.
+        sheet.onClose(() -> ui.postDelayed(() -> {
+            if (top().kind != SEARCH) keyboard(false);
+        }, 100));
         sheet.show();
         input.requestFocus();
     }
