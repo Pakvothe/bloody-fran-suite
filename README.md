@@ -12,9 +12,9 @@ They run on Android 10 or newer, including 32-bit phones with 1 GB of memory.
 | [Bloody Notes](notes/) | Notes, checklists and reminders | [0.1.1](https://github.com/Pakvothe/bloody-fran-suite/releases/tag/notes-v0.1.1) |
 | [Bloody Alarm](alarm/) | Alarms, timers, stopwatch, world clock | [0.1.1](https://github.com/Pakvothe/bloody-fran-suite/releases/tag/alarm-v0.1.1) |
 | [Bloody Calendar](calendar/) | Agenda, day, week and month over the phone's calendars | [0.1.0](https://github.com/Pakvothe/bloody-fran-suite/releases/tag/calendar-v0.1.0) |
+| [Bloody Phone](phone/) | Calls, recents, contacts and keypad | [0.1.0](https://github.com/Pakvothe/bloody-fran-suite/releases/tag/phone-v0.1.0) |
 | [Bloody Gallery](gallery/) | Photos and videos on the phone | [0.1.1](https://github.com/Pakvothe/bloody-fran-suite/releases/tag/gallery-v0.1.1) |
 | Bloody Reader | EPUB and PDF | Planned |
-| Bloody Phone | Calls, contacts and recents | Planned |
 | Bloody Messages | SMS and MMS | Planned |
 | Bloody Music | Local music and audiobooks | Planned |
 | Bloody Recorder | Voice notes | Planned |

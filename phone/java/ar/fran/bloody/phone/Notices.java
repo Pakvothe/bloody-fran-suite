@@ -44,6 +44,14 @@ final class Notices {
         return new Notification.Action.Builder(Icon.createWithResource(c, icon), c.getString(name), p).build();
     }
 
+    /** Whether the notification of a ringing call gets to be seen, also with the phone locked. */
+    static boolean canRing(Context c) {
+        NotificationManager m = manager(c);
+        NotificationChannel n = m.getNotificationChannel("incoming");
+        return m.areNotificationsEnabled() && (n == null || n.getImportance() >= NotificationManager.IMPORTANCE_HIGH)
+                && (Build.VERSION.SDK_INT < 34 || m.canUseFullScreenIntent());
+    }
+
     /** What is said about a call, and what can be done from the notification. */
     static final class Call {
         int id;

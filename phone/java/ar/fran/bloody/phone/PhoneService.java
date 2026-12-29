@@ -465,15 +465,16 @@ public final class PhoneService extends InCallService {
             Notification built = Notices.call(this, n, false);
             startForeground(id, built, ServiceInfo.FOREGROUND_SERVICE_TYPE_PHONE_CALL);
         } catch (RuntimeException refused) {
-            // Without a foreground service: a plain notification, and the screen if it rings.
+            // Without a foreground service: a plain notification.
             android.util.Log.e("phone", "foreground", refused);
             try {
                 Notices.manager(this).notify(id, Notices.call(this, n, true));
             } catch (RuntimeException e) {
                 android.util.Log.e("phone", "notify", e);
             }
-            if (n.ringing && !n.quiet) show();
         }
+        // Notifications can be blocked, or refused the whole screen: a ringing call must be seen anyway.
+        if (n.ringing && !n.quiet && !Notices.canRing(this)) show();
         // The service only drops the other one when it replaced it itself.
         Notices.manager(this).cancel(n.ringing ? Notices.ONGOING : Notices.INCOMING);
     }
