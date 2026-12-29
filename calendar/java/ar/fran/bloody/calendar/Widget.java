@@ -27,11 +27,13 @@ public final class Widget extends AppWidgetProvider {
         return AppWidgetManager.getInstance(c).getAppWidgetIds(new ComponentName(c, Widget.class));
     }
 
-    /** After the theme was changed in the app, the widget is drawn again. */
+    /** After the theme or the language was changed in the app, the widget is drawn again. */
     static void followTheme(Context c) {
         int theme = Look.get(c);
-        if (Store.prefs(c).getInt("widget_theme", Look.AUTO) == theme) return;
-        Store.prefs(c).edit().putInt("widget_theme", theme).apply();
+        String language = java.util.Locale.getDefault().toLanguageTag();
+        if (Store.prefs(c).getInt("widget_theme", Look.AUTO) == theme
+                && language.equals(Store.prefs(c).getString("widget_language", ""))) return;
+        Store.prefs(c).edit().putInt("widget_theme", theme).putString("widget_language", language).apply();
         refresh(c);
     }
 

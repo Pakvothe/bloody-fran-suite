@@ -23,7 +23,8 @@
         </intent>
     </queries>
 
-    <application android:label="@string/app_name" android:icon="@mipmap/icon" android:theme="@style/Launcher"
+    <application android:name="ar.fran.bloody.BloodyApp" android:localeConfig="@xml/b_locales"
+        android:label="@string/app_name" android:icon="@mipmap/icon" android:theme="@style/Launcher"
         android:allowBackup="false" android:supportsRtl="false" android:extractNativeLibs="false">
         <profileable android:shell="true" />
 

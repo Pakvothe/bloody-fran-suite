@@ -15,6 +15,7 @@
     <string name="b_back">Voltar</string>
     <string name="b_more">Mais</string>
     <string name="b_theme">Tema</string>
+    <string name="b_language">Idioma</string>
     <string name="b_auto">Automático</string>
     <string name="b_light">Claro</string>
     <string name="b_dark">Escuro</string>

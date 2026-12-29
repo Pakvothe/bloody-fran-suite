@@ -2,7 +2,7 @@
 
 **Calls, the way a phone should do them.** Recents, contacts and a keypad that finds people as you type, with big clear buttons during a call.
 
-[Download 0.1.3](https://github.com/Pakvothe/bloody-fran-suite/releases/tag/phone-v0.1.3) · Android 10 or newer · 408 / 564 KB (64 / 32-bit) · [the whole suite](../README.md)
+[Download 0.1.4](https://github.com/Pakvothe/bloody-fran-suite/releases/tag/phone-v0.1.4) · Android 10 or newer · 408 / 564 KB (64 / 32-bit) · [the whole suite](../README.md)
 
 ![Recents, contacts and the keypad. Sample contacts](../docs/phone.webp)
 

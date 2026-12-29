@@ -2,7 +2,7 @@
 
 **Just your photos, quickly.** By date and by album, with sharp zoom, video, crop and rotate. Nothing leaves the phone.
 
-[Download 0.1.2](https://github.com/Pakvothe/bloody-fran-suite/releases/tag/gallery-v0.1.2) · Android 10 or newer · 408 / 404 KB (64 / 32-bit) · [the whole suite](../README.md)
+[Download 0.1.3](https://github.com/Pakvothe/bloody-fran-suite/releases/tag/gallery-v0.1.3) · Android 10 or newer · 407 / 403 KB (64 / 32-bit) · [the whole suite](../README.md)
 
 ![Photos by date, the viewer and the light theme. Sample pictures](../docs/gallery.webp)
 
@@ -17,7 +17,7 @@
 - **Edit:** rotate and crop, always saved as a copy. Turning a JPEG only changes its orientation tag, so no quality is lost. Set as wallpaper.
 - **Search** by name, album or date (`beach`, `march 2026`, `2026-03-12`, in English, Spanish or Portuguese). Filter photos, videos, favorites or screenshots.
 - Opens pictures and videos from other apps, and lets other apps pick from it.
-- English, Spanish and Portuguese. The settings button chooses the theme (Automatic, Light, Dark), says who made it and links to the code. The viewer and the editor are always dark.
+- English, Spanish and Portuguese. The settings button chooses the theme (Automatic, Light, Dark) and the language, says who made it and links to the code. The viewer and the editor are always dark.
 
 ## Permissions
 

@@ -2,7 +2,7 @@
 
 **Find it, move it, zip it, or see what is eating your space.** A complete file manager that is careful with what is yours, without internet access.
 
-[Download 0.1.2](https://github.com/Pakvothe/bloody-fran-suite/releases/tag/files-v0.1.2) · Android 10 or newer · 396 / 460 KB (64 / 32-bit) · [the whole suite](../README.md)
+[Download 0.1.3](https://github.com/Pakvothe/bloody-fran-suite/releases/tag/files-v0.1.3) · Android 10 or newer · 395 / 459 KB (64 / 32-bit) · [the whole suite](../README.md)
 
 ![The first screen, a folder and the light theme](../docs/files.webp)
 

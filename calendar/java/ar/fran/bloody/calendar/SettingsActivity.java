@@ -14,6 +14,7 @@ import android.widget.Switch;
 import android.widget.TextView;
 import android.widget.Toast;
 import ar.fran.bloody.BloodyActivity;
+import ar.fran.bloody.Lang;
 import ar.fran.bloody.Look;
 import ar.fran.bloody.Sheet;
 import ar.fran.bloody.Ui;
@@ -141,6 +142,8 @@ public final class SettingsActivity extends BloodyActivity {
 
         f.label(R.string.b_theme);
         f.add(Look.options(this), 8);
+        f.label(R.string.b_language);
+        f.add(Lang.options(this), 8);
         Form.into(f.card(), Ui.row(this, R.drawable.b_info, getString(R.string.about), null, v -> Ui.about(this)));
         ((LinearLayout.LayoutParams) f.column.getChildAt(f.column.getChildCount() - 1).getLayoutParams()).topMargin =
                 Ui.dp(this, 24);

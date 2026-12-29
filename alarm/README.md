@@ -2,7 +2,7 @@
 
 **Alarms, timers, stopwatch and world clock in one light app.** Nothing runs until something has to ring.
 
-[Download 0.1.3](https://github.com/Pakvothe/bloody-fran-suite/releases/tag/alarm-v0.1.3) · Android 10 or newer · 362 / 490 KB (64 / 32-bit) · [the whole suite](../README.md)
+[Download 0.1.4](https://github.com/Pakvothe/bloody-fran-suite/releases/tag/alarm-v0.1.4) · Android 10 or newer · 362 / 490 KB (64 / 32-bit) · [the whole suite](../README.md)
 
 ![Alarms, a timer and the light theme](../docs/alarm.webp)
 
@@ -16,7 +16,7 @@
 - Alarms and running timers are put back after a restart (also before the first unlock), an update, or a change of time or time zone. One that fell due while the phone was off still rings if it is less than 30 minutes late; later than that it is reported as missed.
 - Answers "set an alarm" and "set a timer" from assistants and other apps.
 - English, Spanish and Portuguese.
-- The settings button has the theme (automatic, light or dark), who made the app and a link to the code.
+- The settings button has the theme (automatic, light or dark), the language, who made the app and a link to the code.
 
 With daylight saving, a time the clock jumps over rings an hour later, and a time that happens twice rings the first time.
 

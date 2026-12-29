@@ -2,7 +2,7 @@
 
 **Your week at a glance, without another account.** It shows the calendars already on your phone, Google included, and lets the system do the syncing.
 
-[Download 0.1.2](https://github.com/Pakvothe/bloody-fran-suite/releases/tag/calendar-v0.1.2) · Android 10 or newer · 439 / 595 KB (64 / 32-bit) · [the whole suite](../README.md)
+[Download 0.1.3](https://github.com/Pakvothe/bloody-fran-suite/releases/tag/calendar-v0.1.3) · Android 10 or newer · 439 / 595 KB (64 / 32-bit) · [the whole suite](../README.md)
 
 ![Week, month and agenda](../docs/calendar.webp)
 

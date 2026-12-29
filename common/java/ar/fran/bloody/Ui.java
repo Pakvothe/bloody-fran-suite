@@ -31,7 +31,7 @@ public final class Ui {
 
     private static final String GITHUB = "https://github.com/Pakvothe/bloody-fran-suite";
 
-    /** Theme, who made the app, its version and where the code is. Every app must offer it. */
+    /** Theme, language, who made the app, its version and where the code is. Every app must offer it. */
     public static void about(Activity a) {
         String version = "";
         try {
@@ -40,6 +40,8 @@ public final class Ui {
         new Sheet(a, a.getApplicationInfo().loadLabel(a.getPackageManager()) + version)
                 .view(label(a, a.getString(R.string.b_theme)))
                 .view(Look.options(a))
+                .view(label(a, a.getString(R.string.b_language)))
+                .view(Lang.options(a))
                 .view(label(a, a.getString(R.string.about)))
                 .text(a.getString(R.string.about_by) + "\n\n" + a.getString(R.string.about_suite))
                 .secondary(a.getString(R.string.about_github), () -> {

@@ -20,6 +20,7 @@ import android.widget.Toast;
 import java.util.Collections;
 import java.util.List;
 
+import ar.fran.bloody.Lang;
 import ar.fran.bloody.Look;
 import ar.fran.bloody.Sheet;
 import ar.fran.bloody.Ui;
@@ -192,6 +193,9 @@ final class Menus {
         LinearLayout l = card(body);
         label(l, ar.fran.bloody.R.string.b_theme);
         inset(l, Look.options(activity));
+        recess((LinearLayout) l.getChildAt(l.getChildCount() - 1));
+        label(l, ar.fran.bloody.R.string.b_language);
+        inset(l, Lang.options(activity));
         recess((LinearLayout) l.getChildAt(l.getChildCount() - 1));
         label(l, R.string.set_bg);
         segments(l, c.background, i -> stage.setBackground(i), R.string.bg_bloody, R.string.bg_orbs, R.string.bg_wall,

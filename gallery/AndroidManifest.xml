@@ -7,7 +7,8 @@
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="29" />
     <uses-permission android:name="android.permission.ACCESS_MEDIA_LOCATION" />
     <!-- Legacy storage lets Android 10 delete, rename and move with one permission instead of a dialog per file. -->
-    <application android:label="@string/app_name" android:icon="@mipmap/icon" android:theme="@style/Bloody"
+    <application android:name="ar.fran.bloody.BloodyApp" android:localeConfig="@xml/b_locales"
+        android:label="@string/app_name" android:icon="@mipmap/icon" android:theme="@style/Bloody"
         android:allowBackup="true" android:supportsRtl="false" android:extractNativeLibs="false"
         android:requestLegacyExternalStorage="true" android:enableOnBackInvokedCallback="true">
         <activity android:name=".GalleryActivity" android:exported="true"

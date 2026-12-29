@@ -29,10 +29,14 @@ public final class Look {
      */
     public static void apply(Activity a, Context base) {
         int theme = get(base);
-        if (Build.VERSION.SDK_INT >= 31 || theme == AUTO) return;
-        Configuration night = new Configuration();
-        night.uiMode = theme == DARK ? Configuration.UI_MODE_NIGHT_YES : Configuration.UI_MODE_NIGHT_NO;
-        a.applyOverrideConfiguration(night);
+        java.util.Locale language = Lang.forced(base);
+        boolean night = Build.VERSION.SDK_INT < 31 && theme != AUTO;
+        if (!night && language == null) return;
+        // An activity takes one of these only.
+        Configuration own = new Configuration();
+        if (night) own.uiMode = theme == DARK ? Configuration.UI_MODE_NIGHT_YES : Configuration.UI_MODE_NIGHT_NO;
+        if (language != null) own.setLocale(language);
+        a.applyOverrideConfiguration(own);
     }
 
     static void set(Activity a, int theme) {

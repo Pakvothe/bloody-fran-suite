@@ -2,7 +2,7 @@
 
 **Your SMS, clean and quick.** Copy a code with one tap, answer from the notification, and see at once when something was not sent.
 
-[Download 0.1.2](https://github.com/Pakvothe/bloody-fran-suite/releases/tag/messages-v0.1.2) · Android 10 or newer · 467 / 735 KB (64 / 32-bit) · [the whole suite](../README.md)
+[Download 0.1.3](https://github.com/Pakvothe/bloody-fran-suite/releases/tag/messages-v0.1.3) · Android 10 or newer · 467 / 735 KB (64 / 32-bit) · [the whole suite](../README.md)
 
 ![Conversations, a chat and the light theme. Sample messages](../docs/messages.webp)
 
