@@ -70,13 +70,28 @@ public final class CalculatorActivity extends BloodyActivity {
                 .putString("memory", memory).putBoolean("degrees", degrees).apply();
     }
 
+    @Override public void onTrimMemory(int level) {
+        super.onTrimMemory(level);
+        if (level >= TRIM_MEMORY_UI_HIDDEN && historyPanel == null) history.release();
+    }
+
     // Screen
 
     private View build() {
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
 
-        input = new EditText(this);
+        input = new EditText(this) {
+            // A blinking cursor redraws the screen twice a second, forever: show it only inside the text, where it helps.
+            @Override protected void onSelectionChanged(int a, int b) {
+                super.onSelectionChanged(a, b);
+                boolean inside = b < length();
+                if (isCursorVisible() != inside) setCursorVisible(inside);
+            }
+        };
+        input.setCursorVisible(false);
+        input.setHint("0");
+        input.setHintTextColor(getColor(R.color.text_dim));
         input.setBackground(null);
         input.setTextColor(getColor(R.color.text));
         input.setGravity(Gravity.END | Gravity.BOTTOM);
@@ -127,11 +142,10 @@ public final class CalculatorActivity extends BloodyActivity {
         pad = new LinearLayout(this);
         pad.setOrientation(landscape ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
         pad.setPadding(dp(8), 0, dp(8), dp(8));
-        scientific = buildScientific();
+        // 24 keys less to create when they are not shown.
+        if (landscape || prefs.getBoolean("scientific", false)) addScientific();
         View basic = buildBasic();
-        pad.addView(scientific, landscape ? new LinearLayout.LayoutParams(0, -1, 6) : new LinearLayout.LayoutParams(-1, 0, 2.4f));
         pad.addView(basic, landscape ? new LinearLayout.LayoutParams(0, -1, 5) : new LinearLayout.LayoutParams(-1, 0, 5));
-        if (!landscape && !prefs.getBoolean("scientific", false)) scientific.setVisibility(View.GONE);
         lower.addView(pad);
         root.addView(lower, new LinearLayout.LayoutParams(-1, 0, landscape ? 7 : 8));
         return root;
@@ -247,8 +261,14 @@ public final class CalculatorActivity extends BloodyActivity {
         angle.setContentDescription(angle.getText());
     }
 
+    private void addScientific() {
+        scientific = buildScientific();
+        pad.addView(scientific, 0, landscape ? new LinearLayout.LayoutParams(0, -1, 6) : new LinearLayout.LayoutParams(-1, 0, 2.4f));
+    }
+
     private void toggleScientific() {
-        boolean on = scientific.getVisibility() != View.VISIBLE;
+        boolean on = scientific == null || scientific.getVisibility() != View.VISIBLE;
+        if (scientific == null) addScientific();
         if (historyPanel != null) showHistory(false);
         scientific.setVisibility(on ? View.VISIBLE : View.GONE);
         prefs.edit().putBoolean("scientific", on).apply();

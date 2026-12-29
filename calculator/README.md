@@ -15,15 +15,16 @@ Classic and scientific calculator. 332 KB on 64-bit phones, 512 KB on 32-bit one
 
 ## Measured
 
-Version 0.1.2 on a Galaxy S24 Ultra (Android 17, 1440×3120), with `tools/measure.sh calculator`:
+Version 0.1.3 on a Galaxy S24 Ultra (Android 17, 1440×3120), with `tools/measure.sh calculator`:
 
 | | |
 |---|---|
-| Cold start, median of 5 | 116 ms |
+| Cold start, median of 5 | 121 ms |
 | Memory of its own (PSS) | 14 MB |
-| Graphics memory, mostly screen buffers | 74 MB |
+| Graphics memory, mostly screen buffers | 39 MB open, 76 MB while typing |
+| Screen redraws while idle | 0 |
 | Services and wake locks after leaving | 0 |
-| APK, 64 / 32-bit | 332 / 512 KB |
+| APK, 64 / 32-bit | 256 / 492 KB |
 
 ## Code
 
