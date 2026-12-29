@@ -37,6 +37,9 @@ final class History {
         save();
     }
 
+    /** Forgets the loaded copy; the file stays. */
+    void release() { rows = null; }
+
     void clear() {
         rows().clear();
         save();

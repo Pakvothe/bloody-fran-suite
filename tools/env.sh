@@ -28,7 +28,7 @@ WASM_C="$WABT/share/wabt/wasm2c"
 
 # core_wasm APP DIR: DIR/blood_core_wasm.{c,h} from the Blood core.
 core_wasm() {
-  (cd "$ROOT/$1/core" && BLOOD_CPU=-mno-simd128 nice "$BLOOD" build "$1" --emit cdylib --target wasm32-unknown --opt 3 -o "$2/core.wasm")
+  (cd "$ROOT/$1/core" && BLOOD_CPU=-mno-simd128 nice "$BLOOD" build "$1" --emit cdylib --target wasm32-unknown --opt "${CORE_OPT:-3}" -o "$2/core.wasm")
   env -u LD_LIBRARY_PATH "$WABT/bin/wasm2c" "$2/core.wasm" -n core -o "$2/blood_core_wasm.c"
 }
 WASM_FLAGS="-DWASM_RT_MEMCHECK_BOUNDS_CHECK=1 -I$WABT/include -I$WASM_C"
