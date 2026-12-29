@@ -35,17 +35,17 @@ final class Incoming {
         return dir;
     }
 
-    /** True when the message is safe on disk. */
-    static boolean keep(Context c, Intent intent) {
+    /** Null when the message is safe on disk (or has nothing in it); if it could not be written, the message itself. */
+    static Entry keep(Context c, Intent intent) {
         boolean push = Telephony.Sms.Intents.WAP_PUSH_DELIVER_ACTION.equals(intent.getAction());
         byte[][] pdus;
         if (push) {
             byte[] data = intent.getByteArrayExtra("data");
-            if (data == null) return false;
+            if (data == null) return null;
             pdus = new byte[][]{data};
         } else {
             Object[] raw = (Object[]) intent.getSerializableExtra("pdus");
-            if (raw == null || raw.length == 0) return false;
+            if (raw == null || raw.length == 0) return null;
             pdus = new byte[raw.length][];
             for (int i = 0; i < raw.length; i++) pdus[i] = (byte[]) raw[i];
         }
@@ -70,14 +70,21 @@ final class Incoming {
             synchronized (FRESH) {
                 FRESH.add(name);
             }
-            return tmp.renameTo(new File(spool(c), name));
+            if (tmp.renameTo(new File(spool(c), name))) return null;
         } catch (IOException e) {
             Log.e("messages", "spool", e);
-            return false;
         }
+        tmp.delete();
+        Entry e = new Entry();
+        e.kind = push ? PUSH : SMS;
+        e.sub = sub;
+        e.received = now;
+        e.format = format == null ? "3gpp" : format;
+        e.pdus = pdus;
+        return e;
     }
 
-    private static final class Entry {
+    static final class Entry {
         byte kind;
         int sub;
         long received;
@@ -101,6 +108,18 @@ final class Incoming {
         }
     }
 
+    /** The disk did not take the file: straight to the provider, and if that fails too, its text is at least shown. */
+    static synchronized void direct(Context c, Entry e) {
+        try {
+            if (e.kind == PUSH) Mms.pushed(c, e.pdus[0], e.sub, e.received, true);
+            else sms(c, e, true);
+        } catch (RuntimeException failed) {
+            Log.e("messages", "insert", failed);
+            if (e.kind == SMS) warn(c, e);
+            else Notify.unreadable(c);
+        }
+    }
+
     /** Inserts everything waiting. Called on the writing thread. */
     static synchronized void drain(Context c) {
         // Without the role the provider drops what is written: the files wait.
@@ -113,7 +132,8 @@ final class Incoming {
             synchronized (FRESH) {
                 // A file still being written has another name.
                 if (f.getName().endsWith(".tmp")) continue;
-                fresh = FRESH.contains(f.getName());
+                // Once only: if something fails after it was inserted, the next try has to look for it first.
+                fresh = FRESH.remove(f.getName());
             }
             Entry e;
             try {

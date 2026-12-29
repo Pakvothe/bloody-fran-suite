@@ -126,6 +126,12 @@ public final class MainActivity extends Screen {
         body.addView(list, -1, -1);
         empty = new FrameLayout(this);
         body.addView(empty, -1, -1);
+        // Only seen on a slow phone: with the first rows, or without any, it goes.
+        empty.postDelayed(() -> {
+            if (shownState == -1 && rows.isEmpty() && empty.getChildCount() == 0) {
+                empty.addView(new android.widget.ProgressBar(this), new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
+            }
+        }, 400);
         column.addView(body, new LinearLayout.LayoutParams(-1, 0, 1));
 
         write = Ui.primary(this, getString(R.string.new_message), v -> startActivity(new Intent(this, NewActivity.class)));

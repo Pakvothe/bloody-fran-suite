@@ -22,6 +22,11 @@ Links and numbers in a message open only when tapped, and nothing is previewed.
 
 While it is not the default messaging app it shows the history read only, with one button to make it the default.
 
+## Measured
+
+Not measured on a real phone yet. SMS and receiving MMS were tried on an Android 10 emulator; sending an MMS has not been
+proven with a real carrier.
+
 ## Permissions
 
 | Permission | Why |

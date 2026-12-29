@@ -16,8 +16,11 @@ public abstract class Deliver extends BroadcastReceiver {
         if (!Telephony.Sms.Intents.SMS_DELIVER_ACTION.equals(action)
                 && !Telephony.Sms.Intents.WAP_PUSH_DELIVER_ACTION.equals(action)) return;
         // Safe on disk before this method returns.
-        Incoming.keep(c, intent);
+        Incoming.Entry unsafe = Incoming.keep(c, intent);
         Context app = c.getApplicationContext();
-        Io.receive(this, () -> Sender.heal(app));
+        Io.receive(this, () -> {
+            if (unsafe != null) Incoming.direct(app, unsafe);
+            Sender.heal(app);
+        });
     }
 }
