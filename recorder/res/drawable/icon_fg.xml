@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Written by tools/icons.py -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" xmlns:aapt="http://schemas.android.com/aapt" android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <path android:pathData="M54,30h0a10,10 0,0 1,10 10v13a10,10 0,0 1,-10 10h-0a10,10 0,0 1,-10 -10v-13a10,10 0,0 1,10 -10Z">
+        <aapt:attr name="android:fillColor">
+            <gradient android:type="linear" android:startX="40" android:startY="31" android:endX="62" android:endY="78" android:startColor="#FF6470" android:endColor="#B3141F" />
+        </aapt:attr>
+    </path>
+    <path android:pathData="M36,52a18,18 0,0 0,36 0M54,70V76M45,76H63" android:strokeWidth="5.5" android:strokeLineCap="round" android:strokeLineJoin="round">
+        <aapt:attr name="android:strokeColor">
+            <gradient android:type="linear" android:startX="40" android:startY="31" android:endX="62" android:endY="78" android:startColor="#FF6470" android:endColor="#B3141F" />
+        </aapt:attr>
+    </path>
+    <path android:strokeColor="#FFFFFF" android:pathData="M48,42H55M48,50H55" android:strokeWidth="3.6" android:strokeLineCap="round" android:strokeLineJoin="round" />
+</vector>
