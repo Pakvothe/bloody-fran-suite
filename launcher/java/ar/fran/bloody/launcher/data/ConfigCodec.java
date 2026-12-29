@@ -73,7 +73,7 @@ public final class ConfigCodec {
     private static void read(Config c, int tag, DataInputStream v, byte[] raw) throws IOException {
         int n = raw.length == 1 ? raw[0] & 255 : 0;
         switch (tag) {
-            case BACKGROUND: c.background = n < Config.BACKGROUNDS ? n : Config.BG_ORBS; break;
+            case BACKGROUND: c.background = n < Config.BACKGROUNDS ? n : Config.BG_BLOODY; break;
             case ICONS: c.icons = n != 0; break;
             case FOLLOW_PHASE: c.followPhase = n != 0; break;
             case NOW_PLAYING: c.nowPlaying = n != 0; break;

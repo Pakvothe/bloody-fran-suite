@@ -1,44 +1,34 @@
 package ar.fran.bloody.launcher.util;
 
-/** Colors of the background and the text. Immutable: a change of phase or background picks another one. */
+import ar.fran.bloody.launcher.data.Config;
+
+/**
+ * Colors of the background and the text, the ones of DESIGN.md where the background is a plain color. Immutable: a
+ * change of phase, background or light/dark picks another one.
+ */
 public final class Theme {
     public final int phase;
-    /** White background: dark text and dark system bar icons. */
+    /** Dark text and dark system bar icons. */
     public final boolean light;
     public final int bg, orbA, orbB;
-    public final int text, textSecondary, sheet, divider, dot, accent, pillBg, fieldBg, handle, danger;
+    public final int text, textSecondary, dot, accent, pillBg, fieldBg;
 
-    private Theme(int phase, boolean light, boolean bloody) {
+    private Theme(int phase, boolean light, int background) {
         this.phase = phase;
         this.light = light;
         int[] p = PALETTE[phase];
-        bg = light ? 0xFFF6F4F0 : bloody ? 0xFF000000 : p[0];
+        boolean orbs = background == Config.BG_ORBS;
+        bg = light ? (orbs ? 0xFFF1F0EE : 0xFFE7E6E3) : orbs ? p[0] : 0xFF09090B;
         orbA = p[1];
-        // Black with the suite's dark red.
-        orbB = bloody ? 0xFFB3141F : p[2];
-        if (light) {
-            text = 0xFF1C1B19;
-            textSecondary = alpha(0x1C1B19, 0.62f);
-            sheet = 0xFFFFFFFF;
-            divider = alpha(0x1C1B19, 0.12f);
-            dot = 0xFFB5651D;
-            accent = 0xFFB5651D;
-            pillBg = alpha(0x1C1B19, 0.07f);
-            fieldBg = alpha(0x1C1B19, 0.06f);
-            handle = alpha(0x1C1B19, 0.25f);
-            danger = 0xFFB3261E;
-        } else {
-            text = 0xFFFFF6EE;
-            textSecondary = alpha(0xFFF6EE, 0.68f);
-            sheet = bloody ? 0xFF170A0B : 0xFF1A1020;
-            divider = bloody ? alpha(0xE5484F, 0.30f) : alpha(0xFFF6EE, 0.14f);
-            dot = bloody ? 0xFFE5484F : 0xFFFFD27A;
-            accent = bloody ? 0xFFFF6B72 : 0xFFFFB38F;
-            pillBg = bloody ? alpha(0xE5484F, 0.16f) : 0x21FFFFFF;
-            fieldBg = bloody ? alpha(0xE5484F, 0.14f) : 0x1AFFFFFF;
-            handle = bloody ? alpha(0xE5484F, 0.55f) : 0x55FFFFFF;
-            danger = bloody ? 0xFFFF8A80 : 0xFFE8A49A;
-        }
+        // Bloody is the family's near black with one glow of its red.
+        orbB = background == Config.BG_BLOODY ? 0xFFC8202C : p[2];
+        text = light ? 0xFF1A1918 : 0xFFFAFAFA;
+        // Over orbs and photos a fixed gray would get lost.
+        textSecondary = light ? 0xFF3F3D3A : orbs || background == Config.BG_WALLPAPER ? alpha(0xFAFAFA, 0.70f) : 0xFFA1A1AA;
+        accent = light ? 0xFFA3121D : 0xFFF2505C;
+        dot = accent;
+        pillBg = light ? alpha(0x1A1918, 0.07f) : 0x21FFFFFF;
+        fieldBg = light ? alpha(0x1A1918, 0.06f) : 0x1AFFFFFF;
     }
 
     /** Background, orb A, orb B. Indexed by phase. */
@@ -49,11 +39,13 @@ public final class Theme {
         {0xFF2A1630, 0xFFFF7A59, 0xFF7B5CFF},
     };
 
-    private static final Theme[] CACHE = new Theme[12];
+    private static final Theme[] CACHE = new Theme[4 * 2 * Config.BACKGROUNDS];
 
-    public static Theme of(int phase, boolean light, boolean bloody) {
-        int i = phase + (light ? 4 : bloody ? 8 : 0);
-        if (CACHE[i] == null) CACHE[i] = new Theme(phase, light, bloody);
+    /** A photo keeps light text whatever the theme says: it is drawn over a dark veil. */
+    public static Theme of(int phase, boolean light, int background) {
+        boolean l = light && background != Config.BG_WALLPAPER;
+        int i = phase + 4 * ((l ? 1 : 0) + 2 * background);
+        if (CACHE[i] == null) CACHE[i] = new Theme(phase, l, background);
         return CACHE[i];
     }
 

@@ -1,6 +1,5 @@
 package ar.fran.bloody.launcher;
 
-import android.app.Activity;
 import android.app.role.RoleManager;
 import android.content.Intent;
 import android.content.pm.ActivityInfo;
@@ -13,11 +12,12 @@ import android.os.SystemClock;
 import android.view.View;
 import android.view.WindowManager;
 
+import ar.fran.bloody.BloodyActivity;
 import ar.fran.bloody.launcher.data.Config;
 import ar.fran.bloody.launcher.util.Launch;
 
 /** Life cycle, Back and the window (edge to edge, system wallpaper). The screen itself is {@link Stage}. */
-public final class HomeActivity extends Activity {
+public final class HomeActivity extends BloodyActivity {
     static final int PICK_EXPORT = 2, PICK_IMPORT = 3;
 
     private Stage stage;
@@ -33,14 +33,13 @@ public final class HomeActivity extends Activity {
         stage = new Stage(this, t0);
         setContentView(stage);
         // A launcher is never closed by Back, so it is always caught.
-        if (Build.VERSION.SDK_INT >= 33) getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
-                android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, stage::onBack);
+        catchBack(true);
         applyWindow(stage.config);
     }
 
     void applyWindow(Config config) {
         setWallpaperMode(config.background == Config.BG_WALLPAPER);
-        setLightBars(config.background == Config.BG_WHITE);
+        setLightBars(stage.light());
         applyRotation(config.rotation);
     }
 
@@ -119,8 +118,7 @@ public final class HomeActivity extends Activity {
     }
 
     @Override
-    @SuppressWarnings("deprecation")
-    public void onBackPressed() {
+    protected void onBack() {
         stage.onBack();
     }
 

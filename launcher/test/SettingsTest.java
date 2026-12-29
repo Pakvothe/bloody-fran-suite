@@ -12,7 +12,7 @@ import ar.fran.bloody.launcher.data.Files;
 public final class SettingsTest {
     public static void main(String[] args) throws Exception {
         Config c = new Config();
-        c.background = Config.BG_BLOODY;
+        c.background = Config.BG_PLAIN;
         c.icons = false;
         c.followPhase = false;
         c.nowPlaying = false;

@@ -2,7 +2,6 @@ package ar.fran.bloody.launcher;
 
 import android.app.ActivityManager;
 import android.app.ActivityOptions;
-import android.app.AlertDialog;
 import android.content.ActivityNotFoundException;
 import android.content.BroadcastReceiver;
 import android.content.ComponentCallbacks2;
@@ -24,7 +23,6 @@ import android.os.Looper;
 import android.os.SystemClock;
 import android.os.UserHandle;
 import android.provider.MediaStore;
-import android.provider.Settings;
 import android.provider.Telephony;
 import android.text.InputType;
 import android.util.Log;
@@ -38,7 +36,6 @@ import android.view.inputmethod.BaseInputConnection;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputConnection;
 import android.view.inputmethod.InputMethodManager;
-import android.widget.EditText;
 import android.widget.OverScroller;
 import android.widget.Toast;
 
@@ -53,7 +50,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-import ar.fran.bloody.Ui;
 import ar.fran.bloody.launcher.anim.Animator;
 import ar.fran.bloody.launcher.anim.ClockTicker;
 import ar.fran.bloody.launcher.data.AppEntry;
@@ -66,7 +62,6 @@ import ar.fran.bloody.launcher.data.Usage;
 import ar.fran.bloody.launcher.scene.ClockLayer;
 import ar.fran.bloody.launcher.scene.DrawerLayer;
 import ar.fran.bloody.launcher.scene.HomeLayer;
-import ar.fran.bloody.launcher.scene.SheetLayer;
 import ar.fran.bloody.launcher.scene.SkyLayer;
 import ar.fran.bloody.launcher.util.Launch;
 import ar.fran.bloody.launcher.util.Theme;
@@ -78,16 +73,9 @@ import ar.fran.bloody.launcher.util.Theme;
 final class Stage extends View implements MediaWatcher.Listener, ClockTicker.Listener, MediaAccessService.Listener,
         DrawerLayer.Source {
     private static final String TAG = "BloodyLauncher";
-    private static final int T_HOME = 0, T_DRAWER = 1, T_SCRUB = 2, T_SHEET = 3, T_DRAWER_CLOSE = 4;
+    private static final int T_HOME = 0, T_DRAWER = 1, T_SCRUB = 2, T_DRAWER_CLOSE = 4;
     /** Today's screen time is asked again on return to the home screen, at most once a minute. */
     private static final long USAGE_EVERY_MS = 60_000;
-    private static final int SHEET_APP = 0, SHEET_SETTINGS = 1, SHEET_HIDDEN = 2, SHEET_WELCOME = 3;
-    private static final int HIDDEN_BASE = 1000, SHORTCUT_BASE = 2000;
-    private static final int R_FAV = 1, R_HIDE = 2, R_INFO = 3, R_UNINSTALL = 4, R_RENAME = 5, R_UP = 6, R_DOWN = 7,
-            S_BG = 10, S_WALL_PICK = 11, S_ICONS = 12, S_PHASE = 13, S_PLAYING = 14, S_ORDER = 15, S_HOUR = 16,
-            S_HOME = 17, S_SYSTEM = 18, S_HIDDEN = 19, S_AMBIENT = 20, S_ROTATION = 21, S_EXPORT = 22,
-            S_IMPORT = 23, S_ABOUT = 24, W_USAGE = 30, W_PLAYING = 31, W_DONE = 32;
-
     private final HomeActivity activity;
     private final long t0;
     Config config;
@@ -96,7 +84,7 @@ final class Stage extends View implements MediaWatcher.Listener, ClockTicker.Lis
     private final ClockLayer clock;
     private final HomeLayer home;
     private final DrawerLayer drawer;
-    private final SheetLayer sheet;
+    private final Menus menus;
     private final Apps repo;
     private final MediaWatcher media;
     private final ClockTicker minutes = new ClockTicker(this);
@@ -151,13 +139,6 @@ final class Stage extends View implements MediaWatcher.Listener, ClockTicker.Lis
     private boolean ambient, wakeTouch;
     private final Runnable enterAmbient = this::enterAmbient;
 
-    // Sheets.
-    private AppEntry sheetApp;
-    private int sheetKind;
-    private List<Apps.Shortcut> shortcuts = Collections.emptyList();
-    private final List<String> hiddenList = new ArrayList<>();
-    private AlertDialog dialog;
-
     private final Runnable homeFling = new Runnable() {
         @Override public void run() {
             if (!scroller.computeScrollOffset()) return;
@@ -191,7 +172,7 @@ final class Stage extends View implements MediaWatcher.Listener, ClockTicker.Lis
         clock = new ClockLayer(activity);
         home = new HomeLayer(activity);
         drawer = new DrawerLayer(activity, animator, this);
-        sheet = new SheetLayer(activity, animator);
+        menus = new Menus(activity, this);
         media = new MediaWatcher(activity, this);
         scroller = new OverScroller(activity);
         launcherApps = activity.getSystemService(LauncherApps.class);
@@ -231,7 +212,6 @@ final class Stage extends View implements MediaWatcher.Listener, ClockTicker.Lis
         sky.restore();
         clock.restore();
         home.restore();
-        sheet.restore();
         clock.setHourFormat(config.hourFormat);
         minutes.start();
         if (config.nowPlaying) media.start();
@@ -242,8 +222,8 @@ final class Stage extends View implements MediaWatcher.Listener, ClockTicker.Lis
             sync(apps.isEmpty());
         }
         refreshUsage(false);
-        if (!config.welcomed) showWelcome();
-        else if (sheet.isOpen() && sheetKind == SHEET_SETTINGS) sheet.replace(settingsRows());
+        if (menus.isOpen()) menus.refresh();
+        else if (!config.welcomed) menus.welcome();
         invalidate();
         scheduleAmbient();
     }
@@ -255,9 +235,8 @@ final class Stage extends View implements MediaWatcher.Listener, ClockTicker.Lis
         minutes.stop();
         media.stop();
         MediaAccessService.listen(null);
-        dismissDialog();
-        // The welcome stays: the grants it offers leave the screen.
-        if (sheetKind != SHEET_WELCOME) closeSheet();
+        // A sheet may not outlive the screen; the welcome comes back by itself.
+        menus.drop();
         if (drawerOpen) closeDrawer(false);
         repo.flush();
     }
@@ -283,20 +262,20 @@ final class Stage extends View implements MediaWatcher.Listener, ClockTicker.Lis
 
     void onHome() {
         if (ambient) exitAmbient(true);
-        else if (sheet.isOpen()) {
-            if (sheetKind != SHEET_WELCOME) closeSheet();
-        } else if (home.isExpanded()) expandHome(false);
+        else if (menus.isOpen()) menus.home();
+        else if (home.isExpanded()) expandHome(false);
         else if (drawerOpen) closeDrawer(true);
         scheduleAmbient();
     }
 
     void onBack() {
-        if (sheet.isOpen()) closeSheet();
+        if (menus.isOpen()) menus.close();
         else if (home.isExpanded()) expandHome(false);
         else if (drawerOpen) closeDrawer(true);
     }
 
     void onConfigChanged() {
+        checkTheme();
         String l = currentLocale();
         float d = getResources().getDisplayMetrics().density;
         boolean densityChanged = d != density;
@@ -310,9 +289,9 @@ final class Stage extends View implements MediaWatcher.Listener, ClockTicker.Lis
         if (!l.equals(locale) || densityChanged) {
             locale = l;
             sync(true);
-            if (sheet.isOpen()) {
-                closeSheet();
-                if (!config.welcomed) showWelcome();
+            if (menus.isOpen()) {
+                menus.drop();
+                if (!config.welcomed) menus.welcome();
             }
         }
     }
@@ -532,7 +511,7 @@ final class Stage extends View implements MediaWatcher.Listener, ClockTicker.Lis
         drawer.setWeights(w);
     }
 
-    private void save() {
+    void save() {
         repo.saveConfig(config.copy());
     }
 
@@ -544,7 +523,6 @@ final class Stage extends View implements MediaWatcher.Listener, ClockTicker.Lis
         clock.setSize(w, h, density);
         home.setSize(w, h, density);
         drawer.setSize(w, h, density);
-        sheet.setSize(w, h, density);
         layoutAll();
         if (!drawerOpen) drawer.node.setTranslationY(h);
     }
@@ -575,9 +553,6 @@ final class Stage extends View implements MediaWatcher.Listener, ClockTicker.Lis
         clock.place(land ? w * 0.26f : w / 2f, top, land);
         home.place(land ? insetTop : clock.bottom, insetTop, insetBottom, land);
         drawer.setInsets(insetTop, Math.max(insetBottom, imeBottom));
-        // The sheet stays above the keyboard: some keyboards do not close when asked.
-        sheet.setInsetTop(insetTop);
-        sheet.setInsetBottom(Math.max(insetBottom, imeBottom));
         if (ambient) placeAmbient(0);
         invalidate();
     }
@@ -591,7 +566,6 @@ final class Stage extends View implements MediaWatcher.Listener, ClockTicker.Lis
             clock.restore();
             home.restore();
             drawer.restore();
-            sheet.restore();
         }
         // Every layer is always drawn: a node that leaves the tree loses its resources in HWUI. Transparent or off
         // screen ones cost nothing.
@@ -599,7 +573,6 @@ final class Stage extends View implements MediaWatcher.Listener, ClockTicker.Lis
         clock.draw(canvas);
         home.draw(canvas);
         drawer.draw(canvas);
-        sheet.draw(canvas);
         if (!firstFrame) {
             firstFrame = true;
             Log.i(TAG, "firstFrame=" + (SystemClock.uptimeMillis() - t0));
@@ -619,13 +592,12 @@ final class Stage extends View implements MediaWatcher.Listener, ClockTicker.Lis
         int p = ClockLayer.phaseFor(wallMs, config.followPhase);
         if (p == phase) return;
         phase = p;
-        theme = Theme.of(p, config.background == Config.BG_WHITE, config.background == Config.BG_BLOODY);
+        theme = Theme.of(p, nightOff(), config.background);
         activity.setLightBars(theme.light);
         sky.setTheme(theme, animate);
         clock.setTheme(theme);
         home.setTheme(theme);
         drawer.setTheme(theme);
-        sheet.setTheme(theme);
         clock.setHourFormat(config.hourFormat);
         clock.tick(wallMs);
     }
@@ -674,8 +646,7 @@ final class Stage extends View implements MediaWatcher.Listener, ClockTicker.Lis
                 if (velocity == null) velocity = VelocityTracker.obtain();
                 velocity.clear();
                 velocity.addMovement(e);
-                if (sheet.isOpen()) target = T_SHEET;
-                else if (drawerOpen) target = drawer.inIndex(x, y) ? T_SCRUB : T_DRAWER;
+                if (drawerOpen) target = drawer.inIndex(x, y) ? T_SCRUB : T_DRAWER;
                 else target = T_HOME;
                 if (target == T_HOME) {
                     pressed = home.hit(x, y);
@@ -683,8 +654,7 @@ final class Stage extends View implements MediaWatcher.Listener, ClockTicker.Lis
                     invalidate();
                 }
                 if (target == T_SCRUB) drawer.scrub(y);
-                if (target == T_SHEET) sheet.dragStart();
-                if (target != T_SHEET && target != T_SCRUB) main.postDelayed(longPress, ViewConfiguration.getLongPressTimeout());
+                if (target != T_SCRUB) main.postDelayed(longPress, ViewConfiguration.getLongPressTimeout());
                 return true;
             case MotionEvent.ACTION_MOVE:
                 if (wakeTouch) return true;
@@ -710,7 +680,6 @@ final class Stage extends View implements MediaWatcher.Listener, ClockTicker.Lis
                 else if (target == T_DRAWER_CLOSE) setDrawerY(Math.max(0, y - downY));
                 else if (target == T_DRAWER && moved) drawer.scrollBy(lastY - y);
                 else if (target == T_SCRUB) drawer.scrub(y);
-                else if (target == T_SHEET && moved) sheet.drag(y - downY);
                 lastY = y;
                 invalidate();
                 return true;
@@ -749,18 +718,6 @@ final class Stage extends View implements MediaWatcher.Listener, ClockTicker.Lis
     private void onRelease(float x, float y, float vy) {
         int h = getHeight();
         switch (target) {
-            case T_SHEET: {
-                // A drag is never a tap: lowering the sheet must not press the row under the finger.
-                if (moved) {
-                    sheet.release(y - downY, vy, minFling * 4);
-                    if (!sheet.isOpen()) sheetClosed();
-                    break;
-                }
-                int id = sheet.hit(x, y);
-                if (id == -1) closeSheet();
-                else if (id >= 0) onSheetRow(id);
-                break;
-            }
             case T_HOME:
                 if (homeScroll) {
                     if (Math.abs(vy) > minFling) {
@@ -811,13 +768,13 @@ final class Stage extends View implements MediaWatcher.Listener, ClockTicker.Lis
         performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS);
         if (target == T_HOME) {
             int hit = home.hit(downX, downY);
-            if (hit >= 0) showAppSheet(favAt(hit));
-            else if (hit == HomeLayer.HIT_NONE) showSettings();
+            if (hit >= 0 && favAt(hit) != null) menus.app(favAt(hit));
+            else if (hit == HomeLayer.HIT_NONE) menus.settings();
         } else if (target == T_DRAWER) {
             AppEntry a = drawer.appAt(downX, downY);
             if (a != null) {
                 hideIme();
-                showAppSheet(a);
+                menus.app(a);
             }
         }
         invalidate();
@@ -863,13 +820,13 @@ final class Stage extends View implements MediaWatcher.Listener, ClockTicker.Lis
     private void scheduleAmbient() {
         main.removeCallbacks(enterAmbient);
         int secs = config.ambientSeconds();
-        if (started && secs > 0 && !ambient && !drawerOpen && !sheet.isOpen() && !home.isExpanded())
+        if (started && secs > 0 && !ambient && !drawerOpen && !menus.isOpen() && !home.isExpanded())
             main.postDelayed(enterAmbient, secs * 1000L);
     }
 
     /** The clock grows to the center and the list fades: one animation and then nothing. */
     private void enterAmbient() {
-        if (!started || drawerOpen || sheet.isOpen()) return;
+        if (!started || drawerOpen || menus.isOpen()) return;
         if (home.isExpanded()) expandHome(false);
         ambient = true;
         placeAmbient(400);
@@ -928,7 +885,7 @@ final class Stage extends View implements MediaWatcher.Listener, ClockTicker.Lis
     /** Keys typed before the on-screen keyboard connects, or on a physical one, go to the search too. */
     @Override
     public boolean onKeyDown(int code, KeyEvent ev) {
-        if (!drawerOpen || sheet.isOpen()) return super.onKeyDown(code, ev);
+        if (!drawerOpen || menus.isOpen()) return super.onKeyDown(code, ev);
         if (code == KeyEvent.KEYCODE_DEL) {
             typed.setLength(Math.max(0, typed.length() - 1));
             setQuery(typed.toString(), "");
@@ -949,7 +906,7 @@ final class Stage extends View implements MediaWatcher.Listener, ClockTicker.Lis
 
     @Override
     public boolean onCheckIsTextEditor() {
-        return drawerOpen && !sheet.isOpen();
+        return drawerOpen && !menus.isOpen();
     }
 
     @Override
@@ -1023,304 +980,161 @@ final class Stage extends View implements MediaWatcher.Listener, ClockTicker.Lis
         imm.restartInput(this);
     }
 
-    // --- Sheets ---
+    // --- What the menus ask for ---
 
-    private void closeSheet() {
-        if (!sheet.isOpen()) return;
-        sheet.hide();
-        sheetClosed();
+    boolean light() {
+        return theme != null && theme.light;
     }
 
-    private void sheetClosed() {
-        if (sheetKind == SHEET_WELCOME && !config.welcomed) {
-            config.welcomed = true;
-            save();
+    /** The phone's theme or the one chosen for the launcher says light. */
+    private boolean nightOff() {
+        return getResources().getBoolean(ar.fran.bloody.R.bool.light_bars);
+    }
+
+    /** The Activity keeps running through a change of theme: repaint if it flipped. */
+    private void checkTheme() {
+        if (theme != null && theme.light != (nightOff() && config.background != Config.BG_WALLPAPER)) {
+            menus.drop();
+            restyle();
         }
-        shortcuts = Collections.emptyList();
-        sheetApp = null;
+    }
+
+    void sheetOpening() {
+        hideIme();
+        main.removeCallbacks(enterAmbient);
+    }
+
+    void sheetClosed() {
         scheduleAmbient();
         invalidate();
     }
 
-    private SheetLayer.Row row(int id, int label, String value) {
-        return new SheetLayer.Row(id, getContext().getString(label), value, false);
+    String name(AppEntry e) {
+        return drawer.name(e);
     }
 
-    private void showAppSheet(AppEntry e) {
-        if (e == null) return;
-        sheetApp = e;
-        sheetKind = SHEET_APP;
-        shortcuts = Collections.emptyList();
-        sheet.show(drawer.name(e), e.packageName(), appRows(e));
-        hideIme();
-        invalidate();
+    AppEntry app(String key) {
+        return byKey.get(key);
+    }
+
+    boolean listening() {
+        return media.granted();
+    }
+
+    void shortcuts(AppEntry e, java.util.function.Consumer<List<Apps.Shortcut>> to) {
         repo.shortcuts(e, Math.round(28 * density), densityDpi, found -> {
-            // Only if the same sheet is still open.
-            if (destroyed || !sheet.isOpen() || sheetKind != SHEET_APP || sheetApp != e) return;
-            shortcuts = found;
-            sheet.show(drawer.name(e), e.packageName(), appRows(e));
-            invalidate();
+            if (!destroyed) to.accept(found);
         });
     }
 
-    private List<SheetLayer.Row> appRows(AppEntry e) {
-        List<SheetLayer.Row> rows = new ArrayList<>();
-        for (int i = 0; i < shortcuts.size(); i++) {
-            SheetLayer.Row r = new SheetLayer.Row(SHORTCUT_BASE + i, shortcuts.get(i).label, null, false);
-            r.icon = shortcuts.get(i).icon;
-            rows.add(r);
+    void startShortcut(Apps.Shortcut s) {
+        try {
+            launcherApps.startShortcut(s.info, null, null);
+        } catch (ActivityNotFoundException | SecurityException | IllegalStateException ex) {
+            Toast.makeText(getContext(), R.string.cannot_open, Toast.LENGTH_SHORT).show();
         }
-        boolean fav = config.favorites.contains(e.key);
-        rows.add(row(R_FAV, fav ? R.string.remove_home : R.string.add_home, null));
-        if (fav && neighbour(e.key, 1) >= 0) rows.add(row(R_UP, R.string.move_up, null));
-        if (fav && neighbour(e.key, -1) >= 0) rows.add(row(R_DOWN, R.string.move_down, null));
-        rows.add(row(R_RENAME, R.string.rename, null));
-        rows.add(row(R_HIDE, config.hidden.contains(e.key) ? R.string.unhide : R.string.hide, null));
-        rows.add(row(R_INFO, R.string.app_info, null));
-        if (!e.system) rows.add(new SheetLayer.Row(R_UNINSTALL, getContext().getString(R.string.uninstall), null, true));
-        return rows;
+    }
+
+    void appInfo(AppEntry e) {
+        try {
+            launcherApps.startAppDetailsActivity(e.component, e.user, null, null);
+        } catch (ActivityNotFoundException | SecurityException | IllegalStateException ex) {
+            Toast.makeText(getContext(), R.string.cannot_open, Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    void toggleFavorite(AppEntry e) {
+        if (!config.favorites.remove(e.key)) config.favorites.add(e.key);
+        config.favoritesState = Config.FAV_OWN;
+        // The new one takes its place by use now, not at the next query.
+        reorder();
+        applyHome();
+        save();
     }
 
     /** The next favorite that is on screen in that direction (1 is up), or -1. */
-    private int neighbour(String key, int step) {
+    int neighbour(String key, int step) {
         for (int i = config.favorites.indexOf(key) + step; i >= 0 && i < config.favorites.size(); i += step) {
             if (byKey.containsKey(config.favorites.get(i))) return i;
         }
         return -1;
     }
 
-    private void showSettings() {
-        sheetKind = SHEET_SETTINGS;
-        sheet.show(getContext().getString(ar.fran.bloody.R.string.settings), "", settingsRows());
-        invalidate();
-    }
-
-    private void showWelcome() {
-        sheetKind = SHEET_WELCOME;
-        if (sheet.isOpen()) sheet.replace(welcomeRows());
-        else sheet.show(getContext().getString(R.string.welcome), getContext().getString(R.string.welcome_sub), welcomeRows());
-        invalidate();
-    }
-
-    private String granted(boolean yes) {
-        return getContext().getString(yes ? R.string.yes : R.string.grant);
-    }
-
-    private List<SheetLayer.Row> welcomeRows() {
-        List<SheetLayer.Row> r = new ArrayList<>();
-        r.add(row(S_HOME, R.string.set_home, activity.isDefaultHome() ? getContext().getString(R.string.yes) : null));
-        r.add(row(W_USAGE, R.string.welcome_usage, granted(Usage.granted(getContext()))));
-        r.add(row(W_PLAYING, R.string.set_playing, granted(media.granted())));
-        r.add(row(W_DONE, R.string.welcome_done, null));
-        return r;
-    }
-
-    private List<SheetLayer.Row> settingsRows() {
-        Context c = getContext();
-        String yes = c.getString(R.string.yes), no = c.getString(R.string.no);
-        int[] bg = {R.string.bg_orbs, R.string.bg_wall, R.string.bg_white, R.string.bg_black, R.string.bg_bloody};
-        int[] hour = {R.string.hour_system, R.string.hour_24, R.string.hour_12};
-        List<SheetLayer.Row> r = new ArrayList<>();
-        r.add(row(S_BG, R.string.set_bg, c.getString(bg[config.background])));
-        if (config.background == Config.BG_WALLPAPER) r.add(row(S_WALL_PICK, R.string.wallpaper_pick, null));
-        r.add(row(S_ICONS, R.string.set_icons, config.icons ? yes : no));
-        r.add(row(S_PHASE, R.string.set_phase, config.followPhase ? yes : no));
-        r.add(row(S_PLAYING, R.string.set_playing, config.nowPlaying ? granted(media.granted()) : no));
-        r.add(row(S_ORDER, R.string.set_order, c.getString(config.manualOrder ? R.string.order_manual
-                : Usage.granted(c) ? R.string.order_usage : R.string.grant)));
-        r.add(row(S_HOUR, R.string.set_hour, c.getString(hour[config.hourFormat])));
-        if (!activity.isPhone()) {
-            int[] rot = {R.string.rot_auto, R.string.rot_portrait, R.string.rot_landscape};
-            r.add(row(S_ROTATION, R.string.set_rotation, c.getString(rot[config.rotation])));
-        }
-        int secs = config.ambientSeconds();
-        r.add(row(S_AMBIENT, R.string.set_ambient,
-                secs == 0 ? c.getString(R.string.off) : c.getString(R.string.ambient_after, secs)));
-        if (!config.hidden.isEmpty()) r.add(row(S_HIDDEN, R.string.set_hidden, String.valueOf(config.hidden.size())));
-        r.add(row(S_HOME, R.string.set_home, activity.isDefaultHome() ? yes : null));
-        r.add(row(S_EXPORT, R.string.set_export, null));
-        r.add(row(S_IMPORT, R.string.set_import, null));
-        r.add(row(S_SYSTEM, R.string.set_system, null));
-        r.add(row(S_ABOUT, ar.fran.bloody.R.string.about, null));
-        return r;
-    }
-
-    private void showHidden() {
-        sheetKind = SHEET_HIDDEN;
-        hiddenList.clear();
-        List<SheetLayer.Row> rows = new ArrayList<>();
-        for (String key : config.hidden) {
-            AppEntry e = byKey.get(key);
-            if (e == null) continue;
-            hiddenList.add(key);
-            rows.add(new SheetLayer.Row(HIDDEN_BASE + hiddenList.size() - 1, drawer.name(e),
-                    getContext().getString(R.string.unhide), false));
-        }
-        sheet.show(getContext().getString(R.string.set_hidden), "", rows);
-        invalidate();
-    }
-
-    private void onSheetRow(int id) {
-        if (sheetKind == SHEET_HIDDEN) {
-            int i = id - HIDDEN_BASE;
-            if (i >= 0 && i < hiddenList.size()) {
-                config.hidden.remove(hiddenList.get(i));
-                pushDrawer();
-                save();
-            }
-            if (config.hidden.isEmpty()) closeSheet();
-            else showHidden();
-        } else if (sheetKind == SHEET_APP) {
-            if (sheetApp != null) onAppRow(id, sheetApp);
-        } else {
-            onSettingsRow(id);
-        }
-    }
-
-    private void onAppRow(int id, AppEntry e) {
-        if (id >= SHORTCUT_BASE) {
-            int i = id - SHORTCUT_BASE;
-            if (i < shortcuts.size()) {
-                try {
-                    launcherApps.startShortcut(shortcuts.get(i).info, null, null);
-                } catch (ActivityNotFoundException | SecurityException | IllegalStateException ex) {
-                    Toast.makeText(getContext(), R.string.cannot_open, Toast.LENGTH_SHORT).show();
-                }
-            }
-            closeSheet();
-            return;
-        }
-        switch (id) {
-            case R_FAV:
-                if (!config.favorites.remove(e.key)) config.favorites.add(e.key);
-                config.favoritesState = Config.FAV_OWN;
-                // The new one takes its place by use now, not at the next query.
-                reorder();
-                applyHome();
-                break;
-            case R_UP:
-            case R_DOWN: {
-                int from = config.favorites.indexOf(e.key), to = neighbour(e.key, id == R_UP ? 1 : -1);
-                if (from >= 0 && to >= 0) {
-                    Collections.swap(config.favorites, from, to);
-                    // Moving by hand means the order stops following use.
-                    config.manualOrder = true;
-                    config.favoritesState = Config.FAV_OWN;
-                    applyHome();
-                    save();
-                }
-                // The sheet stays, to keep moving.
-                sheet.replace(appRows(e));
-                invalidate();
-                return;
-            }
-            case R_RENAME:
-                closeSheet();
-                rename(e);
-                return;
-            case R_HIDE:
-                if (!config.hidden.remove(e.key)) config.hidden.add(e.key);
-                pushDrawer();
-                break;
-            case R_INFO:
-                try {
-                    launcherApps.startAppDetailsActivity(e.component, e.user, null, null);
-                } catch (ActivityNotFoundException | SecurityException | IllegalStateException ex) {
-                    Toast.makeText(getContext(), R.string.cannot_open, Toast.LENGTH_SHORT).show();
-                }
-                break;
-            case R_UNINSTALL:
-                Launch.start(getContext(), new Intent(Intent.ACTION_DELETE, Uri.parse("package:" + e.packageName()))
-                        .putExtra(Intent.EXTRA_USER, e.user).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
-                break;
-            default:
-        }
+    void move(AppEntry e, int step) {
+        int from = config.favorites.indexOf(e.key), to = neighbour(e.key, step);
+        if (from < 0 || to < 0) return;
+        Collections.swap(config.favorites, from, to);
+        // Moving by hand means the order stops following use.
+        config.manualOrder = true;
+        config.favoritesState = Config.FAV_OWN;
+        applyHome();
         save();
-        closeSheet();
     }
 
-    private void onSettingsRow(int id) {
-        Context c = getContext();
-        switch (id) {
-            case S_BG:
-                config.background = (config.background + 1) % Config.BACKGROUNDS;
-                restyle();
-                break;
-            case S_WALL_PICK:
-                Launch.start(c, Intent.createChooser(new Intent(Intent.ACTION_SET_WALLPAPER), null)
-                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
-                break;
-            case S_ICONS:
-                config.icons = !config.icons;
-                pushDrawer();
-                applyHome();
-                break;
-            case S_PHASE:
-                config.followPhase = !config.followPhase;
-                phase = -1;
-                applyPhase(System.currentTimeMillis(), true);
-                break;
-            case S_PLAYING:
-                if (config.nowPlaying && !media.granted()) {
-                    Launch.settings(c, Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS);
-                } else {
-                    config.nowPlaying = !config.nowPlaying;
-                    applyPlaying();
-                }
-                break;
-            case W_PLAYING:
-                config.nowPlaying = true;
-                if (!media.granted()) Launch.settings(c, Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS);
-                break;
-            case S_ORDER:
-                if (!config.manualOrder && !Usage.granted(c)) {
-                    Launch.settings(c, Settings.ACTION_USAGE_ACCESS_SETTINGS);
-                } else {
-                    config.manualOrder = !config.manualOrder;
-                    if (reorder()) applyHome();
-                }
-                break;
-            case W_USAGE:
-                if (!Usage.granted(c)) Launch.settings(c, Settings.ACTION_USAGE_ACCESS_SETTINGS);
-                break;
-            case W_DONE:
-                closeSheet();
-                return;
-            case S_ROTATION:
-                config.rotation = (config.rotation + 1) % 3;
-                activity.applyRotation(config.rotation);
-                break;
-            case S_AMBIENT:
-                config.ambient = (config.ambient + 1) % Config.AMBIENT_SECONDS.length;
-                break;
-            case S_HOUR:
-                config.hourFormat = (config.hourFormat + 1) % 3;
-                clock.setHourFormat(config.hourFormat);
-                break;
-            case S_HOME:
-                activity.requestHome();
-                break;
-            case S_HIDDEN:
-                showHidden();
-                return;
-            case S_EXPORT:
-                pick(new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/octet-stream")
-                        .putExtra(Intent.EXTRA_TITLE, "bloody-launcher.settings"), HomeActivity.PICK_EXPORT);
-                return;
-            case S_IMPORT:
-                pick(new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*"), HomeActivity.PICK_IMPORT);
-                return;
-            case S_SYSTEM:
-                Launch.systemSettings(c);
-                break;
-            case S_ABOUT:
-                Ui.about(activity);
-                return;
-            default:
-        }
+    void toggleHidden(AppEntry e) {
+        if (!config.hidden.remove(e.key)) config.hidden.add(e.key);
+        pushDrawer();
         save();
-        sheet.replace(sheetKind == SHEET_WELCOME ? welcomeRows() : settingsRows());
+    }
+
+    void rename(AppEntry e, String name) {
+        // Empty, or the app's own name: back to the original.
+        if (name.isEmpty() || name.equals(e.label)) config.renames.remove(e.key);
+        else config.renames.put(e.key, name);
+        pushDrawer();
+        applyHome();
+        save();
+    }
+
+    void setBackground(int background) {
+        config.background = background;
+        restyle();
+        save();
+    }
+
+    void setIcons(boolean on) {
+        config.icons = on;
+        pushDrawer();
+        applyHome();
+        save();
+    }
+
+    void setFollowPhase(boolean on) {
+        config.followPhase = on;
+        phase = -1;
+        applyPhase(System.currentTimeMillis(), true);
+        save();
         invalidate();
+    }
+
+    void setNowPlaying(boolean on) {
+        config.nowPlaying = on;
+        applyPlaying();
+        save();
+    }
+
+    void setManualOrder(boolean manual) {
+        config.manualOrder = manual;
+        if (reorder()) applyHome();
+        save();
+    }
+
+    void setHourFormat(int format) {
+        config.hourFormat = format;
+        clock.setHourFormat(format);
+        save();
+        invalidate();
+    }
+
+    void setRotation(int rotation) {
+        config.rotation = rotation;
+        activity.applyRotation(rotation);
+        save();
+    }
+
+    void setAmbient(int ambient) {
+        config.ambient = ambient;
+        save();
     }
 
     private void restyle() {
@@ -1339,56 +1153,15 @@ final class Stage extends View implements MediaWatcher.Listener, ClockTicker.Lis
         }
     }
 
-    // --- Rename ---
-
-    private void rename(AppEntry e) {
-        EditText name = new EditText(activity);
-        name.setSingleLine(true);
-        name.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_WORDS);
-        name.setFilters(new android.text.InputFilter[] {new android.text.InputFilter.LengthFilter(60)});
-        name.setText(drawer.name(e));
-        name.setHint(e.label);
-        name.selectAll();
-        show(new AlertDialog.Builder(activity, android.R.style.Theme_DeviceDefault_Dialog_Alert)
-                .setTitle(R.string.rename)
-                .setView(name)
-                .setPositiveButton(android.R.string.ok, (d, w) -> {
-                    String s = name.getText().toString().trim();
-                    // Empty, or the app's own name: back to the original.
-                    if (s.isEmpty() || s.equals(e.label)) config.renames.remove(e.key);
-                    else config.renames.put(e.key, s);
-                    pushDrawer();
-                    applyHome();
-                    save();
-                })
-                .setNegativeButton(android.R.string.cancel, null)
-                .create());
-        name.requestFocus();
-        if (dialog.getWindow() != null) dialog.getWindow().setSoftInputMode(
-                android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE);
-    }
-
-    private void show(AlertDialog d) {
-        dismissDialog();
-        dialog = d;
-        main.removeCallbacks(enterAmbient);
-        d.setOnDismissListener(x -> scheduleAmbient());
-        d.show();
-    }
-
-    private void dismissDialog() {
-        if (dialog != null && dialog.isShowing()) dialog.dismiss();
-        dialog = null;
-    }
-
     // --- Export and import ---
 
-    private void pick(Intent i, int request) {
-        try {
-            activity.startActivityForResult(i.addCategory(Intent.CATEGORY_OPENABLE), request);
-        } catch (ActivityNotFoundException e) {
-            Toast.makeText(getContext(), R.string.no_files_app, Toast.LENGTH_LONG).show();
-        }
+    void export() {
+        menus.pick(new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/octet-stream")
+                .putExtra(Intent.EXTRA_TITLE, "bloody-launcher.settings"), HomeActivity.PICK_EXPORT);
+    }
+
+    void pickImport() {
+        menus.pick(new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*"), HomeActivity.PICK_IMPORT);
     }
 
     void onPicked(int request, Uri uri) {
@@ -1426,16 +1199,10 @@ final class Stage extends View implements MediaWatcher.Listener, ClockTicker.Lis
             Toast.makeText(getContext(), R.string.import_failed, Toast.LENGTH_LONG).show();
             return;
         }
-        closeSheet();
-        if (!started) return;
-        show(new AlertDialog.Builder(activity, android.R.style.Theme_DeviceDefault_Dialog_Alert)
-                .setMessage(R.string.import_confirm)
-                .setPositiveButton(android.R.string.ok, (d, w) -> apply(found))
-                .setNegativeButton(android.R.string.cancel, null)
-                .create());
+        if (started) menus.confirmImport(found);
     }
 
-    private void apply(Config found) {
+    void apply(Config found) {
         config = found;
         config.welcomed = true;
         activity.applyRotation(config.rotation);

@@ -15,8 +15,6 @@
     <string name="set_bg">Fundo</string>
     <string name="bg_orbs">Orbes</string>
     <string name="bg_wall">Papel de parede</string>
-    <string name="bg_white">Branco</string>
-    <string name="bg_black">Preto</string>
     <string name="bg_bloody">Bloody</string>
     <string name="set_icons">Ícones</string>
     <string name="set_phase">Seguir a hora do dia</string>
@@ -26,7 +24,6 @@
     <string name="order_manual">Manual</string>
     <string name="set_hidden">Apps ocultos</string>
     <string name="set_ambient">Modo descanso</string>
-    <string name="ambient_after">após %d s</string>
     <string name="off">Desligado</string>
     <string name="set_rotation">Rotação</string>
     <string name="rot_auto">Automática</string>
@@ -53,7 +50,6 @@
     <string name="phase_day">dia</string>
     <string name="phase_dusk">entardecer</string>
     <string name="welcome">Boas-vindas</string>
-    <string name="welcome_sub">Tudo opcional, também nos ajustes</string>
     <string name="welcome_usage">Favoritos por uso</string>
     <string name="welcome_done">Começar</string>
     <string name="cannot_open">Não foi possível abrir</string>
@@ -62,4 +58,11 @@
     <string name="import_failed">Esse não é um arquivo de ajustes deste app</string>
     <string name="import_confirm">Substituir os ajustes atuais pelos do arquivo?</string>
     <string name="no_files_app">Este aparelho não tem seletor de arquivos</string>
+    <string name="bg_plain">Liso</string>
+    <string name="set_home_screen">Tela inicial</string>
+    <string name="set_more">Mais</string>
+    <string name="save">Salvar</string>
+    <string name="replace">Substituir</string>
+    <string name="seconds">%d s</string>
+    <string name="welcome_sub">Tudo é opcional e fica nos ajustes.</string>
 </resources>

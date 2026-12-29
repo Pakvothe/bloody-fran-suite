@@ -8,7 +8,8 @@ A home screen for phones and tablets: a big clock, your favorite apps, and a dra
 - **App drawer**: swipe up. A to Z with a letter index, and search that finds starts of words ("goo map"), initials ("gm"), the middle of a name and one typo ("chrme"), ignoring accents, most used first.
 - **Long press an app**: its shortcuts (when this is your home app), add to home, rename, hide, info, uninstall.
 - **Work and other profiles**, marked with the system's badge.
-- **Backgrounds**: soft orbs that follow the time of day, your wallpaper, white, black, or Bloody (black with a dark red glow).
+- **Backgrounds**: Bloody (the suite's near black with a red glow, the default), soft orbs that follow the time of day, your wallpaper, or plain.
+- **Theme**: automatic, light or dark, for the backgrounds, menus and settings. A wallpaper keeps light text over a dim veil.
 - **Now playing**: title, artist and artwork, with play and pause.
 - **Export and import** the settings as a file.
 - **Rest mode**: after a few idle seconds the clock grows and centers.
@@ -34,6 +35,7 @@ For reference, its predecessor **Fran Launcher 1.1** on a Galaxy S24 Ultra (Andr
 
 - `core/launcher.blood`: name folding and A-Z order, search, the order of favorites by use, and the lossless packing of icons (a QOI stream). `bloody_call` ops are documented at the top of the file.
 - `java/.../Stage.java`: the single view; each part of the screen is a tree of `RenderNode`s in `scene/`, recorded only when it changes.
+- `java/.../Menus.java`: the app menu, settings, welcome and questions, with the suite's sheets (see [DESIGN.md](../DESIGN.md)).
 - `java/.../data/`: the app list and icons (`apps.bin`), and the settings (`config.bin`: tagged records, so an update never loses them). The settings are read by plain Java, before the first frame.
 - If the core fails, the launcher still lists and opens apps: plain alphabetical order, plain search, no icons.
 
@@ -47,4 +49,4 @@ launcher/test/fakeapps.sh 200   # an APK with 200 entries, to try long lists on 
 
 ## Credits and license
 
-MIT, see [LICENSE](../LICENSE). The [Outfit](https://github.com/Outfitio/Outfit-Fonts) font is under the SIL Open Font License, included in [res/raw/ofl.txt](res/raw/ofl.txt).
+MIT, see [LICENSE](../LICENSE). The [Outfit](https://github.com/Outfitio/Outfit-Fonts) font is under the SIL Open Font License, included in [res/raw/ofl.txt](res/raw/ofl.txt). Menus use the suite's Inter ([common/FONTS-LICENSE.txt](../common/FONTS-LICENSE.txt)).

@@ -15,8 +15,6 @@
     <string name="set_bg">Background</string>
     <string name="bg_orbs">Orbs</string>
     <string name="bg_wall">System wallpaper</string>
-    <string name="bg_white">White</string>
-    <string name="bg_black">Black</string>
     <string name="bg_bloody">Bloody</string>
     <string name="set_icons">Icons</string>
     <string name="set_phase">Follow time of day</string>
@@ -26,7 +24,6 @@
     <string name="order_manual">Manual</string>
     <string name="set_hidden">Hidden apps</string>
     <string name="set_ambient">Rest mode</string>
-    <string name="ambient_after">after %d s</string>
     <string name="off">Off</string>
     <string name="set_rotation">Rotation</string>
     <string name="rot_auto">Auto</string>
@@ -53,7 +50,6 @@
     <string name="phase_day">day</string>
     <string name="phase_dusk">dusk</string>
     <string name="welcome">Welcome</string>
-    <string name="welcome_sub">All optional, also in settings later</string>
     <string name="welcome_usage">Favorites by usage</string>
     <string name="welcome_done">Start</string>
     <string name="cannot_open">Could not open it</string>
@@ -62,4 +58,11 @@
     <string name="import_failed">That is not a settings file of this app</string>
     <string name="import_confirm">Replace your current settings with the ones in the file?</string>
     <string name="no_files_app">There is no file picker on this device</string>
+    <string name="bg_plain">Plain</string>
+    <string name="set_home_screen">Home screen</string>
+    <string name="set_more">More</string>
+    <string name="save">Save</string>
+    <string name="replace">Replace</string>
+    <string name="seconds">%d s</string>
+    <string name="welcome_sub">Everything here is optional, and also in the settings later.</string>
 </resources>

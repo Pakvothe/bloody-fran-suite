@@ -14,7 +14,7 @@ import ar.fran.bloody.launcher.data.Config;
 import ar.fran.bloody.launcher.util.Theme;
 
 /**
- * The background: the color of the phase with two still, soft orbs, or nothing (the system wallpaper shows through
+ * The background: the color of the phase with two still, soft orbs, one red glow, or nothing (the system wallpaper shows through
  * the window), plus a veil over the wallpaper.
  */
 public final class SkyLayer extends Layer {
@@ -27,12 +27,11 @@ public final class SkyLayer extends Layer {
     private final RenderNode orbA = new RenderNode("sky.orbA");
     private final RenderNode orbB = new RenderNode("sky.orbB");
     private final RenderNode dim = new RenderNode("sky.dim");
-    private final Paint fill = new Paint();
     private final Paint bmp = new Paint(Paint.FILTER_BITMAP_FLAG);
     private final Rect orbDst = new Rect();
     private Bitmap texA, texB;
     private Theme theme;
-    private int mode = Config.BG_ORBS;
+    private int mode = Config.BG_BLOODY;
     private float orbPx, bxA, byA, bxB, byB;
 
     private final Runnable fadeDone = () -> {
@@ -66,10 +65,10 @@ public final class SkyLayer extends Layer {
         // frame. Only the wallpaper, which may be a bright photo, always gets a dark veil: the text is light.
         float veil = mode == Config.BG_WALLPAPER ? (night ? 0.5f : 0.38f) : 0f;
         animator.animate(dim, Animator.ALPHA, veil, animate ? CROSSFADE : 0);
-        float orbs = mode == Config.BG_ORBS ? (night ? 0.75f : 1f) : 0f;
+        float orbs = mode != Config.BG_ORBS ? 0f : t.light ? 0.45f : night ? 0.75f : 1f;
         orbA.setAlpha(orbs);
-        // The bloody background is black with one dark red glow.
-        orbB.setAlpha(mode == Config.BG_BLOODY ? 0.6f : orbs);
+        // The bloody background has one red glow, fainter on light.
+        orbB.setAlpha(mode == Config.BG_BLOODY ? (t.light ? 0.2f : 0.45f) : orbs);
         if (old == null || !animate) {
             recordBase(base, t);
             fade.setAlpha(0f);
@@ -123,8 +122,7 @@ public final class SkyLayer extends Layer {
             record(n, w, h, c -> c.drawColor(0, android.graphics.PorterDuff.Mode.CLEAR));
             return;
         }
-        int color = mode == Config.BG_BLACK || mode == Config.BG_BLOODY ? 0xFF000000 : mode == Config.BG_WHITE ? 0xFFF6F4F0 : t.bg;
-        fill.setColor(color);
+        int color = t.bg;
         record(n, w, h, c -> c.drawColor(color));
     }
 
