@@ -18,6 +18,8 @@ They run on Android 10 or newer, including 32-bit phones with 1 GB of memory.
 | Bloody Scanner | QR codes, and documents to PDF | Planned |
 | Bloody Weather | A simple forecast | Planned |
 
+Also by the same author, in its own repository: [Fran Launcher](https://github.com/Pakvothe/fran-launcher), an ultralight home screen for phones and tablets.
+
 Light by design: nothing runs when an app is closed, and nothing is redrawn while it is idle. Each app's README has its measurements. They come from a Galaxy S24 Ultra, whose very large screen raises the graphics memory; smaller phones need much less.
 
 ## How it is built
