@@ -26,6 +26,7 @@ for op in $(cut -d'|' -f1 "$ROOT/$A/core/samples.txt" | sort -un); do
 done
 if [ -d "$ROOT/$A/test" ]; then
   "$JDK/bin/javac" -nowarn -d "$T/java" -sourcepath "$ROOT/$A/java:$ROOT/common/java" "$ROOT/$A"/test/*.java
-  for f in "$ROOT/$A"/test/*.java; do "$JDK/bin/java" -ea -cp "$T/java" "$(basename "$f" .java)"; done
+  # A test in a package can reach the classes it tests.
+  for f in "$ROOT/$A"/test/*.java; do "$JDK/bin/java" -ea -cp "$T/java" "$(sed -n 's/^package \(.*\);/\1./p' "$f")$(basename "$f" .java)"; done
 fi
 echo "$A: ok, $(wc -l < "$ROOT/$A/core/samples.txt") samples match in 64 and 32 bits"

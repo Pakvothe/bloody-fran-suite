@@ -1,0 +1,116 @@
+namespace phone
+
+priv fn check(got: str, want: str) {
+    if got != want { let _ = dbg("got [$got] want [$want]") }
+    assert got == want
+}
+
+priv fn ran(op: u32, text: str) -> str {
+    run(op, text) catch {
+        Error.Bad => "bad"
+        Error.TooBig => "big"
+        Error.None => "none"
+    }
+}
+
+test "pasted numbers" {
+    check(ran(0, "+54 (11) 5555-0101"), "+541155550101")
+    check(ran(0, "Call me: 555.0101, ext 3"), "5550101,3")
+    check(ran(0, "*21*+5491155550101#"), "*21*+5491155550101#")
+    check(ran(0, "55+5"), "555")
+    check(ran(0, "\u{ff15}\u{ff15}\u{ff15} \u{661}\u{662}"), "55512")
+    check(ran(0, "hello"), "none")
+    check(ran(0, ""), "none")
+    check(ran(0, "# *"), "none")
+}
+
+test "argentina" {
+    check(ran(1, "AR\n+5491155550101\n011 15 5555-0101"), "1")
+    check(ran(1, "AR\n+54 9 11 5555-0101\n11 5555 0101"), "1")
+    check(ran(1, "AR\n+5493515550101\n0351 15 555-0101"), "1")
+    check(ran(1, "AR\n541155550101\n01155550101"), "0")
+    check(ran(1, "AR\n01155550101\n5555-0101"), "1")
+    check(ran(1, "AR\n+5491155550101\n+5491155550102"), "0")
+}
+
+test "brazil, mexico and north america" {
+    check(ran(1, "BR\n+55 11 95555-0101\n11 5555-0101"), "1")
+    check(ran(1, "BR\n+55 11 95555-0101\n21 5555-0101"), "0")
+    check(ran(1, "MX\n+52 1 55 5555 0101\n55 5555 0101"), "1")
+    check(ran(1, "MX\n044 55 5555 0101\n+525555550101"), "1")
+    check(ran(1, "US\n+1 202-555-0101\n(202) 555-0101"), "1")
+    check(ran(1, "US\n1-202-555-0101\n202 555 0101"), "1")
+}
+
+test "other countries, short numbers and codes" {
+    check(ran(1, "AR\n+1 202 555 0101\n+1 202 555 0101"), "1")
+    check(ran(1, "AR\n+1 202 555 0101\n+44 202 555 0101"), "0")
+    check(ran(1, "AR\n+1 202 555 0101\n202 555 0101"), "1")
+    check(ran(1, "AR\n00 1 202 555 0101\n+12025550101"), "1")
+    check(ran(1, "ZZ\n5550101\n555-0101"), "1")
+    check(ran(1, "AR\n150\n5150"), "0")
+    check(ran(1, "AR\n*150#\n150"), "0")
+    check(ran(1, "AR\n*150#\n*150#"), "1")
+    check(ran(1, "AR\n\n"), "0")
+    check(ran(1, "AR\nvoicemail\nvoicemail"), "1")
+    check(ran(1, "AR\n1"), "bad")
+}
+
+priv const BOOK: str = "1\t0\tJohn Smith\t+54 9 11 5555-0101\n2\t0\tJoanna\t555-0102\n3\t1\tÁngel Núñez\t5550103\n4\t0\tBob Johnson\t5550104\n4\t0\tBob Johnson\t+1 202 555 0199\n5\t0\t😀 Mom\t5650000"
+
+priv fn found(keys: str) -> str { ran(2, "AR\n$keys\n$BOOK") }
+
+test "keypad search" {
+    // 56 is "jo": first words before later ones, favorites first.
+    check(found("564"), "0 0 3 \n3 4 7 \n")
+    check(found("56"), "0 0 2 \n1 0 2 \n3 4 6 \n5 | 0 2\n")
+    // Initials across words.
+    check(found("57"), "0 0 1 5 6 \n")
+    // Accents fold, and the accented letter is marked.
+    check(found("264"), "2 0 3 \n")
+    check(found("686"), "2 6 9 \n")
+    // Digits inside a number; one line per contact.
+    check(found("0199"), "4 | 11 15\n")
+    check(found("5550104"), "3 | 0 7\n")
+    check(found("99999"), "none")
+    check(found(""), "none")
+    check(found("1111111111111111111111111"), "big")
+    check(found("*"), "none")
+    check(ran(2, "AR"), "bad")
+    check(ran(2, "AR\n2\ngarbage\n1\t0\tAnn\t1"), "1 0 1 \n")
+}
+
+test "a long name with many words ends quickly" {
+    let name: str = ""
+    for i in 0..40 { name.push("a ") }
+    check(ran(2, "AR\n222222222222222222229\n1\t0\t$name\t1"), "none")
+}
+
+test "grouping" {
+    check(ran(3, "AR\n+5491155550101\t10\ta\t1\n011 15 5555 0101\t10\ta\t1\n011 15 5555 0101\t10\ta\t3\n5550102\t10\ta\t3\n5550102\t9\ta\t3\n5550102\t9\tb\t3\n"), "2 1 1 1 1")
+    check(ran(3, "AR\n\t1\ta\t3\n\t1\ta\t3"), "1 1")
+    check(ran(3, "AR\n?2\t1\ta\t3\n?2\t1\ta\t3"), "2")
+    check(ran(3, "AR"), "none")
+    check(ran(3, "AR\n\n"), "none")
+    check(ran(3, "AR\nbroken"), "bad")
+}
+
+test "random input never traps" {
+    let state: u64 = 7
+    let alphabet: str = "0123456789+*#,;abc \t\n-()"
+    for round in 0..400 {
+        let s: str = ""
+        state = (state * 48271) % 2147483647
+        let n: u64 = state % 60
+        for i in 0..n {
+            state = (state * 48271) % 2147483647
+            let at: u64 = state % alphabet.len()
+            s.push(alphabet[at..at + 1])
+        }
+        for op in 0u32..5 {
+            let _ = ran(op, s)
+            let _ = ran(op, "AR\n$s")
+            let _ = ran(op, "BR\n222\n$s")
+        }
+    }
+}
