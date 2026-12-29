@@ -35,6 +35,6 @@ No internet, storage, contacts or phone permissions. The app warns on screen, wi
 
 ## Measured
 
-On a Galaxy S24 Ultra (Android 16), nothing set: cold start 149 to 178 ms; 102 MB of memory, of which 81 MB are the screen's graphics buffers (a 1440p phone with memory to spare: a smaller screen takes much less); no frames drawn while a tab is idle. With no alarm, timer or ringing there is no service, wake lock or registered alarm.
+On a Galaxy S24 Ultra (Android 17), nothing set: cold start 149 to 178 ms; 102 MB of memory, of which 81 MB are the screen's graphics buffers (a 1440p phone with memory to spare: a smaller screen takes much less); no frames drawn while a tab is idle. With no alarm, timer or ringing there is no service, wake lock or registered alarm.
 
 Sizes are of the builds signed with a debug key.
