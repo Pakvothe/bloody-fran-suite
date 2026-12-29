@@ -1,0 +1,89 @@
+namespace files
+
+priv fn answer(op: u32, input: str) -> str {
+    let out = run(op, std.bytes.of_str(input).view_of()) catch { Error.Bad => return "bad" }
+    out.to_str() catch { _ => "not text" }
+}
+
+priv fn check(op: u32, input: str, want: str) {
+    let got = answer(op, input)
+    if got != want { let _ = dbg("$op $input = $got, want $want") }
+    assert got == want
+}
+
+test "folders first, natural order, no case or accents" {
+    check(0, "na0/f1:1:file10.txt/f1:1:file2.txt/d0:1:zeta/f1:1:Árbol/f1:1:arroz/d0:1:Alfa/f1:1:.hidden", "5,2,3,4,1,0")
+    check(0, "na1/f1:1:b/f1:1:.a", "1,0")
+    check(0, "nd0/f1:1:file10/f1:1:file2/d0:1:x", "2,0,1")
+    check(0, "na0/f1:1:a02/f1:1:a2/f1:1:a1", "2,0,1")
+}
+
+test "by date, size and type" {
+    check(0, "da0/f1:30:a/f1:10:b/f1:20:c", "1,2,0")
+    check(0, "sd0/f5:1:a/f50:1:b/d0:1:z/f5:1:0", "2,1,3,0")
+    check(0, "ta0/f1:1:b.txt/f1:1:a.ZIP/f1:1:c.jpg/f1:1:noext", "3,2,0,1")
+    check(0, "na0", "")
+    check(0, "na0/x", "bad")
+    check(0, "n/f1:1:a", "bad")
+}
+
+test "search ignores accents and needs every word" {
+    check(1, "cancion/Canción.mp3/CANCIONERO/cancíon/otra", "0,1,2")
+    check(1, "foto 2024/2024 Foto playa.jpg/foto.jpg", "0")
+    check(1, "niño/NINO.png", "0")
+    // Names written with combining accents, as some computers copy them.
+    check(1, "arbol/a\u{301}rbol.txt", "0")
+    check(1, "/a", "")
+}
+
+test "names that are free" {
+    check(2, "fphoto.jpg/other.jpg", "photo.jpg")
+    check(2, "fphoto.jpg/PHOTO.JPG", "photo (2).jpg")
+    check(2, "fphoto.jpg/photo.jpg/photo (2).jpg", "photo (3).jpg")
+    check(2, "fphoto (2).jpg/photo (2).jpg", "photo (3).jpg")
+    check(2, "dmy.folder/my.folder", "my.folder (2)")
+    check(2, "f.nomedia/.nomedia", ".nomedia (2)")
+    check(2, "fÁ/á", "Á (2)")
+    let long = ""
+    for _ in 0..200 { long.push("é") }
+    let got = answer(2, "f$long.txt/$long.txt")
+    assert got.len() <= 255 && got.ends_with(" (2).txt")
+}
+
+test "sizes and dates" {
+    // 2026-12-29 12:00:00
+    check(3, ".1798545600/0:1798545600", "0 B;t,2026,12,29,12,0")
+    check(3, ",1798545600/999:1798502400/1500:1767225600", "999 B;t,2026,12,29,0,0/1,5 kB;y,2026,1,1,0,0")
+    check(3, ".1798545600/999999:0/23000000:951782400/:1798545600", "1.0 MB;o,1970,1,1,0,0/23 MB;o,2000,2,29,0,0/;t,2026,12,29,12,0")
+    check(3, ".1/x:1", "bad")
+}
+
+test "duplicates, most wasted first" {
+    check(4, "/10/500/10/0/0/500/500/7", "1,5,6;0,2")
+    check(4, "/10:aa/10:bb/10:aa", "0,2")
+    check(4, "/1", "")
+}
+
+test "ranking the biggest" {
+    check(5, "2/5/9/1/9", "1,3")
+    check(5, "10/5", "0")
+    check(5, "10", "")
+}
+
+test "20000 entries do not take forever" {
+    let text = std.bytes.Bytes.new()
+    text.push_str("na0")
+    for i in 0..20000 {
+        text.push_str("/f1:1:IMG_")
+        text.push_u64((i * 7919) % 20000)
+    }
+    let out = sort(text.view_of())?
+    assert out.len() > 20000
+}
+
+test "anything answers or fails" (_seed: u64, mut t: std.Tape) {
+    let bits = ["/", "a", "á", "1", "0", ".", " ", "(", ")", ":", "f", "d", "n", ",", "9999999999999999999999", "€"]
+    let text = ""
+    for _ in 0..t.pick(40) { text.push(bits[t.pick(16)]) }
+    let _ = answer(t.pick(6).to_u32(), text)
+}
