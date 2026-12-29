@@ -185,8 +185,11 @@ public final class MainActivity extends BloodyActivity {
         main.setOrientation(LinearLayout.VERTICAL);
 
         if (panel == null) {
-            main.addView(Ui.bar(this, getString(TITLES[tab]), null, Ui.iconButton(this, R.drawable.b_settings,
-                    getString(R.string.settings), false, v -> Ui.about(this))));
+            LinearLayout bar = Ui.bar(this, getString(TITLES[tab]), null, Ui.iconButton(this, R.drawable.b_settings,
+                    getString(R.string.settings), false, v -> Ui.about(this)));
+            // A long name shrinks instead of losing its end at large font settings.
+            Ui.fit((TextView) bar.getChildAt(0), 22);
+            main.addView(bar);
         }
         warnings = new LinearLayout(this);
         warnings.setOrientation(LinearLayout.VERTICAL);
@@ -238,6 +241,11 @@ public final class MainActivity extends BloodyActivity {
             tab = i;
             build();
         });
+        // Four words share the width: the longest of them leaves no room to grow with the font setting.
+        float size = 12 * Math.min(1f, getResources().getConfiguration().fontScale);
+        for (int i = 0; i < bar.getChildCount(); i++) {
+            ((TextView) bar.getChildAt(i)).setTextSize(android.util.TypedValue.COMPLEX_UNIT_DIP, size);
+        }
         if (side) {
             bar.setOrientation(LinearLayout.VERTICAL);
             for (int i = 0; i < bar.getChildCount(); i++) {
@@ -306,7 +314,10 @@ public final class MainActivity extends BloodyActivity {
         NotificationManager n = Notes.channels(this);
         Intent app = new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, getPackageName());
         NotificationChannel ringing = n.getNotificationChannel(Notes.RINGING);
-        if (!n.areNotificationsEnabled()) {
+        Store store = Store.get(this);
+        // Before anything is set there is nothing to miss, and the question has not been asked yet.
+        boolean waiting = !store.alarms.isEmpty() || !store.timers.isEmpty() || store.watch.running;
+        if (!n.areNotificationsEnabled() && waiting) {
             warning(R.string.warn_notifications, v -> {
                 if (!askNotifications()) settings(app);
             });
