@@ -637,6 +637,9 @@ public final class MainActivity extends BloodyActivity {
         String[] rows = {getString(R.string.row_chance), rainUnit(), getString(R.string.row_wind), getString(R.string.row_gust)};
         LinearLayout card = Ui.card(this);
         card.setOrientation(LinearLayout.HORIZONTAL);
+        // The scroller's fading edge must not paint over the card's own.
+        card.setClipToOutline(false);
+        card.setPadding(dp(1), dp(1), dp(1), dp(1));
         card.addView(new HourStrip(this, hours, this::hour, rows, true));
         HorizontalScrollView s = new HorizontalScrollView(this);
         s.setHorizontalScrollBarEnabled(false);
@@ -670,7 +673,7 @@ public final class MainActivity extends BloodyActivity {
         for (int i = 0; i < f.days.size(); i++) {
             Forecast.Day d = f.days.get(i);
             int index = i;
-            String spoken = getString(R.string.day_spoken, format("EEEEd", d.time + 43200),
+            String spoken = getString(R.string.day_spoken, format("EEEEMMMd", d.time + 43200),
                     getString(WORDS[Math.max(0, Math.min(WORDS.length - 1, d.words))]), degrees(d.high), degrees(d.low),
                     d.chance == Forecast.NONE ? "–" : d.chance + "%");
             DayRow row = new DayRow(this, d, dayName(d), spoken, wide + dp(12), low, high);
@@ -693,7 +696,8 @@ public final class MainActivity extends BloodyActivity {
         Forecast.Day d = f.today;
         if (d == null) return grid;
         grid.addView(pair(tile(getString(R.string.humidity), f.humidity == Forecast.NONE ? "–" : f.humidity + "%"),
-                tile(getString(R.string.uv), d.uv == Forecast.NONE ? "–" : d.uv + " " + uvWord(d.uv))));
+                tile(getString(d.uv == Forecast.NONE ? R.string.uv : R.string.uv_named, d.uv == Forecast.NONE ? "" : uvWord(d.uv)),
+                        d.uv == Forecast.NONE ? "–" : Integer.toString(d.uv))));
         if (d.polar != 0) {
             TextView t = Ui.body(this, getString(d.polar == 1 ? R.string.polar_night : R.string.midnight_sun));
             t.setPadding(dp(16), dp(14), dp(16), dp(14));
@@ -744,13 +748,13 @@ public final class MainActivity extends BloodyActivity {
         Forecast.Day d = f.days.get(i);
         List<Forecast.Hour> hours = new ArrayList<>();
         for (Forecast.Hour h : f.hours) if (h.day == i) hours.add(h);
-        Sheet s = new Sheet(this, capital(format("EEEEd", d.time + 43200)));
+        Sheet s = new Sheet(this, capital(format("EEEEMMMd", d.time + 43200)));
         s.text(getString(WORDS[Math.max(0, Math.min(WORDS.length - 1, d.words))]) + "  ·  "
                 + getString(R.string.high_low, degrees(d.high), degrees(d.low)));
         if (!hours.isEmpty()) s.view(strip(hours));
         List<String> lines = new ArrayList<>();
         if (d.wind != Forecast.NONE) {
-            String from = d.point == Forecast.NONE ? "" : ", " + getString(R.string.from, getResources().getStringArray(R.array.points)[d.point]);
+            String from = d.point == Forecast.NONE ? "" : ", " + getString(R.string.from_within, getResources().getStringArray(R.array.points)[d.point]);
             lines.add(getString(R.string.day_wind, d.wind + " " + windUnit() + from,
                     d.gust == Forecast.NONE ? "–" : d.gust + " " + windUnit()));
         }

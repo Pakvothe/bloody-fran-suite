@@ -122,4 +122,6 @@
         <item>muito alto</item>
         <item>extremo</item>
     </string-array>
+    <string name="uv_named">UV · %s</string>
+    <string name="from_within">de %s</string>
 </resources>
