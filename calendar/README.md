@@ -52,7 +52,9 @@ Version 0.1.0 on a Galaxy S24 Ultra (Android 17), with a full Google calendar:
 | Services at rest | 0 |
 | Download, 64 / 32 bits | 423 / 579 KB |
 
-The screen buffers depend on the phone, not on the app: this one has a 1440 x 3120 screen, and a small phone needs a fraction of that. Older and 32-bit phones have not been measured yet.
+The screen buffers depend on the phone, not on the app: this one has a 1440 x 3120 screen, and a small phone needs a fraction of that.
+
+It also runs on a Nokia 1 (Android 10, 32 bits, 1 GB of memory), but only its permission request has been tried there, so it has not been measured.
 
 ## Code
 

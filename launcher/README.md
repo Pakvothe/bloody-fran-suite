@@ -39,7 +39,7 @@ Version 2.0 on a Galaxy S24 Ultra (Android 17, 1440×3120, 80 icons or so), inst
 | Services, alarms and wake locks of its own | none; the notification listener runs only if you grant it |
 | APK, 64 / 32-bit | 434 / 350 KB |
 
-**The high numbers come from the S24 Ultra**: its screen is huge and it has memory to spare, so Android keeps big buffers for whatever is on screen. The same launcher on a small phone should need a fraction of that; it is built to run well on any phone with Android 10 or newer, including modest ones. Measurements on a 1 GB phone are still to come.
+**The high numbers come from the S24 Ultra**: its screen is huge and it has memory to spare, so Android keeps big buffers for whatever is on screen. The same launcher on a small phone should need a fraction of that; it is built to run well on any phone with Android 10 or newer, including modest ones.
 
 Against Fran Launcher 1.1, on the same phone: each restarted, then the same tour (open the drawer, scroll it, go back, twice), one run each:
 
@@ -66,6 +66,17 @@ Search on the same phone, per key press, the Blood core against the Java search 
 | 500 | 20-36 µs | 226-628 µs |
 
 The core also allows one typo and finds initials, which 1.1 did not. Reading the names and sorting them A to Z takes 0.23 ms for 500 apps (0.95 ms before). Icons are kept packed without loss: 286 KB instead of 9 MB for 70 of them, unpacked in 3 ms, off the screen's thread.
+
+On a Nokia 1 (28 apps, Android 10, 32 bits, 1 GB of memory, 480 x 854): version 2.0.4 against 1.1.
+
+| | 2.0.4 | 1.1 |
+|---|---|---|
+| Total memory (PSS), plus swapped out | 21 MB | 19 MB, plus 2 |
+| Same tour of the drawer: processor time | 1.68 s | 1.81 s |
+| Slow frames | 3 of 264 | 1 of 280 |
+| 90% / 99% of frames under | 9 / 18 ms | 10 / 14 ms |
+
+Cold start of 2.0.4: 559 ms (median of 5; 826 in 2.0.3). The first tour right after a cold start had 10 slow frames of 263. Up to 2.0.3 every start opened the files of all the installed apps just to read their names: 64 MB in total here, now 21.
 
 ## Code
 

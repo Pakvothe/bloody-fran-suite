@@ -46,4 +46,6 @@ Version 0.1.0 on a Galaxy S24 Ultra (Android 17), with no alarm set:
 | Services and wake locks when nothing rings | 0 |
 | Download, 64 / 32 bits | 362 / 490 KB |
 
-The screen buffers depend on the phone, not on the app: this one has a 1440 x 3120 screen, and a small phone needs a fraction of that. Older and 32-bit phones have not been measured yet.
+The screen buffers depend on the phone, not on the app: this one has a 1440 x 3120 screen, and a small phone needs a fraction of that.
+
+On a Nokia 1 (Android 10, 32 bits, 1 GB of memory, 480 x 854): cold start in 640 ms (median of 5), 17 MB of its own plus 4 MB of graphics, no frames while idle and no services after leaving.

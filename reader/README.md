@@ -29,6 +29,8 @@ Version 0.1.0 on a Galaxy S24 Ultra (Android 17):
 
 Measured on an empty shelf; an open book, above all a scanned PDF, takes more.
 
+On a Nokia 1 (Android 10, 32 bits, 1 GB of memory, 480 x 854): cold start in 513 ms (median of 5), 13 MB of its own plus 3 MB of graphics, no frames while idle and no services after leaving. Also with an empty shelf.
+
 ## Permissions
 
 None. No internet, no storage permission.

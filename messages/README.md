@@ -37,6 +37,8 @@ Version 0.1.0 on a Galaxy S24 Ultra (Android 17):
 Measured without permissions, so with no conversations on screen. SMS and receiving MMS were tried on an Android 10 emulator;
 sending an MMS has not been proven with a real carrier.
 
+On a Nokia 1 (Android 10, 32 bits, 1 GB of memory, 480 x 854): cold start in 618 ms (median of 5), 14 MB of its own plus 3 MB of graphics, no frames while idle and no services after leaving. Also without permissions.
+
 ## Permissions
 
 | Permission | Why |

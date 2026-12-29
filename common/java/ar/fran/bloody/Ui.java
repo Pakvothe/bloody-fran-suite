@@ -352,11 +352,21 @@ public final class Ui {
 
     /** An empty list: a quiet icon, one sentence and, at most, one action. */
     public static LinearLayout empty(Context c, int icon, CharSequence sentence, View action) {
-        LinearLayout l = new LinearLayout(c);
+        ImageView i = new ImageView(c);
+        // On a short screen the drawing gives way: the sentence and its button always come first.
+        LinearLayout l = new LinearLayout(c) {
+            @Override protected void onMeasure(int w, int h) {
+                i.setVisibility(VISIBLE);
+                if (MeasureSpec.getMode(h) != MeasureSpec.UNSPECIFIED) {
+                    super.onMeasure(w, MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED));
+                    if (getMeasuredHeight() > MeasureSpec.getSize(h)) i.setVisibility(GONE);
+                }
+                super.onMeasure(w, h);
+            }
+        };
         l.setOrientation(LinearLayout.VERTICAL);
         l.setGravity(Gravity.CENTER);
         l.setPadding(dp(c, 32), dp(c, 24), dp(c, 32), dp(c, 24));
-        ImageView i = new ImageView(c);
         i.setImageDrawable(icon(c, icon, R.color.accent, 40));
         i.setScaleType(ImageView.ScaleType.CENTER);
         // Two discs, the outer one fainter: a small drawing out of nothing but shapes.

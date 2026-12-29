@@ -44,3 +44,5 @@ Version 0.1.0 on a Galaxy S24 Ultra (Android 17):
 | Download, 64 / 32 bits | 407 / 563 KB |
 
 Measured without permissions, so with an empty call list. Calls have been tried only on an Android 10 emulator, simulated.
+
+On a Nokia 1 (Android 10, 32 bits, 1 GB of memory, 480 x 854): cold start in 741 ms (median of 5), 13 MB of its own plus 3 MB of graphics, no frames while idle and no services after leaving. Also without permissions.

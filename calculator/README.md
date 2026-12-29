@@ -26,7 +26,9 @@ Version 0.2.0 on a Galaxy S24 Ultra (Android 17, 1440×3120), with `tools/measur
 | Services and wake locks after leaving | 0 |
 | APK, 64 / 32-bit | 321 / 557 KB |
 
-**About the graphics memory:** it is not the app's own weight. Android keeps a few full-screen images for whatever is on screen, and this phone has a very large screen (18 MB per image) and plenty of memory. On a 480×854 phone each image takes 1.6 MB. The app itself uses 14 MB and does nothing while idle, so it should run well on any phone with Android 10 or newer, including modest ones. Measurements on a 1 GB phone are still to come.
+**About the graphics memory:** it is not the app's own weight. Android keeps a few full-screen images for whatever is on screen, and this phone has a very large screen (18 MB per image) and plenty of memory. On a 480×854 phone each image takes 1.6 MB. The app itself uses 14 MB and does nothing while idle, so it should run well on any phone with Android 10 or newer, including modest ones.
+
+On a Nokia 1 (Android 10, 32 bits, 1 GB of memory, 480 x 854): cold start in 644 ms (median of 5), 21 MB of its own plus 3 MB of graphics, no frames while idle and no services after leaving.
 
 ## Code
 

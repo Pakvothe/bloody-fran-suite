@@ -173,6 +173,7 @@ public final class Apps {
         }
         if (profiles.isEmpty()) profiles = java.util.Collections.singletonList(Process.myUserHandle());
         String self = context.getPackageName();
+        Map<String, AppStore.Record> old = byKey(current != null && current.locale.equals(locale) ? current : null);
         for (UserHandle user : profiles) {
             boolean mine = user.equals(Process.myUserHandle());
             long serial = mine ? -1 : users.getSerialNumberForUser(user);
@@ -191,10 +192,13 @@ public final class Apps {
                     continue;
                 ApplicationInfo info = a.getApplicationInfo();
                 String key = cn.flattenToString() + (mine ? "" : "#" + serial);
-                String label = String.valueOf(a.getLabel());
                 // The path changes with every update; the file time and the build catch system apps.
                 long stamp = new File(info.sourceDir).lastModified() * 31 + info.sourceDir.hashCode()
                         + Build.FINGERPRINT.hashCode();
+                // Asking for a label opens the app's own file: for all of them that is tens of megabytes mapped, and most of
+                // the time of a sync. The same file in the same language still has the same name.
+                AppStore.Record known = old.get(key);
+                String label = known != null && known.stamp == stamp ? known.label : String.valueOf(a.getLabel());
                 boolean system = (info.flags & ApplicationInfo.FLAG_SYSTEM) != 0;
                 s.records.add(new AppStore.Record(key, label, stamp, system));
                 l.apps.add(new AppEntry(key, cn, user, label, system));

@@ -40,4 +40,6 @@ Version 0.1.0 on a Galaxy S24 Ultra (Android 17):
 | Services at rest | 0 |
 | Download, 64 / 32 bits | 374 / 538 KB |
 
-The screen buffers depend on the phone, not on the app: this one has a 1440 x 3120 screen, and a small phone needs a fraction of that. Older and 32-bit phones have not been measured yet.
+The screen buffers depend on the phone, not on the app: this one has a 1440 x 3120 screen, and a small phone needs a fraction of that.
+
+On a Nokia 1 (Android 10, 32 bits, 1 GB of memory, 480 x 854): cold start in 691 ms (median of 5), 16 MB of its own plus 3 MB of graphics, no frames while idle and no services after leaving.

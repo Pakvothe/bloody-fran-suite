@@ -1,6 +1,5 @@
 package ar.fran.bloody.launcher;
 
-import android.app.ActivityManager;
 import android.app.ActivityOptions;
 import android.content.ActivityNotFoundException;
 import android.content.BroadcastReceiver;
@@ -94,7 +93,7 @@ final class Stage extends View implements MediaWatcher.Listener, ClockTicker.Lis
     private float density;
     private int densityDpi;
     private String locale;
-    private float insetTop, insetBottom, imeBottom;
+    private float insetTop, insetBottom, imeBottom, navBottom;
     private boolean started, firstFrame, drawerOpen, synced, destroyed;
     private int phase = -1;
     private Theme theme;
@@ -138,6 +137,7 @@ final class Stage extends View implements MediaWatcher.Listener, ClockTicker.Lis
     /** Rest mode: one timer restarted by each touch. */
     private boolean ambient, wakeTouch;
     private final Runnable enterAmbient = this::enterAmbient;
+    private final Runnable prepareDrawer = this::prepareDrawer;
 
     private final Runnable homeFling = new Runnable() {
         @Override public void run() {
@@ -229,10 +229,20 @@ final class Stage extends View implements MediaWatcher.Listener, ClockTicker.Lis
         else if (!config.welcomed) menus.welcome();
         invalidate();
         scheduleAmbient();
+        main.removeCallbacks(prepareDrawer);
+        main.postDelayed(prepareDrawer, 1500);
+    }
+
+    /** Ready before the first swipe, once the screen is quiet. Does nothing if it is already built. */
+    private void prepareDrawer() {
+        if (!started || drawerOpen || dragDrawer || apps.isEmpty()) return;
+        drawer.open();
+        drawer.close();
     }
 
     void onStop() {
         started = false;
+        main.removeCallbacks(prepareDrawer);
         main.removeCallbacks(enterAmbient);
         if (ambient) exitAmbient(false);
         minutes.stop();
@@ -256,11 +266,11 @@ final class Stage extends View implements MediaWatcher.Listener, ClockTicker.Lis
     void trim(int level) {
         // Never under the finger: an open (or opening) drawer is in use.
         if (drawerOpen || dragDrawer) return;
-        ActivityManager am = getContext().getSystemService(ActivityManager.class);
-        boolean small = am != null && am.isLowRamDevice();
-        // Leaving for another app happens all the time: only small phones rebuild the drawer every time for it.
-        if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW
-                && (level != ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN || small)) drawer.release();
+        // Leaving for another app happens all the time and is no reason: building the drawer again costs a visible stutter
+        // on a slow phone, and there it weighs well under a megabyte.
+        boolean shortNow = level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW
+                || level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL || level >= ComponentCallbacks2.TRIM_MEMORY_MODERATE;
+        if (shortNow) drawer.release();
     }
 
     void onHome() {
@@ -556,8 +566,11 @@ final class Stage extends View implements MediaWatcher.Listener, ClockTicker.Lis
             imeBottom = in.getInsets(WindowInsets.Type.ime()).bottom;
         } else {
             insetTop = in.getSystemWindowInsetTop();
-            insetBottom = in.getStableInsetBottom();
             imeBottom = in.getSystemWindowInsetBottom();
+            // Some phones give no stable inset for a bar with buttons. The other one includes the keyboard, which can only
+            // be up while the drawer is open.
+            if (!drawerOpen) navBottom = imeBottom;
+            insetBottom = Math.max(in.getStableInsetBottom(), navBottom);
         }
         if (getWidth() > 0) layoutAll();
         return in;
