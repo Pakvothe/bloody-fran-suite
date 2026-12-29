@@ -56,11 +56,11 @@ final class Clockwork {
 
     // Registering
 
-    private static PendingIntent wake(Context c, String action, int id, long due) {
+    private static PendingIntent wake(Context c, String action, int id, long due, int flag) {
         Intent i = new Intent(c, AlarmReceiver.class).setAction(action)
                 .setData(Uri.parse("bloody:" + action + "/" + id)).putExtra(EXTRA_ID, id).putExtra(EXTRA_DUE, due)
                 .addFlags(Intent.FLAG_RECEIVER_FOREGROUND);
-        return PendingIntent.getBroadcast(c, 0, i, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+        return PendingIntent.getBroadcast(c, 0, i, flag | PendingIntent.FLAG_IMMUTABLE);
     }
 
     static boolean canBeExact(Context c) {
@@ -78,23 +78,24 @@ final class Clockwork {
         }
     }
 
-    private static void cancel(Context c, PendingIntent ring) {
-        c.getSystemService(AlarmManager.class).cancel(ring);
+    private static void cancel(Context c, String action, int id) {
+        PendingIntent ring = wake(c, action, id, 0, PendingIntent.FLAG_NO_CREATE);
+        if (ring != null) c.getSystemService(AlarmManager.class).cancel(ring);
     }
 
     static void register(Context c, Store.Alarm a) {
         long due = a.due();
-        if (due == 0) cancel(c, wake(c, RING_ALARM, a.id, 0));
-        else register(c, due, wake(c, RING_ALARM, a.id, due), MainActivity.ALARMS);
+        if (due == 0) cancel(c, RING_ALARM, a.id);
+        else register(c, due, wake(c, RING_ALARM, a.id, due, PendingIntent.FLAG_UPDATE_CURRENT), MainActivity.ALARMS);
     }
 
     private static void register(Context c, Store.Timer t) {
         if (!t.running) {
-            cancel(c, wake(c, RING_TIMER, t.id, 0));
+            cancel(c, RING_TIMER, t.id);
             return;
         }
         long end = System.currentTimeMillis() + t.remaining(c);
-        register(c, end, wake(c, RING_TIMER, t.id, end), MainActivity.TIMERS);
+        register(c, end, wake(c, RING_TIMER, t.id, end, PendingIntent.FLAG_UPDATE_CURRENT), MainActivity.TIMERS);
     }
 
     // Alarms
@@ -109,7 +110,7 @@ final class Clockwork {
     }
 
     static void remove(Context c, Store.Alarm a) {
-        cancel(c, wake(c, RING_ALARM, a.id, 0));
+        cancel(c, RING_ALARM, a.id);
         Notes.cancelSnooze(c, a.id);
         Store.get(c).alarms.remove(a);
         Store.get(c).save();

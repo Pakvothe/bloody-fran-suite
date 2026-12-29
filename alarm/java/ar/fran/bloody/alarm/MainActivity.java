@@ -34,6 +34,7 @@ public final class MainActivity extends BloodyActivity {
     private static final int[] ICONS = {R.drawable.ic_note, R.drawable.ic_timer, R.drawable.ic_stopwatch, R.drawable.ic_world};
 
     private static MainActivity visible;
+    private static boolean restored;
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private int tab;
@@ -47,7 +48,8 @@ public final class MainActivity extends BloodyActivity {
 
     private final BroadcastReceiver minute = new BroadcastReceiver() {
         @Override public void onReceive(Context c, Intent i) {
-            refresh();
+            if (Intent.ACTION_TIME_TICK.equals(i.getAction())) screen.minute();
+            else refresh();
         }
     };
 
@@ -101,8 +103,17 @@ public final class MainActivity extends BloodyActivity {
         super.onStart();
         visible = this;
         started = true;
-        // Also puts alarms back after a force stop.
-        Clockwork.rescheduleAll(this);
+        // Puts alarms back after a force stop, which also ends the process. After the first frame.
+        if (!restored) {
+            restored = true;
+            Context app = getApplicationContext();
+            handler.postDelayed(() -> {
+                Clockwork.rescheduleAll(app);
+                refresh();
+            }, 300);
+        }
+        // The user may have switched between 12 and 24 hours.
+        AlarmsScreen.clock = null;
         IntentFilter f = new IntentFilter(Intent.ACTION_TIME_TICK);
         f.addAction(Intent.ACTION_TIME_CHANGED);
         f.addAction(Intent.ACTION_TIMEZONE_CHANGED);

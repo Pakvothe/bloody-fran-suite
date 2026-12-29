@@ -11,8 +11,16 @@ import java.util.Locale;
 final class Cities {
     private Cities() {}
 
-    static String name(String id) {
-        String n = TimeZoneNames.getInstance(Locale.getDefault()).getExemplarLocationName(id);
+    private static TimeZoneNames names;
+    private static Locale namesFor;
+
+    static synchronized String name(String id) {
+        Locale now = Locale.getDefault();
+        if (!now.equals(namesFor)) {
+            names = TimeZoneNames.getInstance(now);
+            namesFor = now;
+        }
+        String n = names.getExemplarLocationName(id);
         return n != null ? n : id.substring(id.lastIndexOf('/') + 1).replace('_', ' ');
     }
 

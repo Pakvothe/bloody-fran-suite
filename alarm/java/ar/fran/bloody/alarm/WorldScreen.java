@@ -33,6 +33,10 @@ final class WorldScreen extends Screen {
         adapter.notifyDataSetChanged();
     }
 
+    @Override void minute() {
+        refresh();
+    }
+
     /** "Tomorrow · +3 h" compared with the phone's own time. */
     private String difference(ZoneId zone) {
         ZonedDateTime here = ZonedDateTime.now(), there = here.withZoneSameInstant(zone);

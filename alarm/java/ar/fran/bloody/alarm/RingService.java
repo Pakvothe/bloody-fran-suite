@@ -197,7 +197,7 @@ public final class RingService extends Service {
             // During a call: quiet, and felt more than heard.
             if (inCall) startVibrating();
             applyVolume();
-            handler.postDelayed(this, 500);
+            handler.postDelayed(this, SystemClock.elapsedRealtime() - since < RAMP ? 500 : 2000);
         }
     };
 

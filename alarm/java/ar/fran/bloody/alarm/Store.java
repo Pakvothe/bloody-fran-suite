@@ -76,6 +76,7 @@ final class Store {
     final List<String> cities = new ArrayList<>();
     final Watch watch = new Watch();
     private final AtomicFile file;
+    private String saved = "";
 
     private static Store instance;
 
@@ -84,8 +85,12 @@ final class Store {
         return instance;
     }
 
+    private static long boot = -1;
+
+    /** Cannot change while the process lives. */
     static long bootCount(Context c) {
-        return Settings.Global.getInt(c.getContentResolver(), Settings.Global.BOOT_COUNT, 0);
+        if (boot < 0) boot = Settings.Global.getInt(c.getContentResolver(), Settings.Global.BOOT_COUNT, 0);
+        return boot;
     }
 
     private Store(Context c) {
@@ -193,11 +198,14 @@ final class Store {
         for (int i = 0; i < watch.laps.size(); i++) s.append(i > 0 ? " " : "").append(watch.laps.get(i));
         s.append('\n');
         for (String c : cities) s.append("C\t").append(c).append('\n');
+        String text = s.toString();
+        if (text.equals(saved)) return;
         FileOutputStream out = null;
         try {
             out = file.startWrite();
-            out.write(s.toString().getBytes(StandardCharsets.UTF_8));
+            out.write(text.getBytes(StandardCharsets.UTF_8));
             file.finishWrite(out);
+            saved = text;
         } catch (IOException e) {
             if (out != null) file.failWrite(out);
             Log.e("alarm", "cannot save", e);

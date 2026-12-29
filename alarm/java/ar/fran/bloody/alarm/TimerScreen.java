@@ -48,7 +48,9 @@ final class TimerScreen extends Screen {
     }
 
     private void show(Holder h) {
-        if (h.timer != null && h.timer.running) h.left.setText(Core.countdown(h.timer.remaining(a)));
+        if (h.timer == null || !h.timer.running) return;
+        String now = Core.countdown(h.timer.remaining(a));
+        if (!now.contentEquals(h.left.getText())) h.left.setText(now);
     }
 
     @Override View create() {

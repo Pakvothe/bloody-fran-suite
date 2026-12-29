@@ -22,8 +22,11 @@ abstract class Screen {
 
     void stop() {}
 
-    /** Something changed outside: an alarm rang, a minute went by. */
+    /** Something changed outside, like an alarm ringing. */
     void refresh() {}
+
+    /** A minute went by: only screens that show relative times care. */
+    void minute() {}
 
     final int dp(float v) {
         return Ui.dp(a, v);

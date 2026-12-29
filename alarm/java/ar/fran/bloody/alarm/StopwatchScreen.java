@@ -1,7 +1,7 @@
 package ar.fran.bloody.alarm;
 
 import android.os.SystemClock;
-import android.view.Choreographer;
+import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
@@ -12,8 +12,11 @@ import ar.fran.bloody.Ui;
 import java.util.ArrayList;
 import java.util.List;
 
-/** Draws every frame only while it runs and is seen; otherwise the time is worked out from when it started. */
-final class StopwatchScreen extends Screen implements Choreographer.FrameCallback {
+/** Redraws only while it runs and is seen; otherwise the time is worked out from when it started. */
+final class StopwatchScreen extends Screen implements Runnable {
+    /** Hundredths change too fast to read anyway: 30 redraws a second look the same as 120. */
+    private static final int FRAME = 33;
+
     private final Rows adapter = new Rows();
     private final List<Long> durations = new ArrayList<>();
     private int best = -1, worst = -1;
@@ -29,10 +32,15 @@ final class StopwatchScreen extends Screen implements Choreographer.FrameCallbac
     @Override View create() {
         LinearLayout root = column();
         time = Ui.text(a, "", 64, R.color.text);
+        // Sized once for the longest time, "0:00:00.00", about 5.7 times as wide as the letters are tall.
+        android.content.res.Configuration screen = a.getResources().getConfiguration();
+        boolean low = screen.screenHeightDp < 500;
+        int room = Math.min(640, screen.screenWidthDp - (screen.screenWidthDp > screen.screenHeightDp ? 88 : 0)) - 24;
+        float size = Math.min(low ? 48 : 72, room / 5.7f);
+        time.setTextSize(TypedValue.COMPLEX_UNIT_DIP, size);
+        time.setSingleLine();
         time.setGravity(Gravity.CENTER);
         time.setFontFeatureSettings("tnum");
-        Ui.fit(time, 72);
-        boolean low = a.getResources().getConfiguration().screenHeightDp < 500;
         root.addView(time, new LinearLayout.LayoutParams(-1, dp(low ? 72 : 140)));
         root.addView(withEmpty(list(adapter), R.string.no_laps), new LinearLayout.LayoutParams(-1, 0, 1));
 
@@ -79,7 +87,7 @@ final class StopwatchScreen extends Screen implements Choreographer.FrameCallbac
 
     @Override void stop() {
         visible = false;
-        Choreographer.getInstance().removeFrameCallback(this);
+        time.removeCallbacks(this);
     }
 
     @Override void refresh() {
@@ -95,14 +103,14 @@ final class StopwatchScreen extends Screen implements Choreographer.FrameCallbac
         boolean used = w.running || base > 0;
         reset.setEnabled(used);
         reset.setAlpha(used ? 1 : 0.4f);
-        Choreographer.getInstance().removeFrameCallback(this);
-        if (visible && w.running) Choreographer.getInstance().postFrameCallback(this);
+        time.removeCallbacks(this);
+        if (visible && w.running) time.postDelayed(this, FRAME);
     }
 
-    @Override public void doFrame(long nanos) {
+    @Override public void run() {
         if (!visible || !Store.get(a).watch.running) return;
         time.setText(Core.stopwatch(base + SystemClock.elapsedRealtime() - since));
-        Choreographer.getInstance().postFrameCallback(this);
+        time.postDelayed(this, FRAME);
     }
 
     private void laps(Store.Watch w) {

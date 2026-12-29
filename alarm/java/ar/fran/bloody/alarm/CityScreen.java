@@ -25,16 +25,24 @@ final class CityScreen extends Screen {
     private final List<String[]> found = new ArrayList<>();
     private String searchable, query = "";
     private EditText input;
+    private TextView none;
 
     CityScreen(MainActivity a) {
         super(a);
-        for (String id : Cities.all()) all.add(new String[]{id, Cities.name(id), Cities.country(id)});
-        Collator order = Collator.getInstance();
-        all.sort((x, y) -> order.compare(x[1], y[1]));
-        StringBuilder s = new StringBuilder();
-        for (String[] c : all) s.append('\n').append(Store.clean(c[1] + " " + c[2] + " " + c[0]));
-        searchable = s.toString();
-        search();
+        // Some 400 names: off the main thread, so the screen opens at once.
+        new Thread(() -> {
+            List<String[]> list = new ArrayList<>();
+            for (String id : Cities.all()) list.add(new String[]{id, Cities.name(id), Cities.country(id)});
+            Collator order = Collator.getInstance();
+            list.sort((x, y) -> order.compare(x[1], y[1]));
+            StringBuilder s = new StringBuilder();
+            for (String[] c : list) s.append('\n').append(Store.clean(c[1] + " " + c[2] + " " + c[0]));
+            a.runOnUiThread(() -> {
+                all.addAll(list);
+                searchable = s.toString();
+                search();
+            });
+        }).start();
     }
 
     @Override View create() {
@@ -68,7 +76,10 @@ final class CityScreen extends Screen {
             }
             a.closePanel();
         });
-        root.addView(withEmpty(list, R.string.no_match), new LinearLayout.LayoutParams(-1, 0, 1));
+        View results = withEmpty(list, R.string.no_match);
+        none = (TextView) list.getEmptyView();
+        if (searchable == null) none.setText("…");
+        root.addView(results, new LinearLayout.LayoutParams(-1, 0, 1));
         return root;
     }
 
@@ -78,6 +89,8 @@ final class CityScreen extends Screen {
     }
 
     private void search() {
+        if (searchable == null) return;
+        if (none != null) none.setText(R.string.no_match);
         found.clear();
         String r = Core.run(Core.SEARCH, query + searchable);
         if (r != null && !r.isEmpty()) {

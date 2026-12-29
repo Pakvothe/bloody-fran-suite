@@ -24,8 +24,12 @@ final class Notes {
         return android.text.format.DateFormat.getTimeFormat(c).format(new Date(instant));
     }
 
+    private static boolean made;
+
     static NotificationManager channels(Context c) {
         NotificationManager m = c.getSystemService(NotificationManager.class);
+        if (made) return m;
+        made = true;
         NotificationChannel ringing = new NotificationChannel(RINGING, c.getString(R.string.channel_ringing),
                 NotificationManager.IMPORTANCE_HIGH);
         // The service plays the sound, so that it can follow the alarm volume and fall back.

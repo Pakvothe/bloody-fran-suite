@@ -47,12 +47,19 @@ final class AlarmsScreen extends Screen {
         adapter.notifyDataSetChanged();
     }
 
+    @Override void minute() {
+        adapter.notifyDataSetChanged();
+    }
+
+    /** Making a time format costs more than using it: one for all rows. */
+    static java.text.DateFormat clock;
+
     static String time(Context c, int minute) {
-        java.util.Calendar at = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC"));
-        at.setTimeInMillis(minute * 60_000L);
-        java.text.DateFormat f = android.text.format.DateFormat.getTimeFormat(c);
-        f.setTimeZone(java.util.TimeZone.getTimeZone("UTC"));
-        return f.format(at.getTime());
+        if (clock == null) {
+            clock = android.text.format.DateFormat.getTimeFormat(c);
+            clock.setTimeZone(java.util.TimeZone.getTimeZone("UTC"));
+        }
+        return clock.format(new java.util.Date(minute * 60_000L));
     }
 
     /** Days of the week starting where the phone's country starts it; 0 is Monday. */

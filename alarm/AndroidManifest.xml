@@ -27,7 +27,8 @@
             android:taskAffinity="" android:launchMode="singleInstance"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden" />
         <activity android:name=".IntentActivity" android:exported="true" android:excludeFromRecents="true"
-            android:taskAffinity="" android:theme="@android:style/Theme.NoDisplay"
+            android:taskAffinity="" android:documentLaunchMode="always"
+            android:theme="@android:style/Theme.NoDisplay"
             android:permission="com.android.alarm.permission.SET_ALARM">
             <intent-filter>
                 <action android:name="android.intent.action.SET_ALARM" />
