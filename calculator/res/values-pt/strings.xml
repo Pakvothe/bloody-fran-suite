@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Bloody Calculator</string>
+    <string name="history">Histórico</string>
+    <string name="history_empty">Ainda não há cálculos</string>
+    <string name="history_clear">Limpar histórico</string>
+    <string name="scientific">Científica</string>
+    <string name="backspace">Apagar um caractere</string>
+    <string name="clear">Limpar tudo</string>
+    <string name="equals">Igual</string>
+    <string name="err_syntax">Confira a conta</string>
+    <string name="err_zero">Não dá para dividir por zero</string>
+    <string name="err_domain">Sem resultado real</string>
+    <string name="err_big">Grande demais</string>
+    <string name="err_core">Algo falhou. Tente de novo</string>
+    <string name="result">Resultado</string>
+</resources>

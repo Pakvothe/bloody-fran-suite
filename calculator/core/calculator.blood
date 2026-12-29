@@ -1,0 +1,469 @@
+/// Expression engine: text in, text out. Sums, products and whole powers are exact decimals (28 digits); scientific
+/// functions use f64. Whatever does not fit a decimal falls back to f64.
+namespace calculator
+
+pub enum Error { Syntax, DivideByZero, Domain, TooBig }
+
+@derive(Copy) pub enum Value { Exact { d: decimal.Decimal }, Approx { f: f64 } }
+
+pub struct Answer { shown: str, precise: str }
+
+priv const MAX_DEPTH: u64 = 64
+priv const SYM_PI: u8 = 1
+priv const SYM_SQRT: u8 = 2
+priv const SYM_CBRT: u8 = 3
+
+@derive(Copy) priv enum Func { Sin, Cos, Tan, Asin, Acos, Atan, Sinh, Cosh, Tanh, Ln, Log, Sqrt, Cbrt, Abs, Exp }
+
+priv struct Parser {
+    pos: u64
+    depth: u64
+    degrees: bool
+    // The last thing read was a plain percentage, as in `200 + 10%`.
+    percent: bool
+}
+
+pub fn Value.to_f64(v: Value) -> f64 {
+    match v { .Exact(d) => d.to_f64(), .Approx(f) => f }
+}
+
+priv fn approx(f: f64) -> Value fails { Error } {
+    if std.f64.is_nan(f) { fail .Domain }
+    if std.f64.is_infinite(f) { fail .TooBig }
+    .Approx(f)
+}
+
+/// Decimals keep 28 places, so a tiny exact result may have lost digits: those are redone in f64.
+priv fn keep(d: decimal.Decimal, f: f64) -> Value fails { Error } {
+    if f != 0.0 && std.f64.abs(f) < 0.0000000001 { return approx(f)? }
+    .Exact(d)
+}
+
+pub fn add(a: Value, b: Value) -> Value fails { Error } {
+    if a is .Exact(x) {
+        if b is .Exact(y) {
+            let r: Option<decimal.Decimal> = try { .Some(x.checked_add(y)?) } catch { _ => .None }
+            if r is .Some(d) {
+                // 1/7×7 - 1 leaves a last-digit remainder.
+                let size: f64 = std.f64.max(std.f64.abs(a.to_f64()), std.f64.abs(b.to_f64()))
+                if std.f64.abs(d.to_f64()) < size * 1e-26 { return .Exact(decimal.Decimal.ZERO) }
+                return .Exact(d)
+            }
+        }
+    }
+    let x: f64 = a.to_f64()
+    let y: f64 = b.to_f64()
+    let r: f64 = x + y
+    // sqrt(2)^2 - 2 is rounding noise, not a result.
+    if std.f64.abs(r) < std.f64.max(std.f64.abs(x), std.f64.abs(y)) * 0.000000000000001 { return .Approx(0.0) }
+    approx(r)?
+}
+
+pub fn negate(a: Value) -> Value {
+    match a { .Exact(d) => .Exact(d.neg()), .Approx(f) => .Approx(0.0 - f) }
+}
+
+pub fn multiply(a: Value, b: Value) -> Value fails { Error } {
+    let f: f64 = a.to_f64() * b.to_f64()
+    if a is .Exact(x) {
+        if b is .Exact(y) {
+            let r: Option<decimal.Decimal> = try { .Some(x.checked_mul(y)?) } catch { _ => .None }
+            if r is .Some(d) { return keep(d, f)? }
+        }
+    }
+    approx(f)?
+}
+
+pub fn divide(a: Value, b: Value) -> Value fails { Error } {
+    let den: f64 = b.to_f64()
+    if den == 0.0 { fail .DivideByZero }
+    let f: f64 = a.to_f64() / den
+    if a is .Exact(x) {
+        if b is .Exact(y) {
+            let r: Option<decimal.Decimal> = try { .Some(x.checked_div(y)?) } catch { _ => .None }
+            if r is .Some(d) { return keep(d, f)? }
+        }
+    }
+    approx(f)?
+}
+
+pub fn power(a: Value, b: Value) -> Value fails { Error } {
+    let x: f64 = a.to_f64()
+    let y: f64 = b.to_f64()
+    if x == 0.0 && y < 0.0 { fail .DivideByZero }
+    if a is .Exact(_) && std.f64.trunc(y) == y && y >= 0.0 && y <= 128.0 {
+        let out: Value = .Exact(decimal.Decimal.ONE)
+        for _ in 0..y.to_u64() { out = multiply(out, a)? }
+        return out
+    }
+    approx(std.f64.pow(x, y))?
+}
+
+pub fn factorial(a: Value) -> Value fails { Error } {
+    let x: f64 = a.to_f64()
+    if x < 0.0 || std.f64.trunc(x) != x { fail .Domain }
+    if x > 170.0 { fail .TooBig }
+    let out: Value = .Exact(decimal.Decimal.ONE)
+    for i in 1..x.to_u64() + 1 { out = multiply(out, .Exact(decimal.Decimal.from_u64(i)))? }
+    out
+}
+
+/// Sine, and cosine through a quarter turn, exact where the angle is a whole number of quarter turns.
+priv fn sine(x: f64, degrees: bool, quarter: bool) -> f64 {
+    if degrees {
+        let turn: f64 = std.f64.rem_euclid(x, 360.0)
+        let at: f64 = if quarter { std.f64.rem_euclid(turn + 90.0, 360.0) } else { turn }
+        if at == 0.0 || at == 180.0 { return 0.0 }
+        if at == 90.0 { return 1.0 }
+        if at == 270.0 { return -1.0 }
+        return std.f64.sin(at * std.f64.PI / 180.0)
+    }
+    let r: f64 = if quarter { std.f64.cos(x) } else { std.f64.sin(x) }
+    if std.f64.abs(x) > 1.0 && std.f64.abs(r) < 0.000000000000001 { 0.0 } else { r }
+}
+
+priv fn apply(f: Func, v: Value, degrees: bool) -> Value fails { Error } {
+    let x: f64 = v.to_f64()
+    let back: f64 = if degrees { 180.0 / std.f64.PI } else { 1.0 }
+    let r: f64 = match f {
+        .Sin => sine(x, degrees, false)
+        .Cos => sine(x, degrees, true)
+        .Tan => {
+            let c: f64 = sine(x, degrees, true)
+            if c == 0.0 { fail .Domain }
+            sine(x, degrees, false) / c
+        }
+        .Asin => {
+            if std.f64.abs(x) > 1.0 { fail .Domain }
+            std.f64.asin(x) * back
+        }
+        .Acos => {
+            if std.f64.abs(x) > 1.0 { fail .Domain }
+            std.f64.acos(x) * back
+        }
+        .Atan => std.f64.atan(x) * back
+        .Sinh => std.f64.sinh(x)
+        .Cosh => std.f64.cosh(x)
+        .Tanh => std.f64.tanh(x)
+        .Ln => {
+            if x <= 0.0 { fail .Domain }
+            std.f64.ln(x)
+        }
+        .Log => {
+            if x <= 0.0 { fail .Domain }
+            std.f64.log10(x)
+        }
+        .Sqrt => {
+            if x < 0.0 { fail .Domain }
+            std.f64.sqrt(x)
+        }
+        .Cbrt => std.f64.cbrt(x)
+        .Abs => {
+            if v is .Exact(d) { return .Exact(d.abs()) }
+            std.f64.abs(x)
+        }
+        .Exp => std.f64.exp(x)
+    }
+    approx(r)?
+}
+
+/// Rewrites the symbols of the keypad as single bytes and drops spaces.
+priv fn normalize(text: str) -> std.bytes.Bytes fails { Error } {
+    let out = std.bytes.Bytes.with_capacity(text.len())
+    for c in text.chars() {
+        if c == 32 || c == 160 { continue }
+        let b: u8 = match c {
+            0xD7 => '*'
+            0xF7 => '/'
+            0x2212 => '-'
+            0x3C0 => SYM_PI
+            0x221A => SYM_SQRT
+            0x221B => SYM_CBRT
+            _ => {
+                if c < 33 || c > 126 { fail .Syntax }
+                c.to_u8()
+            }
+        }
+        out.push_byte(b)
+    }
+    out
+}
+
+priv fn peek(src: [u8], p: Parser) -> u8 {
+    if p.pos < src.len() { src[p.pos] } else { 0 }
+}
+
+priv fn starts(src: [u8], at: u64, word: str) -> bool {
+    if at + word.len() > src.len() { return false }
+    for i in 0..word.len() {
+        if src[at + i] != word.byte(i) { return false }
+    }
+    true
+}
+
+priv fn is_digit(b: u8) -> bool { b >= '0' && b <= '9' }
+
+priv fn number(src: [u8], mut p: Parser) -> Value fails { Error } {
+    let from: u64 = p.pos
+    let digits: u64 = 0
+    let dots: u64 = 0
+    while is_digit(peek(src, p)) || peek(src, p) == '.' {
+        if peek(src, p) == '.' { dots += 1 } else { digits += 1 }
+        p.pos += 1
+    }
+    if digits == 0 || dots > 1 { fail .Syntax }
+    let scientific: bool = false
+    if peek(src, p) == 'E' {
+        scientific = true
+        p.pos += 1
+        if peek(src, p) == '-' || peek(src, p) == '+' { p.pos += 1 }
+        if !is_digit(peek(src, p)) { fail .Syntax }
+        while is_digit(peek(src, p)) { p.pos += 1 }
+    }
+    let text = std.text.from_utf8_slice(src[from..p.pos]) catch { _ => fail .Syntax }
+    if !scientific {
+        let r: Option<decimal.Decimal> = try { .Some(decimal.Decimal.parse(text)?) } catch { _ => .None }
+        if r is .Some(d) { return .Exact(d) }
+    }
+    // f64 parsing wants a digit on both sides of the point.
+    let padded = "0$text".replace(".E", ".0E")
+    if padded.ends_with(".") { padded.push("0") }
+    approx(std.num.parse_f64(padded) catch { _ => fail .Syntax })?
+}
+
+priv fn function(src: [u8], mut p: Parser) -> Option<Func> {
+    // The parenthesis is part of the name, so `e` stays a constant.
+    let names: [(str, Func); 14] = [
+        ("asin(", .Asin), ("acos(", .Acos), ("atan(", .Atan), ("sinh(", .Sinh), ("cosh(", .Cosh), ("tanh(", .Tanh)
+        ("sin(", .Sin), ("cos(", .Cos), ("tan(", .Tan), ("ln(", .Ln), ("log(", .Log), ("sqrt(", .Sqrt)
+        ("abs(", .Abs), ("exp(", .Exp)
+    ]
+    for i in 0..14 {
+        if starts(src, p.pos, names[i].0) {
+            p.pos += names[i].0.len() - 1
+            return .Some(names[i].1)
+        }
+    }
+    .None
+}
+
+priv fn primary(src: [u8], mut p: Parser) -> Value fails { Error } {
+    let b: u8 = peek(src, p)
+    if is_digit(b) || b == '.' { return number(src, mut p)? }
+    if b == '(' {
+        p.pos += 1
+        let v = expression(src, mut p)?
+        // A missing closing parenthesis at the end is fine: `sqrt(9` is 3.
+        if peek(src, p) == ')' { p.pos += 1 } else if p.pos < src.len() { fail .Syntax }
+        p.percent = false
+        return v
+    }
+    if b == SYM_PI {
+        p.pos += 1
+        return .Approx(std.f64.PI)
+    }
+    if b == SYM_SQRT || b == SYM_CBRT {
+        p.pos += 1
+        p.depth += 1
+        if p.depth > MAX_DEPTH { fail .Syntax }
+        let v = primary(src, mut p)?
+        p.depth -= 1
+        return apply(if b == SYM_SQRT { Func.Sqrt } else { Func.Cbrt }, v, p.degrees)?
+    }
+    if function(src, mut p) is .Some(f) {
+        let v = primary(src, mut p)?
+        return apply(f, v, p.degrees)?
+    }
+    if b == 'e' {
+        p.pos += 1
+        return .Approx(std.f64.E)
+    }
+    fail .Syntax
+}
+
+priv fn postfix(src: [u8], mut p: Parser) -> Value fails { Error } {
+    let v = primary(src, mut p)?
+    p.percent = false
+    while true {
+        let b: u8 = peek(src, p)
+        if b == '!' {
+            v = factorial(v)?
+            p.percent = false
+        } else if b == '%' {
+            v = divide(v, .Exact(decimal.Decimal.ONE_HUNDRED))?
+            p.percent = true
+        } else {
+            break
+        }
+        p.pos += 1
+    }
+    v
+}
+
+priv fn raised(src: [u8], mut p: Parser) -> Value fails { Error } {
+    let v = postfix(src, mut p)?
+    if peek(src, p) != '^' { return v }
+    p.pos += 1
+    let n = signed(src, mut p)?
+    p.percent = false
+    power(v, n)?
+}
+
+/// `-2^2` is -4, and `2^-1` is 0.5.
+priv fn signed(src: [u8], mut p: Parser) -> Value fails { Error } {
+    p.depth += 1
+    if p.depth > MAX_DEPTH { fail .Syntax }
+    let b: u8 = peek(src, p)
+    let v: Value = if b == '-' {
+        p.pos += 1
+        negate(signed(src, mut p)?)
+    } else if b == '+' {
+        p.pos += 1
+        signed(src, mut p)?
+    } else {
+        raised(src, mut p)?
+    }
+    p.depth -= 1
+    v
+}
+
+priv fn term(src: [u8], mut p: Parser) -> Value fails { Error } {
+    let v = signed(src, mut p)?
+    while true {
+        let b: u8 = peek(src, p)
+        if b == '*' || b == '/' {
+            p.pos += 1
+            let w = signed(src, mut p)?
+            v = if b == '*' { multiply(v, w)? } else { divide(v, w)? }
+        } else if b == 0 || b == '+' || b == '-' || b == ')' {
+            break
+        } else {
+            // `2π` and `3(4+1)` multiply.
+            let w = raised(src, mut p)?
+            v = multiply(v, w)?
+        }
+        p.percent = false
+    }
+    v
+}
+
+priv fn expression(src: [u8], mut p: Parser) -> Value fails { Error } {
+    p.depth += 1
+    if p.depth > MAX_DEPTH { fail .Syntax }
+    let v = term(src, mut p)?
+    while peek(src, p) == '+' || peek(src, p) == '-' {
+        let minus: bool = peek(src, p) == '-'
+        p.pos += 1
+        let w = term(src, mut p)?
+        // `200 + 10%` is 220.
+        if p.percent { w = multiply(v, w)? }
+        p.percent = false
+        v = add(v, if minus { negate(w) } else { w })?
+    }
+    p.depth -= 1
+    v
+}
+
+/// Writes a number with at most `limit` significant digits; whole exact numbers keep up to 21.
+priv fn format(text: str, exact: bool, limit: u64) -> str {
+    let digits: Vec<u8> = []
+    let negative: bool = false
+    let seen_dot: bool = false
+    // Value = 0.d1d2d3... * 10^point
+    let point: i64 = 0
+    let shift: i64 = 0
+    let i: u64 = 0
+    while i < text.len() {
+        let b: u8 = text.byte(i)
+        if b == '-' { negative = true }
+        if b == '.' { seen_dot = true }
+        if b == 'e' || b == 'E' {
+            let tail: str = text[i + 1..text.len()].clone()
+            shift = std.num.parse_i64(tail.replace("+", "")) ?? 0
+            break
+        }
+        if is_digit(b) {
+            if digits.is_empty() && b == '0' {
+                if seen_dot { point -= 1 }
+            } else {
+                digits.push(b - '0')
+                if !seen_dot { point += 1 }
+            }
+        }
+        i += 1
+    }
+    point += shift
+    while !digits.is_empty() && digits[digits.len() - 1] == 0 { digits.truncate(digits.len() - 1) }
+    let count: i64 = digits.len().to_i64()
+    let whole: bool = exact && point <= 21 && count <= point
+    if !whole && digits.len() > limit {
+        let up: bool = digits[limit] >= 5
+        digits.truncate(limit)
+        let at: u64 = limit
+        while up && at > 0 {
+            at -= 1
+            if digits[at] == 9 {
+                digits[at] = 0
+            } else {
+                digits[at] += 1
+                up = false
+            }
+        }
+        if up {
+            digits.clear()
+            digits.push(1)
+            point += 1
+        }
+        while !digits.is_empty() && digits[digits.len() - 1] == 0 { digits.truncate(digits.len() - 1) }
+    }
+    if digits.is_empty() { return "0" }
+    let out = std.bytes.Bytes.new()
+    if negative { out.push_byte('-') }
+    let n: i64 = digits.len().to_i64()
+    if point > (if whole { 21 } else { 15 }) || point < -8 {
+        out.push_byte('0' + digits[0])
+        if n > 1 { out.push_byte('.') }
+        for k in 1..digits.len() { out.push_byte('0' + digits[k]) }
+        out.push_byte('E')
+        out.push_i64(point - 1)
+    } else {
+        if point <= 0 {
+            out.push_str("0.")
+            for _ in 0..(0 - point).to_u64() { out.push_byte('0') }
+        }
+        for k in 0..digits.len() {
+            if k > 0 && k.to_i64() == point { out.push_byte('.') }
+            out.push_byte('0' + digits[k])
+        }
+        for _ in 0..std.num.max(point - n, 0).to_u64() { out.push_byte('0') }
+    }
+    out.to_str() catch { _ => "0" }
+}
+
+/// Evaluates one line. `precise` carries every digit, to keep calculating from a rounded answer.
+pub fn evaluate(text: str, degrees: bool) -> Answer fails { Error } {
+    let src = normalize(text)?
+    if src.is_empty() { fail .Syntax }
+    let p = Parser { pos: 0, depth: 0, degrees, percent: false }
+    let v = expression(src.view_of(), mut p)?
+    if p.pos < src.len() { fail .Syntax }
+    let raw: str = match v { .Exact(d) => d.to_str(), .Approx(f) => "$f" }
+    let exact: bool = v is .Exact(_)
+    Answer { shown: format(raw, exact, 15), precise: format(raw, exact, 28) }
+}
+
+/// The only door from Java. op 0: radians, op 1: degrees. Answers `shown\nprecise`, or a negative error code.
+@export("bloody_call")
+pub fn bloody_call(op: u32, input: [u8], mut output: [u8]) -> i32 {
+    let text = std.text.from_utf8_slice(input) catch { _ => return -1 }
+    let a = evaluate(text, op == 1) catch {
+        Error.Syntax => return -1
+        Error.DivideByZero => return -2
+        Error.Domain => return -3
+        Error.TooBig => return -4
+    }
+    let all = "${a.shown}\n${a.precise}"
+    if all.len() > output.len() { return -5 }
+    for i in 0..all.len() { output[i] = all.byte(i) }
+    all.len().to_i32()
+}

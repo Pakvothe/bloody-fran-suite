@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ok">OK</string>
+    <string name="cancel">Cancelar</string>
+    <string name="delete">Excluir</string>
+    <string name="copied">Copiado</string>
+    <string name="share">Compartilhar</string>
+    <string name="search">Buscar</string>
+    <string name="settings">Configurações</string>
+</resources>

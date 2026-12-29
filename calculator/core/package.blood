@@ -1,0 +1,7 @@
+Package {
+    name: "calculator"
+    toolchain: "0.0.26"
+    caps: []
+    ffi: Ffi { symbols: ["bloody_call"] }
+    deps: [Dep { name: "decimal", source: .Blood, caps: [] }]
+}

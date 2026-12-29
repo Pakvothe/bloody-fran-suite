@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Bloody Calculator</string>
+    <string name="history">History</string>
+    <string name="history_empty">Nothing here yet</string>
+    <string name="history_clear">Clear history</string>
+    <string name="scientific">Scientific</string>
+    <string name="backspace">Backspace</string>
+    <string name="clear">Clear</string>
+    <string name="equals">Equals</string>
+    <string name="err_syntax">Check the expression</string>
+    <string name="err_zero">Can\'t divide by zero</string>
+    <string name="err_domain">No real result</string>
+    <string name="err_big">Too large</string>
+    <string name="err_core">Something failed. Try again</string>
+    <string name="result">Result</string>
+</resources>

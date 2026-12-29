@@ -1,0 +1,5 @@
+.cache/
+out/
+.blood/
+*.jks
+*.apk
