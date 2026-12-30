@@ -116,16 +116,22 @@ final class Library {
         });
     }
 
+    /** The library is another one and nobody was told yet: a second reading in a row finds nothing new. */
+    private static boolean untold;
+
     private static void done(Context c, Library l) {
         loading = false;
-        boolean other = current == null || l != null && (!current.read || l.signature != current.signature);
-        if (other) current = l != null ? l : new Library();
+        if (current == null || l != null && (!current.read || l.signature != current.signature)) {
+            current = l != null ? l : new Library();
+            untold = true;
+        }
         // Something changed while it was being read.
         if (stale) {
             with(c, null);
             return;
         }
-        if (other) {
+        if (untold) {
+            untold = false;
             Player.libraryChanged(c, current, l != null);
             for (Runnable r : new ArrayList<>(listeners)) r.run();
         }
