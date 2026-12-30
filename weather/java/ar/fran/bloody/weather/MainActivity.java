@@ -982,7 +982,8 @@ public final class MainActivity extends BloodyActivity {
 
     private void findMe() {
         if (!locator.available()) {
-            locationFailed(R.string.location_off);
+            // Switched off, or a phone that cannot tell an approximate position.
+            locationFailed(locator.off() ? R.string.location_off : R.string.location_unknown);
             return;
         }
         boolean[] answered = {false};

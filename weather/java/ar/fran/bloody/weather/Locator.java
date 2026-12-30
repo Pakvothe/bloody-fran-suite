@@ -39,6 +39,10 @@ final class Locator {
         return !providers().isEmpty();
     }
 
+    boolean off() {
+        return manager != null && Build.VERSION.SDK_INT >= 28 && !manager.isLocationEnabled();
+    }
+
     private List<String> providers() {
         List<String> out = new ArrayList<>();
         if (manager == null) return out;
