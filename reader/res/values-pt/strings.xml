@@ -97,4 +97,7 @@
     </plurals>
     <string name="collection_undo_question">Desfazer esta coleção?</string>
     <string name="collection_undo_detail">Os livros ficam na biblioteca, com seu lugar em cada um.</string>
+    <string name="reading_way">Sentido da leitura</string>
+    <string name="sideways">Horizontal</string>
+    <string name="downwards">Vertical</string>
 </resources>

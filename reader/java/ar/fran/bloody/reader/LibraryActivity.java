@@ -57,9 +57,8 @@ public final class LibraryActivity extends BloodyActivity {
 
     private final Handler main = new Handler(Looper.getMainLooper());
     private final ExecutorService pictures = Executors.newSingleThreadExecutor();
-    private final LruCache<String, Bitmap> covers = new LruCache<String, Bitmap>(3 << 20) {
-        @Override protected int sizeOf(String key, Bitmap b) { return b.getAllocationByteCount(); }
-    };
+    /** Counted in covers, and always more than the screen shows: otherwise they push each other out and load for ever. */
+    private final LruCache<String, Bitmap> covers = new LruCache<>(24);
     private final Set<String> loading = new HashSet<>();
 
     private Store store;
@@ -105,6 +104,7 @@ public final class LibraryActivity extends BloodyActivity {
                 int width = MeasureSpec.getSize(w), most = Ui.dp(getContext(), 960);
                 int inner = Math.min(width, most);
                 int fit = Math.max(2, Math.min(7, (inner - Ui.dp(getContext(), 20)) / Ui.dp(getContext(), 112)));
+                covers.resize((fit + 1) * (MeasureSpec.getSize(h) / Ui.dp(getContext(), 160) + 2));
                 if (fit != columns) {
                     columns = fit;
                     arrange();
@@ -263,7 +263,6 @@ public final class LibraryActivity extends BloodyActivity {
         if (last != null) rows.add(new Row(Row.HEAD, null, Collections.singletonList(last)));
         for (Map.Entry<String, List<Store.Book>> e : collections.entrySet()) {
             rows.add(new Row(Row.COLLECTION, e.getKey(), e.getValue()));
-            rows.add(new Row(Row.SHELF, null, inSight(e.getValue())));
         }
         List<Store.Book> loose = loose();
         loose.remove(last);
@@ -277,7 +276,10 @@ public final class LibraryActivity extends BloodyActivity {
         }
     }
 
-    /** As many of a collection as fit in one row: from the one being read, or from the first. */
+    /** Closer together than loose books: they are one thing. */
+    private int standing() { return columns + 1; }
+
+    /** As many of a collection as fit on its shelf: from the one being read, or from the first. */
     private List<Store.Book> inSight(List<Store.Book> all) {
         int at = 0;
         long latest = 0;
@@ -287,8 +289,8 @@ public final class LibraryActivity extends BloodyActivity {
                 at = i;
             }
         }
-        at = Math.max(0, Math.min(at, all.size() - columns));
-        return all.subList(at, Math.min(all.size(), at + columns));
+        at = Math.max(0, Math.min(at, all.size() - standing()));
+        return all.subList(at, Math.min(all.size(), at + standing()));
     }
 
     private void enter(String name) {
@@ -497,7 +499,9 @@ public final class LibraryActivity extends BloodyActivity {
         if (ready != null || !loading.add(b.id)) return ready;
         String path = Importer.cover(this, b.id).getPath();
         pictures.execute(() -> {
-            Bitmap image = BitmapFactory.decodeFile(path);
+            BitmapFactory.Options half = new BitmapFactory.Options();
+            half.inPreferredConfig = Bitmap.Config.RGB_565;
+            Bitmap image = BitmapFactory.decodeFile(path, half);
             main.post(() -> {
                 // A book with no cover stays in the set and is not looked for again.
                 if (image == null || isDestroyed()) return;
@@ -527,11 +531,15 @@ public final class LibraryActivity extends BloodyActivity {
         private final Path round = new Path();
         private final RectF box = new RectF(), source = new RectF();
         private Store.Book book;
+        private final int radius;
         private boolean bar = true, picked;
         private StaticLayout title;
 
-        Cover(Context c) {
+        Cover(Context c) { this(c, 10); }
+
+        Cover(Context c, int radius) {
             super(c);
+            this.radius = radius;
             words.setTypeface(android.graphics.Typeface.create(android.graphics.Typeface.SERIF, android.graphics.Typeface.BOLD));
             words.setTextSize(Ui.dp(c, 15));
             setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
@@ -548,7 +556,7 @@ public final class LibraryActivity extends BloodyActivity {
         @Override protected void onDraw(Canvas canvas) {
             if (book == null) return;
             int w = getWidth(), h = getHeight();
-            float r = Ui.dp(getContext(), 10);
+            float r = Ui.dp(getContext(), radius);
             box.set(0, 0, w, h);
             round.rewind();
             round.addRoundRect(box, r, r, Path.Direction.CW);
@@ -697,19 +705,66 @@ public final class LibraryActivity extends BloodyActivity {
         }
     }
 
-    /** The name of a collection over its shelf; opens it whole. */
-    private View heading(Row r) {
-        LinearLayout v = Ui.row(this, 0, r.name, getResources().getQuantityString(R.plurals.books, r.books.size(), r.books.size()),
-                x -> enter(r.name));
-        v.setPadding(Ui.dp(this, 6), Ui.dp(this, 8), Ui.dp(this, 6), Ui.dp(this, 4));
-        TextView name = (TextView) ((ViewGroup) v.getChildAt(0)).getChildAt(0);
-        name.setTypeface(Ui.strong(this));
-        name.setMaxLines(2);
-        name.setEllipsize(TextUtils.TruncateAt.END);
-        android.widget.ImageView next = new android.widget.ImageView(this);
-        next.setImageDrawable(Ui.icon(this, R.drawable.b_next, R.color.text_dim, 24));
-        v.addView(next);
-        return v;
+    /** A collection: its name, and its books standing side by side on a board. The name opens it whole. */
+    private final class Case extends FrameLayout {
+        private final TextView name, count;
+        private final LinearLayout head, books;
+
+        Case(Context c, int n) {
+            super(c);
+            setPadding(Ui.dp(c, 6), Ui.dp(c, 4), Ui.dp(c, 6), Ui.dp(c, 8));
+            LinearLayout card = new LinearLayout(c);
+            card.setOrientation(LinearLayout.VERTICAL);
+            card.setBackground(Ui.tile(c));
+            card.setClipToOutline(true);
+            head = Ui.row(c, 0, "", "-", v -> {});
+            ViewGroup texts = (ViewGroup) head.getChildAt(0);
+            name = (TextView) texts.getChildAt(0);
+            name.setTypeface(Ui.strong(c));
+            name.setMaxLines(2);
+            name.setEllipsize(TextUtils.TruncateAt.END);
+            count = (TextView) texts.getChildAt(1);
+            android.widget.ImageView next = new android.widget.ImageView(c);
+            next.setImageDrawable(Ui.icon(c, R.drawable.b_next, R.color.text_dim, 24));
+            head.addView(next);
+            card.addView(head);
+            books = new LinearLayout(c);
+            books.setPadding(Ui.dp(c, 12), Ui.dp(c, 4), Ui.dp(c, 12), 0);
+            for (int i = 0; i < n; i++) {
+                Portrait book = new Portrait(c, new Cover(c, 4));
+                book.setFocusable(true);
+                LinearLayout.LayoutParams l = new LinearLayout.LayoutParams(0, -2, 1);
+                l.setMargins(Ui.dp(c, 3), 0, Ui.dp(c, 3), 0);
+                books.addView(book, l);
+            }
+            card.addView(books);
+            View board = new View(c);
+            board.setBackgroundColor(c.getColor(R.color.hairline));
+            card.addView(board, new LinearLayout.LayoutParams(-1, Ui.dp(c, 10)));
+            addView(card);
+        }
+
+        void show(Row r) {
+            name.setText(r.name);
+            count.setText(getResources().getQuantityString(R.plurals.books, r.books.size(), r.books.size()));
+            head.setOnClickListener(v -> enter(r.name));
+            List<Store.Book> seen = inSight(r.books);
+            for (int i = 0; i < books.getChildCount(); i++) {
+                View book = books.getChildAt(i);
+                Store.Book b = i < seen.size() ? seen.get(i) : null;
+                book.setVisibility(b == null ? INVISIBLE : VISIBLE);
+                if (b == null) continue;
+                ((Cover) ((Portrait) book).getChildAt(0)).show(b, true);
+                book.setContentDescription(b.title + ", " + b.author + ", " + Reading.percentText(b.progress));
+                book.setOnClickListener(v -> read(b));
+                book.setOnLongClickListener(v -> {
+                    menu(b);
+                    return true;
+                });
+            }
+        }
+
+        int size() { return books.getChildCount(); }
     }
 
     private View label(Row r) {
@@ -718,14 +773,10 @@ public final class LibraryActivity extends BloodyActivity {
         return t;
     }
 
-    /** A row of books standing on a board. */
+    /** A row of books. */
     private final class Shelf extends LinearLayout {
-        private final Paint wood = new Paint(Paint.ANTI_ALIAS_FLAG);
-
         Shelf(Context c, int n) {
             super(c);
-            setWillNotDraw(false);
-            wood.setColor(getColor(R.color.hairline));
             setBaselineAligned(false);
             for (int i = 0; i < n; i++) {
                 LinearLayout tile = new LinearLayout(c);
@@ -736,17 +787,12 @@ public final class LibraryActivity extends BloodyActivity {
                 TextView name = Ui.text(c, "", 14, R.color.text);
                 name.setMaxLines(2);
                 name.setEllipsize(TextUtils.TruncateAt.END);
-                name.setPadding(0, Ui.dp(c, 14), 0, 0);
+                name.setPadding(0, Ui.dp(c, 8), 0, 0);
                 name.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
                 tile.addView(name);
                 tile.setFocusable(true);
                 addView(tile, new LayoutParams(0, -2, 1));
             }
-        }
-
-        @Override protected void onDraw(Canvas canvas) {
-            float y = ((ViewGroup) getChildAt(0)).getChildAt(0).getBottom(), r = Ui.dp(getContext(), 2);
-            canvas.drawRoundRect(0, y, getWidth(), y + Ui.dp(getContext(), 6), r, r, wood);
         }
 
         void show(List<Store.Book> books) {
@@ -795,7 +841,11 @@ public final class LibraryActivity extends BloodyActivity {
 
         @Override public View getView(int i, View old, ViewGroup parent) {
             Row r = rows.get(i);
-            if (r.type == Row.COLLECTION) return heading(r);
+            if (r.type == Row.COLLECTION) {
+                Case shelf = old instanceof Case && ((Case) old).size() == standing() ? (Case) old : new Case(LibraryActivity.this, standing());
+                shelf.show(r);
+                return shelf;
+            }
             if (r.type == Row.LABEL) return label(r);
             if (r.type == Row.HEAD) {
                 Head head = old instanceof Head ? (Head) old : new Head(LibraryActivity.this);

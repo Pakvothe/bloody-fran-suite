@@ -38,6 +38,9 @@ final class Pages {
         int width, height, density1;
         float textPx, spacing;
         boolean justify, sans;
+        /** In one strip: {@code wide} is what a picture may take, past the margins of the text. */
+        boolean flow;
+        int wide;
     }
 
     /** A block ready to draw. */
@@ -47,6 +50,10 @@ final class Pages {
         /** A picture alone on its lines, with no layout. */
         Chapter.Picture picture;
         int x, width, height, before, after;
+        /** The size of the picture in its file. */
+        int[] source;
+        /** A picture from side to side: it touches the ones next to it. */
+        boolean bleed;
 
         int lines() { return layout == null ? 1 : layout.getLineCount(); }
         int top(int line) { return layout == null ? 0 : layout.getLineTop(line); }
@@ -151,10 +158,22 @@ final class Pages {
             int[] size = p == null ? null : sizes.of(p.path);
             if (size != null) {
                 it.picture = p;
+                it.source = size;
+                if (setup.flow) {
+                    float full = Math.min(setup.wide, size[0] * Math.min(2f, setup.density1 / 100f));
+                    if (full > it.width) {
+                        it.bleed = true;
+                        it.width = Math.round(full);
+                        it.x = (width - it.width) / 2;
+                        it.height = Math.max(1, Math.round(full * size[1] / size[0]));
+                        it.before = it.after = 0;
+                        return it;
+                    }
+                }
                 // Pixels of a picture are taken as dp, never blown up past twice that.
                 float w = Math.min(it.width, size[0] * Math.min(2f, setup.density1 / 100f));
                 float h = w * size[1] / size[0];
-                if (h > setup.height) {
+                if (h > setup.height && !setup.flow) {
                     w *= setup.height / h;
                     h = setup.height;
                 }
@@ -318,6 +337,80 @@ final class Pages {
             if (page + 1 < count && i == item[page + 1]) break;
         }
     }
+
+    // In one strip: the same pages, one under the other.
+
+    private float[] tops;
+
+    /** Where each page starts from the top of the window, and at the end how tall it all is. */
+    private float[] tops() {
+        if (tops != null) return tops;
+        float[] all = new float[count + 1];
+        for (int p = 0; p < count; p++) {
+            float[] end = {0};
+            visit(p, (it, first, last, y) -> end[0] = y + it.bottom(last - 1) - it.top(first));
+            if (p + 1 < count && line[p + 1] == 0 && item[p + 1] > 0) {
+                end[0] += Math.max(items[item[p + 1] - 1].after, items[item[p + 1]].before);
+            }
+            all[p + 1] = all[p] + end[0];
+        }
+        return tops = all;
+    }
+
+    float top(int page) { return tops()[page]; }
+
+    float total() { return tops()[count]; }
+
+    int pageAt(float y) {
+        float[] t = tops();
+        int low = 0, high = count - 1;
+        while (low < high) {
+            int mid = (low + high + 1) / 2;
+            if (t[mid] <= y) low = mid;
+            else high = mid - 1;
+        }
+        return low;
+    }
+
+    /** The position at a height of the strip and, in a picture, how far into it. */
+    double[] locate(float y) {
+        int page = pageAt(y);
+        // Half a pixel, so that the start of a line is not the end of the one before.
+        float rel = y - top(page) + 0.5f;
+        double[] found = {start(page), 0};
+        boolean[] done = {false};
+        visit(page, (it, first, last, top) -> {
+            if (done[0]) return;
+            int height = it.bottom(last - 1) - it.top(first);
+            done[0] = rel < top + height;
+            if (it.layout == null) {
+                found[0] = it.block.from;
+                found[1] = Math.max(0, Math.min(1, (y - top(page) - top) / Math.max(1, height)));
+            } else {
+                int n = it.layout.getLineForVertical((int) (rel - top) + it.top(first));
+                found[0] = it.start(Math.max(first, Math.min(last - 1, n)));
+                found[1] = 0;
+            }
+        });
+        return found;
+    }
+
+    float yOf(int position, float inside) {
+        int page = pageOf(position);
+        float[] found = {0};
+        visit(page, (it, first, last, top) -> {
+            if (it.block.from > position) return;
+            if (it.layout == null) {
+                found[0] = top + inside * it.height;
+            } else {
+                int n = it.layout.getLineForOffset(Math.min(position - it.block.from, it.layout.getText().length()));
+                found[0] = top + it.top(Math.max(first, Math.min(last - 1, n))) - it.top(first);
+            }
+        });
+        return top(page) + found[0];
+    }
+
+    boolean bleeds(boolean atEnd) { return items.length > 0 && items[atEnd ? items.length - 1 : 0].bleed; }
 
     /** The visible text of a page, for TalkBack and copying nothing else. */
     String text(int page) {

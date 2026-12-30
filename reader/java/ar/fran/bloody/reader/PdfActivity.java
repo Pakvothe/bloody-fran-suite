@@ -68,20 +68,36 @@ public final class PdfActivity extends Reading {
     private List<RectF> found;
     private int foundPage = -1;
 
+    /** Read downwards: how far into {@link #number} is the top of the screen, from 0 to 1. */
+    private double inside;
+    /** Height over width of the pages near this one, as they are learnt. */
+    private final android.util.SparseArray<Float> shapes = new android.util.SparseArray<>();
+    private final android.util.SparseIntArray points = new android.util.SparseIntArray();
+    private final java.util.Set<Integer> broken = new java.util.HashSet<>();
+    private boolean measuring;
+    /** The pages drawn in slices of half a screen; what is in sight and a little more. */
+    private LruCache<Long, Bitmap> slices;
+    private final java.util.LinkedHashSet<Long> asked = new java.util.LinkedHashSet<>();
+
     @Override protected void onCreate(Bundle state) {
-        if (state != null) restored = state.getInt("page", -1);
+        if (state != null) {
+            restored = state.getInt("page", -1);
+            inside = state.getDouble("inside");
+        }
         super.onCreate(state);
     }
 
     @Override protected void onSaveInstanceState(Bundle out) {
         super.onSaveInstanceState(out);
         out.putInt("page", number);
+        out.putDouble("inside", inside);
     }
 
     @Override View createContent(Context c) { return view = new PdfView(c); }
 
     @Override void opened() {
         number = restored >= 0 ? restored : book.offset;
+        if (restored < 0) inside = book.inside;
         // Never more than the page in sight and one beside it.
         boolean low = getSystemService(android.app.ActivityManager.class).isLowRamDevice();
         drawn = new LruCache<>(low ? 1 : 2);
@@ -171,8 +187,172 @@ public final class PdfActivity extends Reading {
         if (count == 0) return;
         int w = contentWidth(), h = contentHeight();
         if (w <= 0 || h <= 0) return;
-        render(number, w, h, true);
+        if (flow()) {
+            int bytes = Math.max(4 << 20, (int) Math.min(Integer.MAX_VALUE / 2, w * (long) sight() * 11));
+            if (slices == null) slices = new LruCache<Long, Bitmap>(bytes) {
+                @Override protected int sizeOf(Long key, Bitmap b) { return b.getAllocationByteCount(); }
+            };
+            else slices.resize(bytes);
+            hideMessage();
+            view.failed = false;
+            measure();
+            scroll(0, 0);
+        } else {
+            render(number, w, h, true);
+        }
         place();
+    }
+
+    // The strip
+
+    @Override void flowChanged() {
+        dropSharp();
+        drawn.evictAll();
+        dropSlices();
+        zoom = 1;
+        panX = panY = 0;
+        inside = 0;
+        show();
+    }
+
+    private void dropSlices() {
+        if (slices != null) slices.evictAll();
+        synchronized (asked) { asked.clear(); }
+    }
+
+    /** The height of a page on the screen; negative while it is not known. */
+    private float tall(int index) {
+        Float shape = index < 0 || index >= count ? null : shapes.get(index);
+        return shape == null ? -1 : Math.max(1, contentWidth() * zoom * shape);
+    }
+
+    private float pointsWide(int index) { return points.get(index, 1); }
+
+    /** Learns the shape of the pages around, which costs much less than drawing them. */
+    private void measure() {
+        int low = Math.max(0, number - 8), high = Math.min(count - 1, number + 12), missing = -1;
+        for (int i = number; i <= high && missing < 0; i++) if (shapes.get(i) == null) missing = i;
+        for (int i = number; i >= low && missing < 0; i--) if (shapes.get(i) == null) missing = i;
+        if (missing < 0 || measuring || worker.isShutdown()) return;
+        int index = missing;
+        measuring = true;
+        worker.execute(() -> {
+            float shape = 0;
+            int[] wide = {1};
+            boolean open = renderer != null;
+            if (open) {
+                prefs.rendering(book.id);
+                try (PdfRenderer.Page page = renderer.openPage(index)) {
+                    wide[0] = Math.max(1, page.getWidth());
+                    shape = Math.max(1, page.getHeight()) / (float) wide[0];
+                } catch (RuntimeException badPage) {
+                    // Only this page fails.
+                } finally {
+                    prefs.rendered();
+                }
+            }
+            float found = shape;
+            main.post(() -> {
+                measuring = false;
+                if (isDestroyed() || !open) return;
+                if (found == 0) broken.add(index);
+                points.put(index, wide[0]);
+                shapes.put(index, found == 0 ? 0.5f : found);
+                if (flow()) scroll(0, 0);
+            });
+        });
+    }
+
+    @Override void scroll(float dx, float dy) {
+        if (count == 0 || !flow() || tall(number) < 0) return;
+        float w = contentWidth() * zoom;
+        panX = Math.max(Math.min(0, contentWidth() - w), Math.min(0, panX - dx));
+        int was = number;
+        double at = inside * tall(number);
+        // How much there is below, as far as it is known.
+        double below = tall(number) - at;
+        int last = number;
+        while (below < sight() + Math.max(0, dy) && tall(last + 1) > 0) below += tall(++last);
+        double room = below - sight();
+        at += last == count - 1 ? Math.min(dy, room) : Math.min(dy, Math.max(0, room));
+        while (at >= tall(number) && tall(number + 1) > 0) {
+            at -= tall(number);
+            number++;
+        }
+        while (at < 0 && tall(number - 1) > 0) {
+            number--;
+            at += tall(number);
+        }
+        inside = Math.max(0, at) / tall(number);
+        if (number != was) {
+            marked = false;
+            markId = -1;
+        }
+        measure();
+        view.invalidate();
+    }
+
+    @Override boolean edge(float direction) {
+        if (count == 0) return true;
+        if (direction < 0) return number == 0 && inside <= 0;
+        double below = (1 - inside) * tall(number);
+        for (int i = number + 1; i < count && below <= sight() + 1; i++) {
+            if (tall(i) < 0) return false;
+            below += tall(i);
+        }
+        return below <= sight() + 1;
+    }
+
+    @Override void settled() { place(); }
+
+    /** Rows of a slice, on a page as wide as the screen. */
+    private int sliceHeight() { return Math.max(256, sight() / 2); }
+
+    private Bitmap slice(int index, int part) {
+        long key = index * 100_000L + part;
+        Bitmap ready = slices.get(key);
+        if (ready != null) return ready;
+        synchronized (asked) {
+            if (!asked.add(key)) return null;
+            // A fast slide leaves many behind: the oldest are forgotten.
+            if (asked.size() > 10) asked.remove(asked.iterator().next());
+        }
+        int w = contentWidth(), rows = sliceHeight(), g = generation;
+        float scale = Math.min(1, MAX_SIDE / (float) w);
+        int height = Math.min(rows, Math.max(1, Math.round(w * shapes.get(index)) - part * rows));
+        if (worker.isShutdown()) return null;
+        worker.execute(() -> {
+            synchronized (asked) { if (!asked.contains(key)) return; }
+            Bitmap image = null;
+            boolean open = g == generation && renderer != null;
+            if (open) {
+                prefs.rendering(book.id);
+                try (PdfRenderer.Page page = renderer.openPage(index)) {
+                    image = Bitmap.createBitmap(Math.max(1, Math.round(w * scale)), Math.max(1, Math.round(height * scale)), Bitmap.Config.ARGB_8888);
+                    image.eraseColor(Color.WHITE);
+                    Matrix m = new Matrix();
+                    float k = w * scale / Math.max(1, page.getWidth());
+                    m.setScale(k, k);
+                    m.postTranslate(0, -part * rows * scale);
+                    page.render(image, null, m, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY);
+                } catch (RuntimeException | OutOfMemoryError bad) {
+                    image = null;
+                } finally {
+                    prefs.rendered();
+                }
+            }
+            Bitmap result = image;
+            main.post(() -> {
+                if (isDestroyed()) return;
+                // One that cannot be drawn stays asked for, and is not tried at every frame.
+                if (result == null && open) return;
+                synchronized (asked) { asked.remove(key); }
+                if (g != generation || result == null || slices == null) return;
+                slices.put(key, result);
+                view.invalidate();
+            });
+        });
+        return null;
     }
 
     private void render(int index, int w, int h, boolean wanted) {
@@ -296,11 +476,11 @@ public final class PdfActivity extends Reading {
     // Moving
 
     private void place() {
-        float f = progress();
+        float f = progress(), deep = flow() ? (float) inside : 0;
         Store.Book b = book;
         int index = number;
         store.run(() -> {
-            store.savePlace(b.id, "", index, "", f);
+            store.savePlace(b.id, "", index, "", f, deep);
             long mark = store.markBetween(b.id, "", index, index + 1);
             main.post(() -> {
                 if (isDestroyed() || number != index) return;
@@ -316,6 +496,17 @@ public final class PdfActivity extends Reading {
     private void go(int index) {
         if (count == 0) return;
         int next = Math.max(0, Math.min(count - 1, index));
+        if (flow()) {
+            number = next;
+            inside = 0;
+            marked = false;
+            markId = -1;
+            measure();
+            scroll(0, 0);
+            view.turned();
+            place();
+            return;
+        }
         if (next == number) return;
         number = next;
         dropSharp();
@@ -328,9 +519,15 @@ public final class PdfActivity extends Reading {
         place();
     }
 
-    @Override void turn(int direction) { go(number + direction); }
+    @Override void turn(int direction) {
+        if (flow()) glide(direction);
+        else go(number + direction);
+    }
 
-    @Override float progress() { return count == 0 ? book == null ? 0 : book.progress : (number + 1f) / count; }
+    @Override float progress() {
+        if (count > 0 && flow()) return tall(number) > 0 && edge(1) ? 1 : (float) ((number + inside) / count);
+        return count == 0 ? book == null ? 0 : book.progress : (number + 1f) / count;
+    }
 
     @Override void jumpTo(float fraction) { go(Math.round(fraction * count) - 1); }
 
@@ -410,6 +607,7 @@ public final class PdfActivity extends Reading {
     @Override void openSettings() {
         if (book == null) return;
         Sheet s = new Sheet(this, getString(R.string.reading_settings));
+        flowSetting(s);
         s.view(label(R.string.night_pdf));
         s.view(Ui.segments(this, new CharSequence[] {getString(R.string.on), getString(R.string.off)}, book.night ? 0 : 1, i -> {
             book.night = i == 0;
@@ -438,6 +636,11 @@ public final class PdfActivity extends Reading {
         foundPage = h.unit;
         go(h.unit);
         view.invalidate();
+        // The match a little under the top; its page may be much taller than the screen.
+        if (flow() && tall(h.unit) > 0 && h.boxes != null && !h.boxes.isEmpty()) {
+            scroll(0, Math.max(0, h.boxes.get(0).top / pointsWide(h.unit) * contentWidth() * zoom - sight() / 4f));
+            place();
+        }
     }
 
     /** Android 15: passwords and search. Apart so that older phones never see these classes. */
@@ -494,6 +697,7 @@ public final class PdfActivity extends Reading {
                 return true;
             case MotionEvent.ACTION_MOVE: {
                 if (pinched) return true;
+                if (flow()) return false;
                 Drawn d = drawn.get(number);
                 if (d == null) return false;
                 float dx = e.getX() - lastX, dy = e.getY() - lastY;
@@ -518,7 +722,7 @@ public final class PdfActivity extends Reading {
             case MotionEvent.ACTION_UP:
             case MotionEvent.ACTION_CANCEL:
                 if (panning || pinched) {
-                    sharpen();
+                    if (!flow()) sharpen();
                     return true;
                 }
                 return false;
@@ -528,6 +732,16 @@ public final class PdfActivity extends Reading {
     }
 
     private void zoomTo(float to, float focusX, float focusY) {
+        if (flow()) {
+            if (tall(number) < 0) return;
+            // The slices are not drawn again: past this they would only be blurred.
+            to = Math.max(1, Math.min(3, to));
+            float k = to / zoom;
+            zoom = to;
+            panX = focusX - (focusX - panX) * k;
+            scroll(0, focusY * k - focusY);
+            return;
+        }
         Drawn d = drawn.get(number);
         if (d == null) return;
         to = Math.max(1, Math.min(MAX_ZOOM, to));
@@ -544,7 +758,7 @@ public final class PdfActivity extends Reading {
 
     /** A double tap in the middle zooms, so a single one there waits a moment; the sides turn at once. */
     @Override void tap(float x, float y, int width) {
-        boolean middle = x >= width / 3f && x <= width * 2 / 3f;
+        boolean middle = flow() || x >= width / 3f && x <= width * 2 / 3f;
         if (!middle || overlayOpen() || barsShown()) {
             super.tap(x, y, width);
             return;
@@ -554,7 +768,7 @@ public final class PdfActivity extends Reading {
         if (now - lastTap < ViewConfiguration.getDoubleTapTimeout()) {
             lastTap = 0;
             zoomTo(zoom > 1.01f ? 1 : 2.5f, x - view.getPaddingLeft(), y - view.getPaddingTop());
-            sharpen();
+            if (!flow()) sharpen();
         } else {
             lastTap = now;
             main.postDelayed(showControls, ViewConfiguration.getDoubleTapTimeout());
@@ -577,6 +791,7 @@ public final class PdfActivity extends Reading {
         if (count > 0) {
             dropSharp();
             drawn.evictAll();
+            dropSlices();
             worker.execute(this::close);
         }
     }
@@ -585,6 +800,7 @@ public final class PdfActivity extends Reading {
         super.onTrimMemory(level);
         if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW && drawn != null) {
             sharp = null;
+            if (slices != null) slices.trimToSize(slices.maxSize() / 2);
             Drawn current = drawn.get(number);
             drawn.evictAll();
             if (current != null) drawn.put(number, current);
@@ -622,15 +838,74 @@ public final class PdfActivity extends Reading {
             post(() -> {
                 dropSharp();
                 drawn.evictAll();
+                dropSlices();
                 zoom = 1;
                 panX = panY = 0;
                 PdfActivity.this.show();
             });
         }
 
+        @Override public void computeScroll() { frame(); }
+
+        private void strip(Canvas canvas, boolean night) {
+            float w = contentWidth() * zoom, y = (float) (-inside * tall(number)), bottom = sight(), k = w / contentWidth();
+            canvas.save();
+            canvas.translate(getPaddingLeft(), getPaddingTop());
+            canvas.clipRect(0, 0, contentWidth(), bottom);
+            // Half a screen more than what is in sight is asked for.
+            for (int i = number; i < count && tall(i) > 0 && y < bottom * 1.5f; i++) {
+                float h = tall(i), step = sliceHeight() * k;
+                if (broken.contains(i)) {
+                    unreadable(canvas, y + h / 2);
+                } else {
+                    paint.setColorFilter(night ? inverted : null);
+                    for (int part = Math.max(0, (int) (-y / step)); part * step < h && y + part * step < bottom * 1.5f; part++) {
+                        Bitmap image = slice(i, part);
+                        if (image == null || y + part * step >= bottom) continue;
+                        // Whole pixels: no line shows between two slices.
+                        box.set(panX, Math.round(y + part * step), panX + w, Math.round(y + Math.min(h, (part + 1) * step)));
+                        canvas.drawBitmap(image, null, box, paint);
+                    }
+                    if (found != null && foundPage == i) {
+                        float s = w / pointsWide(i);
+                        mark.setColor(colors.mark);
+                        for (RectF r : found) canvas.drawRect(panX + r.left * s, y + r.top * s, panX + r.right * s, y + r.bottom * s, mark);
+                    }
+                }
+                y += h;
+            }
+            if (marked) ribbon(canvas);
+            canvas.restore();
+        }
+
+        private void unreadable(Canvas canvas, float y) {
+            mark.setColor(colors.faint);
+            mark.setAntiAlias(true);
+            mark.setTextAlign(Paint.Align.CENTER);
+            mark.setTextSize(dp(16));
+            canvas.drawText(getString(R.string.error_page), contentWidth() / 2f, y, mark);
+        }
+
+        private void ribbon(Canvas canvas) {
+            mark.setColor(colors.accent);
+            float x = contentWidth() - dp(30), y = 0;
+            android.graphics.Path ribbon = new android.graphics.Path();
+            ribbon.moveTo(x, y);
+            ribbon.lineTo(x + dp(14), y);
+            ribbon.lineTo(x + dp(14), y + dp(24));
+            ribbon.lineTo(x + dp(7), y + dp(18));
+            ribbon.lineTo(x, y + dp(24));
+            ribbon.close();
+            canvas.drawPath(ribbon, mark);
+        }
+
         @Override protected void onDraw(Canvas canvas) {
             boolean night = book != null && book.night;
             canvas.drawColor(night ? 0xFF000000 : colors.paper);
+            if (flow()) {
+                if (slices != null && count > 0 && contentWidth() > 0) strip(canvas, night);
+                return;
+            }
             Drawn d = drawn == null ? null : drawn.get(number);
             canvas.save();
             canvas.translate(getPaddingLeft(), getPaddingTop());
@@ -646,24 +921,9 @@ public final class PdfActivity extends Reading {
                             box.top + r.bottom * k, mark);
                 }
             } else if (failed) {
-                mark.setColor(colors.faint);
-                mark.setAntiAlias(true);
-                mark.setTextAlign(Paint.Align.CENTER);
-                mark.setTextSize(dp(16));
-                canvas.drawText(getString(R.string.error_page), contentWidth() / 2f, contentHeight() / 2f, mark);
+                unreadable(canvas, contentHeight() / 2f);
             }
-            if (marked) {
-                mark.setColor(colors.accent);
-                float x = contentWidth() - dp(30), y = 0;
-                android.graphics.Path ribbon = new android.graphics.Path();
-                ribbon.moveTo(x, y);
-                ribbon.lineTo(x + dp(14), y);
-                ribbon.lineTo(x + dp(14), y + dp(24));
-                ribbon.lineTo(x + dp(7), y + dp(18));
-                ribbon.lineTo(x, y + dp(24));
-                ribbon.close();
-                canvas.drawPath(ribbon, mark);
-            }
+            if (marked) ribbon(canvas);
             canvas.restore();
         }
 

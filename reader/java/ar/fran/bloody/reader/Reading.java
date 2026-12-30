@@ -15,6 +15,7 @@ import android.view.DisplayCutout;
 import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
+import android.view.VelocityTracker;
 import android.view.View;
 import android.view.ViewConfiguration;
 import android.view.Window;
@@ -25,6 +26,7 @@ import android.view.accessibility.AccessibilityNodeInfo;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.OverScroller;
 import android.widget.SeekBar;
 import android.widget.TextView;
 import android.widget.ListView;
@@ -100,6 +102,14 @@ public abstract class Reading extends BloodyActivity {
     boolean goBack() { return false; }
     boolean canGoBack() { return false; }
     abstract void opened();
+    /** In the strip: moves what is in sight. */
+    abstract void scroll(float dx, float dy);
+    /** True at the very start of the book, or at the end when {@code direction} is positive. */
+    abstract boolean edge(float direction);
+    /** The strip stopped: time to save the place. */
+    abstract void settled();
+    /** The way of reading changed. */
+    abstract void flowChanged();
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
@@ -595,6 +605,70 @@ public abstract class Reading extends BloodyActivity {
         });
     }
 
+    // The strip: read downwards, for comics drawn that way and for whoever prefers it
+
+    private OverScroller scroller;
+    private int scrolledTo;
+    private boolean moved;
+
+    final boolean flow() { return book != null && book.flow; }
+
+    /** Height of the strip in sight. */
+    final int sight() { return Math.max(1, content.getHeight() - content.getPaddingTop()); }
+
+    private OverScroller scroller() { return scroller != null ? scroller : (scroller = new OverScroller(this)); }
+
+    /** Almost a screen, so that the last lines are still there to go on from. */
+    final void glide(int direction) {
+        halt();
+        moved = true;
+        scroller().startScroll(0, 0, 0, Math.round(direction * sight() * 0.85f), 250);
+        content.postInvalidateOnAnimation();
+    }
+
+    /** Stops the strip where it is; true if it was moving. */
+    private boolean halt() {
+        scrolledTo = 0;
+        if (scroller == null || scroller.isFinished()) return false;
+        scroller.forceFinished(true);
+        return true;
+    }
+
+    /** For each frame while the strip moves by itself. */
+    final void frame() {
+        if (scroller == null || scroller.isFinished()) return;
+        boolean more = scroller.computeScrollOffset();
+        int by = scroller.getCurrY() - scrolledTo;
+        scrolledTo = scroller.getCurrY();
+        if (by != 0) scroll(0, by);
+        if (!more || scroller.isFinished() || by != 0 && edge(by)) {
+            halt();
+            main.post(this::rest);
+        } else {
+            content.postInvalidateOnAnimation();
+        }
+    }
+
+    private void rest() {
+        if (!moved || isDestroyed() || scroller != null && !scroller.isFinished()) return;
+        moved = false;
+        settled();
+    }
+
+    final void flowSetting(Sheet s) {
+        s.view(label(R.string.reading_way));
+        s.view(Ui.segments(this, new CharSequence[] {getString(R.string.sideways), getString(R.string.downwards)}, book.flow ? 1 : 0, i -> {
+            boolean flow = i == 1;
+            if (flow == book.flow) return;
+            halt();
+            rest();
+            book.flow = flow;
+            Store.Book b = book;
+            store.run(() -> store.setFlow(b, flow));
+            flowChanged();
+        }));
+    }
+
     // A message instead of the page
 
     final void fail(int sentence) {
@@ -678,6 +752,8 @@ public abstract class Reading extends BloodyActivity {
     @Override protected void onPause() {
         super.onPause();
         main.removeCallbacks(sleep);
+        halt();
+        rest();
         // Leaving by Back means the library was wanted; anything else comes back here.
         if (isFinishing()) prefs.reading(null);
         store.flush();
@@ -725,15 +801,84 @@ public abstract class Reading extends BloodyActivity {
     // Gestures
 
     private final class Gestures implements View.OnTouchListener {
-        private static final int NONE = 0, SWIPE = 1, LIGHT = 2, IGNORE = 3;
+        private static final int NONE = 0, SWIPE = 1, LIGHT = 2, IGNORE = 3, SCROLL = 4;
+        private VelocityTracker speed;
+        private float lastX, lastY;
         private float x, y, level;
         private int what;
+
+        private void strip(MotionEvent e) {
+            if (speed == null) speed = VelocityTracker.obtain();
+            speed.addMovement(e);
+            switch (e.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN:
+                    x = lastX = e.getX();
+                    y = lastY = e.getY();
+                    // A touch on a moving strip only stops it.
+                    what = halt() ? IGNORE : NONE;
+                    if (what == IGNORE) {
+                        what = SCROLL;
+                        moved = true;
+                    }
+                    return;
+                case MotionEvent.ACTION_MOVE:
+                    if (what == NONE) {
+                        int slop = ViewConfiguration.get(Reading.this).getScaledTouchSlop();
+                        if (Math.abs(e.getX() - x) <= slop && Math.abs(e.getY() - y) <= slop) return;
+                        what = SCROLL;
+                        moved = true;
+                        if (bars) showBars(false);
+                        // It starts from where the slide was understood, so that it neither jumps nor lags behind the finger.
+                        lastX = x + Math.max(-slop, Math.min(slop, e.getX() - x));
+                        lastY = y + Math.max(-slop, Math.min(slop, e.getY() - y));
+                    }
+                    if (what == SCROLL) scroll(lastX - e.getX(), lastY - e.getY());
+                    lastX = e.getX();
+                    lastY = e.getY();
+                    return;
+                case MotionEvent.ACTION_UP:
+                    if (what == SCROLL) {
+                        ViewConfiguration c = ViewConfiguration.get(Reading.this);
+                        speed.computeCurrentVelocity(1000, c.getScaledMaximumFlingVelocity());
+                        float v = -speed.getYVelocity();
+                        if (Math.abs(v) > c.getScaledMinimumFlingVelocity()) {
+                            scrolledTo = 0;
+                            scroller().fling(0, 0, 0, Math.round(v), 0, 0, Integer.MIN_VALUE / 2, Integer.MAX_VALUE / 2);
+                            content.postInvalidateOnAnimation();
+                        } else {
+                            rest();
+                        }
+                    } else if (what == NONE && e.getEventTime() - e.getDownTime() < 600) {
+                        tap(e.getX(), e.getY(), content.getWidth());
+                    }
+                    done();
+                    return;
+                case MotionEvent.ACTION_CANCEL:
+                    rest();
+                    done();
+                    return;
+                default:
+            }
+        }
+
+        private void done() {
+            if (speed != null) speed.recycle();
+            speed = null;
+        }
 
         @Override public boolean onTouch(View v, MotionEvent e) {
             awake();
             if (book == null) return true;
             if (touchFirst(v, e)) {
                 what = IGNORE;
+                if (flow() && e.getActionMasked() == MotionEvent.ACTION_UP) {
+                    moved = true;
+                    rest();
+                }
+                return true;
+            }
+            if (flow()) {
+                strip(e);
                 return true;
             }
             float dx = e.getX() - x, dy = e.getY() - y;
@@ -796,7 +941,9 @@ public abstract class Reading extends BloodyActivity {
             return;
         }
         if (tapAt(x, y)) return;
-        if (x < width / 3f) turn(rtl() ? 1 : -1);
+        // Fingers rest anywhere on a strip: only the volume keys jump.
+        if (flow()) showBars(true);
+        else if (x < width / 3f) turn(rtl() ? 1 : -1);
         else if (x > width * 2 / 3f) turn(rtl() ? -1 : 1);
         else showBars(true);
     }

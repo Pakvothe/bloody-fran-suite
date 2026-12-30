@@ -23,8 +23,10 @@ final class Store extends SQLiteOpenHelper {
     static final class Book {
         String id, title = "", author = "", uri = "", file = "", name = "", href = "", snippet = "", collection = "";
         int kind, offset;
-        float progress;
-        boolean night, shown;
+        /** {@code inside}: how far into the picture or page at {@code offset}, for the ones taller than the screen. */
+        float progress, inside;
+        /** {@code flow}: read downwards in one strip instead of by pages. */
+        boolean night, shown, flow;
         long opened;
     }
 
@@ -44,20 +46,25 @@ final class Store extends SQLiteOpenHelper {
     }
 
     private Store(Context c) {
-        super(c, "library.db", null, 2);
+        super(c, "library.db", null, 3);
         setWriteAheadLoggingEnabled(true);
     }
 
     @Override public void onCreate(SQLiteDatabase db) {
         db.execSQL("CREATE TABLE books(id TEXT PRIMARY KEY, kind INTEGER, title TEXT, author TEXT, uri TEXT, file TEXT, "
                 + "name TEXT, href TEXT, offset INTEGER DEFAULT 0, snippet TEXT, progress REAL DEFAULT 0, "
-                + "night INTEGER DEFAULT 0, shown INTEGER DEFAULT 1, opened INTEGER, collection TEXT DEFAULT '')");
+                + "night INTEGER DEFAULT 0, shown INTEGER DEFAULT 1, opened INTEGER, collection TEXT DEFAULT '', "
+                + "flow INTEGER DEFAULT 0, inside REAL DEFAULT 0)");
         db.execSQL("CREATE TABLE marks(id INTEGER PRIMARY KEY, book TEXT, href TEXT, offset INTEGER, label TEXT, progress REAL)");
         db.execSQL("CREATE INDEX marks_at ON marks(book, href, offset)");
     }
 
     @Override public void onUpgrade(SQLiteDatabase db, int from, int to) {
         if (from < 2) db.execSQL("ALTER TABLE books ADD COLUMN collection TEXT DEFAULT ''");
+        if (from < 3) {
+            db.execSQL("ALTER TABLE books ADD COLUMN flow INTEGER DEFAULT 0");
+            db.execSQL("ALTER TABLE books ADD COLUMN inside REAL DEFAULT 0");
+        }
     }
 
     /** Runs on the database's thread, in the order asked. */
@@ -73,7 +80,7 @@ final class Store extends SQLiteOpenHelper {
         }
     }
 
-    private static final String COLUMNS = "id, kind, title, author, uri, file, name, href, offset, snippet, progress, night, shown, opened, collection";
+    private static final String COLUMNS = "id, kind, title, author, uri, file, name, href, offset, snippet, progress, night, shown, opened, collection, flow, inside";
 
     private static Book read(Cursor c) {
         Book b = new Book();
@@ -92,6 +99,8 @@ final class Store extends SQLiteOpenHelper {
         b.shown = c.getInt(12) != 0;
         b.opened = c.getLong(13);
         b.collection = text(c, 14);
+        b.flow = c.getInt(15) != 0;
+        b.inside = c.getFloat(16);
         return b;
     }
 
@@ -130,14 +139,16 @@ final class Store extends SQLiteOpenHelper {
             if (!v.containsKey("opened")) v.put("opened", 0);
             db.insertOrThrow("books", null, v);
         }
+        if (!b.collection.isEmpty()) follow(db, b.id, b.collection);
     }
 
-    void savePlace(String id, String href, int offset, String snippet, float progress) {
+    void savePlace(String id, String href, int offset, String snippet, float progress, float inside) {
         ContentValues v = new ContentValues();
         v.put("href", href);
         v.put("offset", offset);
         v.put("snippet", snippet);
         v.put("progress", progress);
+        v.put("inside", inside);
         v.put("opened", System.currentTimeMillis());
         getWritableDatabase().update("books", v, "id=?", new String[] {id});
     }
@@ -146,6 +157,19 @@ final class Store extends SQLiteOpenHelper {
         ContentValues v = new ContentValues();
         v.put("night", night ? 1 : 0);
         getWritableDatabase().update("books", v, "id=?", new String[] {id});
+    }
+
+    /** For a book, and with it for the rest of its collection: the chapters of a comic are all read the same way. */
+    void setFlow(Book b, boolean flow) {
+        ContentValues v = new ContentValues();
+        v.put("flow", flow ? 1 : 0);
+        getWritableDatabase().update("books", v, "id=? OR (collection<>'' AND collection=?)", new String[] {b.id, b.collection});
+    }
+
+    /** A book that comes to a collection read downwards is read downwards too. */
+    private static void follow(SQLiteDatabase db, String id, String collection) {
+        db.execSQL("UPDATE books SET flow=1 WHERE id=? AND EXISTS(SELECT 1 FROM books WHERE collection=? AND flow=1)",
+                new Object[] {id, collection});
     }
 
     void hide(String id) {
@@ -163,7 +187,10 @@ final class Store extends SQLiteOpenHelper {
         SQLiteDatabase db = getWritableDatabase();
         db.beginTransaction();
         try {
-            for (String id : ids) db.update("books", v, "id=?", new String[] {id});
+            for (String id : ids) {
+                db.update("books", v, "id=?", new String[] {id});
+                if (!collection.isEmpty()) follow(db, id, collection);
+            }
             db.setTransactionSuccessful();
         } finally {
             db.endTransaction();
