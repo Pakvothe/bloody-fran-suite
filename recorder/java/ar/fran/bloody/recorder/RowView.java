@@ -3,6 +3,7 @@ package ar.fran.bloody.recorder;
 import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.drawable.Drawable;
+import android.text.StaticLayout;
 import android.text.TextPaint;
 import android.text.TextUtils;
 import android.util.TypedValue;
@@ -16,8 +17,7 @@ final class RowView extends View {
     private final Drawable tile, disc, play;
     private final int pad, gap, icon, inset;
     private String title = "", second = "";
-    private CharSequence cut;
-    private int cutFor = -1;
+    private StaticLayout lines;
 
     RowView(Context c) {
         super(c);
@@ -47,19 +47,25 @@ final class RowView extends View {
     void bind(Recording r) {
         title = r.name;
         second = r.detail;
-        cutFor = -1;
+        lines = null;
         setContentDescription(r.name + ", " + r.detail);
         requestLayout();
         invalidate();
     }
 
+    /** The name on up to two lines: with large text it must not lose its end, where names differ. */
     @Override protected void onMeasure(int w, int h) {
-        int text = (int) (name.descent() - name.ascent() + detail.descent() - detail.ascent()) + gap;
-        setMeasuredDimension(MeasureSpec.getSize(w), Math.max(Ui.dp(getContext(), 72), text + 2 * pad));
+        int width = MeasureSpec.getSize(w), room = Math.max(1, width - icon - 3 * pad);
+        if (lines == null || lines.getWidth() != room) {
+            lines = StaticLayout.Builder.obtain(title, 0, title.length(), name, room).setMaxLines(getResources().getConfiguration().fontScale >= 1.5f ? 3 : 2)
+                    .setEllipsize(TextUtils.TruncateAt.END).setIncludePad(false).build();
+        }
+        int text = lines.getHeight() + gap + (int) (detail.descent() - detail.ascent());
+        setMeasuredDimension(width, Math.max(Ui.dp(getContext(), 72), text + 2 * pad));
     }
 
     @Override protected void onDraw(Canvas canvas) {
-        int w = getWidth(), h = getHeight();
+        int h = getHeight();
         int top = (h - icon) / 2;
         disc.setBounds(pad, top, pad + icon, top + icon);
         disc.draw(canvas);
@@ -69,15 +75,13 @@ final class RowView extends View {
         play.draw(canvas);
         canvas.restore();
         int x = pad + icon + pad;
-        if (cutFor != w) {
-            cutFor = w;
-            // Names start alike (a date): the end is what tells them apart.
-            cut = TextUtils.ellipsize(title, name, w - x - pad, TextUtils.TruncateAt.MIDDLE);
-        }
-        float block = name.descent() - name.ascent() + gap + detail.descent() - detail.ascent();
-        float y = (h - block) / 2 - name.ascent();
-        canvas.drawText(cut, 0, cut.length(), x, y, name);
-        canvas.drawText(second, x, y + name.descent() + gap - detail.ascent(), detail);
+        float block = lines.getHeight() + gap + detail.descent() - detail.ascent();
+        float y = (h - block) / 2;
+        canvas.save();
+        canvas.translate(x, y);
+        lines.draw(canvas);
+        canvas.restore();
+        canvas.drawText(second, x, y + lines.getHeight() + gap - detail.ascent(), detail);
     }
 
     @Override public void onInitializeAccessibilityNodeInfo(AccessibilityNodeInfo info) {

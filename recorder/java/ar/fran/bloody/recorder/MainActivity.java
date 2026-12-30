@@ -358,7 +358,11 @@ public final class MainActivity extends BloodyActivity implements RecordService.
         LinearLayout dock = new LinearLayout(this);
         dock.setOrientation(LinearLayout.VERTICAL);
         dock.setGravity(Gravity.CENTER);
-        dock.setBackgroundColor(getColor(ar.fran.bloody.R.color.surface));
+        // A sheet of its own: rounded where it meets the list, also when a tablet leaves room at its sides.
+        android.graphics.drawable.GradientDrawable sheet = Ui.shape(this, getColor(ar.fran.bloody.R.color.surface), 24);
+        float r = dp(24);
+        sheet.setCornerRadii(wide ? new float[]{r, r, 0, 0, 0, 0, r, r} : new float[]{r, r, r, r, 0, 0, 0, 0});
+        dock.setBackground(sheet);
         dock.setPadding(dp(16), dp(12), dp(16), dp(12));
         ImageView button = new ImageView(this);
         button.setImageDrawable(Ui.icon(this, R.drawable.ic_mic, ar.fran.bloody.R.color.on_accent, 40));
