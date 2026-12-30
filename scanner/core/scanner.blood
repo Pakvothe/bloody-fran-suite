@@ -1,0 +1,97 @@
+/// Bloody Scanner: finding a sheet of paper in a photo, cleaning its shadows, reading QR codes and barcodes, saying
+/// what a code holds and laying out a PDF. Pure: Java passes pictures and texts in and gets bytes out. Numbers are
+/// little-endian. Negative answers: -1 bad input, -2 nothing found, -5 output too small.
+///
+/// A gray picture is u32 width, u32 height, width x height bytes.
+///
+/// op 0 corners: gray, at most 640 px a side -> u32 sure, 4 x (f32 x, f32 y): top left, top right, bottom right,
+///              bottom left. When not sure, the whole picture.
+/// op 1 size:   u32 source w, h, longest side wanted, 4 x (f32 x, f32 y) -> u32 w, h of the straightened page.
+///              -1 when the four corners do not make a convex shape.
+/// op 2 paper:  gray (a small copy of the straightened page) -> u32 grid w, h, grid w x h bytes: how bright the empty
+///              paper is in each part of the page.
+/// op 3 look:   u32 look (1 color, 2 gray, 3 black and white), u32 page w, h, first row, rows, grid w, h, grid,
+///              rows x page w pixels as 4 bytes (blue, green, red, alpha) -> the same pixels, changed.
+/// op 4 code:   gray -> u8 format (0 QR, 1 EAN-13, 2 EAN-8, 3 UPC-A, 4 Code 128, 5 Code 39), u8 QR version, u8 level
+///              (0 L, 1 M, 2 Q, 3 H), u8 mask, then segments (u32 character set as an ECI number, u32 length, bytes).
+/// op 5 what:   u8 format of the code, then its text in UTF-8 -> u8 kind, then fields (u8 id, u32 length, UTF-8).
+///              See payload.blood.
+/// op 6 pdf:    u32 pages, pages x (u32 w, h, JPEG length) -> u32 pieces, pieces x (u32 length, bytes). The file is
+///              piece 0, JPEG 0, piece 1, JPEG 1, ... and the last piece.
+/// op 7 name:   a file name as typed -> one that can be saved.
+/// op 8 frame:  u32 frame number, gray -> as op 4, trying only one way of looking, so that a camera frame is cheap.
+namespace scanner
+
+pub enum Error { Bad, None, Small }
+
+priv const MAX_SIDE: u64 = 4096
+priv const MAX_PIXELS: u64 = 4000000
+
+priv fn word(mut r: std.bytes.Reader) -> u32 fails { Error } {
+    let .Some(v) = r.u32_le() else { fail .Bad }
+    v
+}
+
+priv fn real(mut r: std.bytes.Reader) -> f64 fails { Error } {
+    let v: f32 = std.f32.from_bits(word(mut r)?)
+    if !std.f32.is_finite(v) || std.f32.abs(v) > 100000000.0 { fail .Bad }
+    v.to_f64()
+}
+
+priv fn put(mut out: std.bytes.Bytes, v: u32) { out.push_u32_le(v) }
+
+priv fn put_real(mut out: std.bytes.Bytes, v: f64) { out.push_u32_le(std.f32.to_bits(std.f64.to_f32(v))) }
+
+/// Width and height of a gray picture, whose pixels are all there.
+priv fn picture(input: [u8], least: u64, most: u64) -> (i64, i64) fails { Error } {
+    let r = std.bytes.Reader.new(input)
+    let w: u64 = word(mut r)?.to_u64()
+    let h: u64 = word(mut r)?.to_u64()
+    if w < least || h < least || w > most || h > most || w * h > MAX_PIXELS { fail .Bad }
+    if input.len() != 8 + w * h { fail .Bad }
+    (w.to_i64(), h.to_i64())
+}
+
+priv fn answer(op: u32, input: [u8], mut out: std.bytes.Bytes) fails { Error } {
+    match op {
+        0 => {
+            let (w, h) = picture(input, 16, 640)?
+            corners(input[8..input.len()], w, h, mut out)
+        }
+        1 => page_size(input, mut out)?
+        2 => {
+            let (w, h) = picture(input, 8, 640)?
+            paper(input[8..input.len()], w, h, mut out)
+        }
+        3 => look(input, mut out)?
+        4 => {
+            let (w, h) = picture(input, 21, MAX_SIDE)?
+            read_code(input[8..input.len()], w, h, mut out)?
+        }
+        5 => what(input, mut out)?
+        6 => pdf(input, mut out)?
+        7 => file_name(input, mut out)?
+        8 => {
+            let r = std.bytes.Reader.new(input)
+            let turn: u32 = word(mut r)?
+            let (w, h) = picture(input[4..input.len()], 21, MAX_SIDE)?
+            read_frame(input[12..input.len()], w, h, turn, mut out)?
+        }
+        _ => fail .Bad
+    }
+}
+
+/// The only door from Java.
+@export("bloody_call")
+pub fn bloody_call(op: u32, input: [u8], mut output: [u8]) -> i32 {
+    let out = std.bytes.Bytes.new()
+    answer(op, input, mut out) catch {
+        Error.Bad => return -1
+        Error.None => return -2
+        Error.Small => return -5
+    }
+    let all: [u8] = out.view_of()
+    if all.len() > output.len() { return -5 }
+    for i in 0..all.len() { output[i] = all[i] }
+    all.len().to_i32()
+}

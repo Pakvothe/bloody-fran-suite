@@ -1,0 +1,240 @@
+/// The straightened page: its size, how bright its paper is in each part, and the looks that take shadows away.
+namespace scanner
+
+priv const A4: f64 = 1.414213562
+priv const LETTER: f64 = 1.294117647
+
+/// Width over height of the real sheet, from how its four corners look in perspective (Zhang and He, "Whiteboard
+/// scanning and image enhancement"), with the lens axis in the middle of the photo.
+priv fn proportion(q: [Point; 4], cx: f64, cy: f64) -> Option<f64> {
+    // In the paper's names: 1 top left, 2 top right, 3 bottom left, 4 bottom right.
+    let x1: f64 = q[0].x - cx
+    let y1: f64 = q[0].y - cy
+    let x2: f64 = q[1].x - cx
+    let y2: f64 = q[1].y - cy
+    let x4: f64 = q[2].x - cx
+    let y4: f64 = q[2].y - cy
+    let x3: f64 = q[3].x - cx
+    let y3: f64 = q[3].y - cy
+    // (m1 x m4) . m3 and the like, with third coordinates of 1.
+    let ax: f64 = y1 - y4
+    let ay: f64 = x4 - x1
+    let az: f64 = x1 * y4 - y1 * x4
+    let d2: f64 = (y2 - y4) * x3 + (x4 - x2) * y3 + (x2 * y4 - y2 * x4)
+    let d3: f64 = (y3 - y4) * x2 + (x4 - x3) * y2 + (x3 * y4 - y3 * x4)
+    if std.f64.abs(d2) < 0.000001 || std.f64.abs(d3) < 0.000001 { return .None }
+    let k2: f64 = (ax * x3 + ay * y3 + az) / d2
+    let k3: f64 = (ax * x2 + ay * y2 + az) / d3
+    let n2x: f64 = k2 * x2 - x1
+    let n2y: f64 = k2 * y2 - y1
+    let n2z: f64 = k2 - 1.0
+    let n3x: f64 = k3 * x3 - x1
+    let n3y: f64 = k3 * y3 - y1
+    let n3z: f64 = k3 - 1.0
+    let flat: bool = std.f64.abs(n2z) < 0.02 || std.f64.abs(n3z) < 0.02
+    // A phone camera: the focal length is about the longer side of the photo.
+    let usual: f64 = 2.0 * std.f64.max(cx, cy)
+    let f2: f64 = if flat { usual * usual } else { 0.0 - (n2x * n3x + n2y * n3y) / (n2z * n3z) }
+    let focal: f64 = if f2 < usual * usual * 0.25 || f2 > usual * usual * 9.0 { usual * usual } else { f2 }
+    let top: f64 = (n2x * n2x + n2y * n2y) / focal + n2z * n2z
+    let left: f64 = (n3x * n3x + n3y * n3y) / focal + n3z * n3z
+    if left <= 0.0 || top <= 0.0 { return .None }
+    .Some(std.f64.sqrt(top / left))
+}
+
+priv fn page_size(input: [u8], mut out: std.bytes.Bytes) fails { Error } {
+    let r = std.bytes.Reader.new(input)
+    let sw: u64 = word(mut r)?.to_u64()
+    let sh: u64 = word(mut r)?.to_u64()
+    let longest: u64 = word(mut r)?.to_u64()
+    if sw == 0 || sh == 0 || sw > 20000 || sh > 20000 || longest < 16 || longest > 4096 { fail .Bad }
+    let q: [Point; 4] = [Point { x: 0.0, y: 0.0 }, Point { x: 0.0, y: 0.0 }, Point { x: 0.0, y: 0.0 }, Point { x: 0.0, y: 0.0 }]
+    for i in 0..4u64 {
+        let x: f64 = real(mut r)?
+        let y: f64 = real(mut r)?
+        q[i] = Point { x, y }
+    }
+    if !convex(q, 0.985) || area2(q) <= 0.0 { fail .Bad }
+    let wide: f64 = (length(q[0], q[1]) + length(q[3], q[2])) / 2.0
+    let tall: f64 = (length(q[0], q[3]) + length(q[1], q[2])) / 2.0
+    if wide < 8.0 || tall < 8.0 { fail .Bad }
+    let seen: f64 = wide / tall
+    let ratio: f64 = proportion(q, sw.to_f64() / 2.0, sh.to_f64() / 2.0) ?? seen
+    // A wild estimate means the corners are not a rectangle: trust what is seen.
+    if ratio < seen * 0.6 || ratio > seen * 1.6 { ratio = seen }
+    let long_over_short: f64 = if ratio >= 1.0 { ratio } else { 1.0 / ratio }
+    let a4: f64 = std.f64.abs(long_over_short / A4 - 1.0)
+    let letter: f64 = std.f64.abs(long_over_short / LETTER - 1.0)
+    if std.f64.min(a4, letter) < 0.05 {
+        long_over_short = if a4 <= letter { A4 } else { LETTER }
+    }
+    long_over_short = std.f64.min(long_over_short, 12.0)
+    // No sharper than the photo, and no larger than asked.
+    let have: f64 = std.f64.max(std.f64.max(wide, tall), 16.0)
+    let long: f64 = std.f64.min(have, longest.to_f64())
+    let short: f64 = std.f64.max(long / long_over_short, 8.0)
+    let l: u32 = std.f64.round(long).to_u32()
+    let s: u32 = std.f64.round(short).to_u32()
+    let lies: bool = ratio >= 1.0
+    put(mut out, if lies { l } else { s })
+    put(mut out, if lies { s } else { l })
+}
+
+/// The largest (or smallest) value up to two cells around each one, never under `floor`.
+priv fn reach_of(grid: Vec<u8>, gw: i64, gh: i64, largest: bool, floor: u8) -> Vec<u8> {
+    let out: Vec<u8> = Vec.filled((gw * gh).to_u64(), 0u8)
+    for gy in 0..gh {
+        for gx in 0..gw {
+            let best: u8 = if largest { floor } else { 255u8 }
+            for y in std.num.max(gy - 2, 0)..std.num.min(gy + 3, gh) {
+                for x in std.num.max(gx - 2, 0)..std.num.min(gx + 3, gw) {
+                    let v: u8 = grid[(y * gw + x).to_u64()]
+                    best = if largest { std.num.max(best, v) } else { std.num.min(best, v) }
+                }
+            }
+            out[(gy * gw + gx).to_u64()] = best
+        }
+    }
+    out
+}
+
+/// The brightness of empty paper over a grid: in each cell what its brightest tenth has, then spread so that pictures
+/// and large letters do not count as shadow.
+fn paper(px: [u8], w: i64, h: i64, mut out: std.bytes.Bytes) {
+    let cell: i64 = std.num.max(std.num.max(w, h) / 48, 8)
+    let gw: i64 = std.num.max((w + cell / 2) / cell, 1)
+    let gh: i64 = std.num.max((h + cell / 2) / cell, 1)
+    let grid: Vec<u8> = Vec.filled((gw * gh).to_u64(), 0u8)
+    let hist: Vec<u32> = Vec.filled(256u64, 0u32)
+    let all: Vec<u64> = Vec.filled(256u64, 0u64)
+    for gy in 0..gh {
+        for gx in 0..gw {
+            for i in 0..256u64 { hist[i] = 0 }
+            let x0: i64 = gx * w / gw
+            let x1: i64 = (gx + 1) * w / gw
+            let y0: i64 = gy * h / gh
+            let y1: i64 = (gy + 1) * h / gh
+            for y in y0..y1 {
+                for x in x0..x1 { hist[px[(y * w + x).to_u64()].to_u64()] += 1 }
+            }
+            let want: u32 = ((x1 - x0) * (y1 - y0) / 8).to_u32()
+            let seen: u32 = 0
+            let v: u64 = 255
+            while v > 0 {
+                seen += hist[v]
+                if seen > want { break }
+                v -= 1
+            }
+            grid[(gy * gw + gx).to_u64()] = v.to_u8()
+            all[v] += 1
+        }
+    }
+    // The paper of the well lit parts.
+    let seen: u64 = 0
+    let global: u64 = 255
+    while global > 0 {
+        seen += all[global]
+        if seen * 4 >= (gw * gh).to_u64() { break }
+        global -= 1
+    }
+    let floor: u8 = std.num.max(global * 2 / 5, 32u64).to_u8()
+    // Closing: the brightest around, then the darkest of that. Letters and pictures are filled in, and the slope of a
+    // shadow stays where it is.
+    let spread: Vec<u8> = reach_of(grid, gw, gh, true, floor)
+    let closed: Vec<u8> = reach_of(spread, gw, gh, false, floor)
+    put(mut out, gw.to_u32())
+    put(mut out, gh.to_u32())
+    for gy in 0..gh {
+        for gx in 0..gw {
+            let sum: u32 = 0
+            let n: u32 = 0
+            for y in std.num.max(gy - 1, 0)..std.num.min(gy + 2, gh) {
+                for x in std.num.max(gx - 1, 0)..std.num.min(gx + 2, gw) {
+                    sum += closed[(y * gw + x).to_u64()].to_u32()
+                    n += 1
+                }
+            }
+            out.push_byte((sum / n).to_u8())
+        }
+    }
+}
+
+/// Maps `black`..`white` to 0..255.
+priv fn curve(black: u32, white: u32) -> Vec<u8> {
+    let t: Vec<u8> = Vec.with_capacity(512u64)
+    for v in 0..512u32 {
+        let out: u32 = if v <= black {
+            0
+        } else if v >= white {
+            255
+        } else {
+            (v - black) * 255 / (white - black)
+        }
+        t.push(out.to_u8())
+    }
+    t
+}
+
+priv fn look(input: [u8], mut out: std.bytes.Bytes) fails { Error } {
+    let r = std.bytes.Reader.new(input)
+    let kind: u32 = word(mut r)?
+    let w: u64 = word(mut r)?.to_u64()
+    let h: u64 = word(mut r)?.to_u64()
+    let first: u64 = word(mut r)?.to_u64()
+    let rows: u64 = word(mut r)?.to_u64()
+    let gw: u64 = word(mut r)?.to_u64()
+    let gh: u64 = word(mut r)?.to_u64()
+    if kind < 1 || kind > 3 || w == 0 || h == 0 || w > MAX_SIDE || h > MAX_SIDE || rows > h || first + rows > h { fail .Bad }
+    if gw == 0 || gh == 0 || gw > 256 || gh > 256 { fail .Bad }
+    let .Some(grid) = r.take(gw * gh) else { fail .Bad }
+    let .Some(pixels) = r.take(rows * w * 4) else { fail .Bad }
+    if r.remaining() != 0 { fail .Bad }
+    // 256 * 255 / paper, so that a division per channel is not needed.
+    let gain: Vec<u32> = Vec.with_capacity(256u64)
+    for v in 0..256u32 { gain.push(65280 / std.num.max(v, 24u32)) }
+    let tone: Vec<u8> = if kind == 3 { curve(158, 214) } else if kind == 2 { curve(36, 232) } else { curve(14, 232) }
+    // Where each column falls in the grid: the cell and how far into the next, in 256ths.
+    let col: Vec<u64> = Vec.with_capacity(w)
+    let part: Vec<u32> = Vec.with_capacity(w)
+    for x in 0..w {
+        let at: i64 = ((2 * x + 1) * gw * 128 / w).to_i64() - 128
+        let clamped: u64 = std.num.clamp(at, 0, (gw.to_i64() - 1) * 256).to_u64()
+        col.push(clamped / 256)
+        part.push((clamped % 256).to_u32())
+    }
+    let line: Vec<u32> = Vec.filled(gw + 1, 0u32)
+    out.resize(rows * w * 4, 0u8)
+    let to: [u8] = out.slice_mut(0, rows * w * 4)
+    for row in 0..rows {
+        let at: i64 = ((2 * (first + row) + 1) * gh * 128 / h).to_i64() - 128
+        let clamped: u64 = std.num.clamp(at, 0, (gh.to_i64() - 1) * 256).to_u64()
+        let gy: u64 = clamped / 256
+        let fy: u32 = (clamped % 256).to_u32()
+        let below: u64 = std.num.min(gy + 1, gh - 1)
+        for x in 0..gw { line[x] = grid[gy * gw + x].to_u32() * (256 - fy) + grid[below * gw + x].to_u32() * fy }
+        line[gw] = line[gw - 1]
+        let base: u64 = row * w * 4
+        for x in 0..w {
+            let c: u64 = col[x]
+            let f: u32 = part[x]
+            let bright: u32 = (line[c] * (256 - f) + line[c + 1] * f) >> 16
+            let g: u32 = gain[bright.to_u64()]
+            let i: u64 = base + x * 4
+            let b: u32 = pixels[i].to_u32()
+            let green: u32 = pixels[i + 1].to_u32()
+            let red: u32 = pixels[i + 2].to_u32()
+            if kind == 1 {
+                to[i] = tone[std.num.min((b * g) >> 8, 511u32).to_u64()]
+                to[i + 1] = tone[std.num.min((green * g) >> 8, 511u32).to_u64()]
+                to[i + 2] = tone[std.num.min((red * g) >> 8, 511u32).to_u64()]
+            } else {
+                let luma: u32 = (red * 77 + green * 150 + b * 29) >> 8
+                let v: u8 = tone[std.num.min((luma * g) >> 8, 511u32).to_u64()]
+                to[i] = v
+                to[i + 1] = v
+                to[i + 2] = v
+            }
+            to[i + 3] = pixels[i + 3]
+        }
+    }
+}

@@ -1,0 +1,442 @@
+/// What the text of a code means, and what may be done with it. Only http, https, tel, smsto, mailto and geo ever
+/// become an action: anything else is only shown.
+///
+/// Kinds: 0 text, 1 link, 2 Wi-Fi, 3 contact, 4 phone, 5 text message, 6 email, 7 place, 8 product number.
+/// Fields: 1 address to open (built here, safe), 2 network, 3 password, 4 security, 5 name, 6 phone, 7 email,
+/// 8 company, 9 postal address, 10 web page, 11 note, 12 message, 13 subject, 14 host of a link, 15 hidden network.
+namespace scanner
+
+priv const ACTION: u8 = 1
+priv const SSID: u8 = 2
+priv const PASSWORD: u8 = 3
+priv const SECURITY: u8 = 4
+priv const NAME: u8 = 5
+priv const PHONE: u8 = 6
+priv const EMAIL: u8 = 7
+priv const COMPANY: u8 = 8
+priv const ADDRESS: u8 = 9
+priv const WEB: u8 = 10
+priv const NOTE: u8 = 11
+priv const MESSAGE: u8 = 12
+priv const SUBJECT: u8 = 13
+priv const HOST: u8 = 14
+priv const HIDDEN: u8 = 15
+
+priv const MAX_TEXT: u64 = 8192
+
+priv fn field(mut out: std.bytes.Bytes, id: u8, text: str) {
+    if text.is_empty() { return }
+    out.push_byte(id)
+    put(mut out, text.len().to_u32())
+    out.push_str(text)
+}
+
+priv fn lower(b: u8) -> u8 { if b >= 'A' && b <= 'Z' { b + 32 } else { b } }
+
+/// Starts with `head`, in any case; returns how many bytes it took.
+priv fn starts(text: str, head: str) -> Option<u64> {
+    if head.len() > text.len() { return .None }
+    for i in 0..head.len() {
+        if lower(text.byte(i)) != lower(head.byte(i)) { return .None }
+    }
+    .Some(head.len())
+}
+
+priv fn rest(text: str, from: u64) -> str {
+    let b = std.bytes.Bytes.new()
+    b.push_str_range(text, from, text.len() - from)
+    try { b.to_str()? } catch { _ => "" }
+}
+
+/// No spaces or control characters: what an address may hold.
+priv fn tight(text: str) -> bool {
+    for i in 0..text.len() {
+        let c: u8 = text.byte(i)
+        if c <= 32 || c == 127 { return false }
+    }
+    !text.is_empty()
+}
+
+/// The host of `scheme://...`, without the user part that could pass for another site.
+priv fn host(after: str) -> str {
+    let end: u64 = 0
+    while end < after.len() {
+        let c: u8 = after.byte(end)
+        if c == '/' || c == '?' || c == '#' || c == '\\' { break }
+        end += 1
+    }
+    let from: u64 = 0
+    for i in 0..end {
+        if after.byte(i) == '@' { from = i + 1 }
+    }
+    let b = std.bytes.Bytes.new()
+    b.push_str_range(after, from, end - from)
+    try { b.to_str()? } catch { _ => "" }
+}
+
+priv fn web_link(text: str, mut out: std.bytes.Bytes) -> bool {
+    let after: u64 = 0
+    let scheme: str = ""
+    if starts(text, "http://") is .Some(n) {
+        after = n
+        scheme = "http://"
+    } else if starts(text, "https://") is .Some(n) {
+        after = n
+        scheme = "https://"
+    } else if starts(text, "urlto:") is .Some(n) {
+        return web_link(rest(text, n), mut out)
+    } else if starts(text, "www.") is .Some(_) {
+        scheme = "https://"
+    } else {
+        return false
+    }
+    if !tight(text) || text.len() <= after || text.len() > 4000 { return false }
+    let tail: str = rest(text, after)
+    let h: str = host(tail)
+    if h.is_empty() { return false }
+    out.push_byte(1u8)
+    let action: str = scheme
+    action.push(tail)
+    field(mut out, ACTION, action)
+    field(mut out, HOST, h)
+    true
+}
+
+/// Digits and the marks people write between them. No * or #: those dial codes, not people.
+priv fn number_of(text: str) -> str {
+    let b = std.bytes.Bytes.new()
+    for i in 0..text.len() {
+        let c: u8 = text.byte(i)
+        if c >= '0' && c <= '9' {
+            b.push_byte(c)
+        } else if c == '+' && b.is_empty() {
+            b.push_byte(c)
+        } else if c != ' ' && c != '-' && c != '.' && c != '(' && c != ')' {
+            return ""
+        }
+    }
+    if b.len() > 24 { return "" }
+    try { b.to_str()? } catch { _ => "" }
+}
+
+/// Text percent-encoded for the query of an address.
+priv fn encoded(text: str) -> str {
+    let b = std.bytes.Bytes.new()
+    let hex: str = "0123456789ABCDEF"
+    for i in 0..text.len() {
+        let c: u8 = text.byte(i)
+        if (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-' || c == '.' || c == '_' || c == '~' || c == '@' {
+            b.push_byte(c)
+        } else {
+            b.push_byte('%')
+            b.push_byte(hex.byte((c >> 4).to_u64()))
+            b.push_byte(hex.byte((c & 15).to_u64()))
+        }
+    }
+    try { b.to_str()? } catch { _ => "" }
+}
+
+/// Splits at `sep`, honoring backslash escapes.
+priv fn pieces(text: str, from: u64, sep: u8) -> Vec<str> {
+    let out: Vec<str> = []
+    let one = std.bytes.Bytes.new()
+    let i: u64 = from
+    while i < text.len() && out.len() < 64 {
+        let c: u8 = text.byte(i)
+        if c == '\\' && i + 1 < text.len() {
+            one.push_byte(text.byte(i + 1))
+            i += 2
+            continue
+        }
+        if c == sep {
+            out.push(try { one.to_str()? } catch { _ => "" })
+            one.clear()
+        } else {
+            one.push_byte(c)
+        }
+        i += 1
+    }
+    if !one.is_empty() { out.push(try { one.to_str()? } catch { _ => "" }) }
+    out
+}
+
+priv fn wifi(text: str, from: u64, mut out: std.bytes.Bytes) -> bool {
+    let ssid: str = ""
+    let password: str = ""
+    let security: str = ""
+    let hidden: bool = false
+    for p in pieces(text, from, ';') {
+        if starts(p, "S:") is .Some(n) { ssid = rest(p, n) }
+        if starts(p, "P:") is .Some(n) { password = rest(p, n) }
+        if starts(p, "T:") is .Some(n) { security = rest(p, n) }
+        if starts(p, "H:true") is .Some(_) { hidden = true }
+    }
+    if ssid.is_empty() { return false }
+    out.push_byte(2u8)
+    field(mut out, SSID, ssid)
+    field(mut out, PASSWORD, password)
+    if starts(security, "nopass") is .None { field(mut out, SECURITY, security) }
+    if hidden { field(mut out, HIDDEN, "1") }
+    true
+}
+
+/// MECARD:N:Perez,Ana;TEL:...;;
+priv fn mecard(text: str, from: u64, mut out: std.bytes.Bytes) {
+    out.push_byte(3u8)
+    for p in pieces(text, from, ';') {
+        if starts(p, "N:") is .Some(n) {
+            let name: str = rest(p, n)
+            let parts: Vec<str> = []
+            for x in name.split(",") { parts.push(x.trim().clone()) }
+            if parts.len() == 2 {
+                let whole: str = parts[1].clone()
+                whole.push(" ")
+                whole.push(parts[0])
+                field(mut out, NAME, whole)
+            } else {
+                field(mut out, NAME, name)
+            }
+        }
+        if starts(p, "TEL:") is .Some(n) { field(mut out, PHONE, rest(p, n)) }
+        if starts(p, "EMAIL:") is .Some(n) { field(mut out, EMAIL, rest(p, n)) }
+        if starts(p, "ORG:") is .Some(n) { field(mut out, COMPANY, rest(p, n)) }
+        if starts(p, "ADR:") is .Some(n) { field(mut out, ADDRESS, rest(p, n)) }
+        if starts(p, "URL:") is .Some(n) { field(mut out, WEB, rest(p, n)) }
+        if starts(p, "NOTE:") is .Some(n) { field(mut out, NOTE, rest(p, n)) }
+    }
+}
+
+/// Joins the parts of a vCard value that are filled, with `between`.
+priv fn joined(value: str, between: str) -> str {
+    let out: str = ""
+    for p in pieces(value, 0, ';') {
+        let part: str = p.trim().clone()
+        if part.is_empty() { continue }
+        if !out.is_empty() { out.push(between) }
+        out.push(part)
+    }
+    out
+}
+
+priv fn vcard(text: str, mut out: std.bytes.Bytes) {
+    out.push_byte(3u8)
+    // Long lines are folded: a line starting with a space goes on the one before.
+    let lines: Vec<str> = []
+    for l in text.split("\n") {
+        let line: str = l.replace("\r", "")
+        if !lines.is_empty() && !line.is_empty() && (line.byte(0) == ' ' || line.byte(0) == '\t') {
+            let last: u64 = lines.len() - 1
+            lines[last].push(rest(line, 1))
+        } else if lines.len() < 200 {
+            lines.push(move line)
+        }
+    }
+    let full: str = ""
+    let structured: str = ""
+    for line in lines {
+        let colon: u64 = 0
+        while colon < line.len() && line.byte(colon) != ':' { colon += 1 }
+        if colon >= line.len() { continue }
+        // The name is before the first ; or :, maybe after a group and a dot.
+        let start: u64 = 0
+        let end: u64 = 0
+        while end < colon && line.byte(end) != ';' {
+            if line.byte(end) == '.' { start = end + 1 }
+            end += 1
+        }
+        let key_bytes = std.bytes.Bytes.new()
+        for i in start..end { key_bytes.push_byte(lower(line.byte(i))) }
+        let key: str = try { key_bytes.to_str()? } catch { _ => "" }
+        let value: str = rest(line, colon + 1)
+        if key == "fn" { full = joined(value, " ") }
+        if key == "n" {
+            let parts: Vec<str> = pieces(value, 0, ';')
+            let whole: str = if parts.len() > 1 { parts[1].clone() } else { "" }
+            if !whole.is_empty() && !parts[0].is_empty() { whole.push(" ") }
+            if !parts.is_empty() { whole.push(parts[0]) }
+            structured = move whole
+        }
+        if key == "tel" {
+            let number: str = if starts(value, "tel:") is .Some(n) { rest(value, n) } else { value.clone() }
+            field(mut out, PHONE, number)
+        }
+        if key == "email" { field(mut out, EMAIL, value) }
+        if key == "org" { field(mut out, COMPANY, joined(value, ", ")) }
+        if key == "adr" { field(mut out, ADDRESS, joined(value, ", ")) }
+        if key == "url" { field(mut out, WEB, value) }
+        if key == "note" { field(mut out, NOTE, value.replace("\\n", "\n").replace("\\,", ",")) }
+    }
+    field(mut out, NAME, if full.is_empty() { structured } else { full })
+}
+
+priv fn call(text: str, mut out: std.bytes.Bytes) -> bool {
+    let number: str = number_of(text)
+    if number.len() < 3 { return false }
+    out.push_byte(4u8)
+    let action: str = "tel:"
+    action.push(number)
+    field(mut out, ACTION, action)
+    field(mut out, PHONE, text)
+    true
+}
+
+priv fn sms(text: str, from: u64, mut out: std.bytes.Bytes) -> bool {
+    // SMSTO:number:message, or sms:number?body=message
+    let end: u64 = from
+    while end < text.len() && text.byte(end) != ':' && text.byte(end) != '?' { end += 1 }
+    let raw = std.bytes.Bytes.new()
+    raw.push_str_range(text, from, end - from)
+    let number: str = number_of(try { raw.to_str()? } catch { _ => "" })
+    if number.len() < 3 { return false }
+    let body: str = if end < text.len() { rest(text, end + 1) } else { "" }
+    if starts(body, "body=") is .Some(n) { body = rest(body, n) }
+    out.push_byte(5u8)
+    let action: str = "smsto:"
+    action.push(number)
+    field(mut out, ACTION, action)
+    field(mut out, PHONE, number)
+    field(mut out, MESSAGE, body)
+    true
+}
+
+priv fn mail(address: str, subject: str, body: str, mut out: std.bytes.Bytes) -> bool {
+    if !tight(address) || !address.contains("@") || address.len() > 254 { return false }
+    out.push_byte(6u8)
+    // Encoded whole, so that the address cannot smuggle in a copy or a subject of its own.
+    let action: str = "mailto:"
+    action.push(encoded(address))
+    if !subject.is_empty() {
+        action.push("?subject=")
+        action.push(encoded(subject))
+    }
+    if !body.is_empty() {
+        action.push(if subject.is_empty() { "?body=" } else { "&body=" })
+        action.push(encoded(body))
+    }
+    field(mut out, ACTION, action)
+    field(mut out, EMAIL, address)
+    field(mut out, SUBJECT, subject)
+    field(mut out, MESSAGE, body)
+    true
+}
+
+priv fn coordinate(text: str, most: f64) -> bool {
+    let value: f64 = try { std.num.parse_f64(text)? } catch { _ => 1000.0 }
+    std.f64.is_finite(value) && std.f64.abs(value) <= most
+}
+
+priv fn geo(text: str, from: u64, mut out: std.bytes.Bytes) -> bool {
+    let tail: str = rest(text, from)
+    let question: u64 = 0
+    while question < tail.len() && tail.byte(question) != '?' && tail.byte(question) != ';' { question += 1 }
+    let head = std.bytes.Bytes.new()
+    head.push_str_range(tail, 0, question)
+    let parts: Vec<str> = []
+    for p in (try { head.to_str()? } catch { _ => "" }).split(",") { parts.push(p.trim().clone()) }
+    if parts.len() < 2 || !coordinate(parts[0], 90.0) || !coordinate(parts[1], 180.0) { return false }
+    out.push_byte(7u8)
+    let action: str = "geo:"
+    action.push(parts[0])
+    action.push(",")
+    action.push(parts[1])
+    let place: str = action.clone()
+    if question < tail.len() && tail.byte(question) == '?' {
+        let q: str = rest(tail, question + 1)
+        if starts(q, "q=") is .Some(n) {
+            action.push("?q=")
+            action.push(encoded(rest(q, n)))
+        }
+    }
+    field(mut out, ACTION, action)
+    field(mut out, ADDRESS, rest(place, 4))
+    true
+}
+
+priv fn classify(format: u8, text: str, mut out: std.bytes.Bytes) -> bool {
+    if format >= 1 && format <= 3 {
+        out.push_byte(8u8)
+        return true
+    }
+    let t: str = text.trim().clone()
+    if web_link(t, mut out) { return true }
+    if starts(t, "WIFI:") is .Some(n) { return wifi(t, n, mut out) }
+    if starts(t, "MECARD:") is .Some(n) {
+        mecard(t, n, mut out)
+        return true
+    }
+    if starts(t, "BEGIN:VCARD") is .Some(_) {
+        vcard(t, mut out)
+        return true
+    }
+    if starts(t, "tel:") is .Some(n) { return call(rest(t, n), mut out) }
+    if starts(t, "smsto:") is .Some(n) { return sms(t, n, mut out) }
+    if starts(t, "sms:") is .Some(n) { return sms(t, n, mut out) }
+    if starts(t, "geo:") is .Some(n) { return geo(t, n, mut out) }
+    if starts(t, "mailto:") is .Some(n) {
+        let tail: str = rest(t, n)
+        let q: u64 = 0
+        while q < tail.len() && tail.byte(q) != '?' { q += 1 }
+        let address = std.bytes.Bytes.new()
+        address.push_str_range(tail, 0, q)
+        let subject: str = ""
+        let body: str = ""
+        if q < tail.len() {
+            for p in rest(tail, q + 1).split("&") {
+                let part: str = p.clone()
+                if starts(part, "subject=") is .Some(k) { subject = decoded(rest(part, k)) }
+                if starts(part, "body=") is .Some(k) { body = decoded(rest(part, k)) }
+            }
+        }
+        return mail(decoded(try { address.to_str()? } catch { _ => "" }), subject, body, mut out)
+    }
+    if starts(t, "MATMSG:") is .Some(n) {
+        let to: str = ""
+        let subject: str = ""
+        let body: str = ""
+        for p in pieces(t, n, ';') {
+            if starts(p, "TO:") is .Some(k) { to = rest(p, k) }
+            if starts(p, "SUB:") is .Some(k) { subject = rest(p, k) }
+            if starts(p, "BODY:") is .Some(k) { body = rest(p, k) }
+        }
+        return mail(to, subject, body, mut out)
+    }
+    false
+}
+
+priv fn hex_value(c: u8) -> u8 {
+    if c >= '0' && c <= '9' { return c - '0' }
+    let l: u8 = lower(c)
+    if l >= 'a' && l <= 'f' { return l - 'a' + 10 }
+    16
+}
+
+priv fn decoded(text: str) -> str {
+    let b = std.bytes.Bytes.new()
+    let i: u64 = 0
+    while i < text.len() {
+        let c: u8 = text.byte(i)
+        if c == '%' && i + 2 < text.len() {
+            let h: u8 = hex_value(text.byte(i + 1))
+            let l: u8 = hex_value(text.byte(i + 2))
+            if h < 16 && l < 16 {
+                b.push_byte(h * 16 + l)
+                i += 3
+                continue
+            }
+        }
+        b.push_byte(c)
+        i += 1
+    }
+    try { b.to_str()? } catch { _ => text.clone() }
+}
+
+priv fn what(input: [u8], mut out: std.bytes.Bytes) fails { Error } {
+    if input.is_empty() || input.len() > MAX_TEXT { fail .Bad }
+    let raw = std.bytes.Bytes.new()
+    raw.push_bytes(input[1..input.len()])
+    let text: str = try { raw.to_str()? } catch { _ => fail .Bad }
+    if !classify(input[0], text, mut out) {
+        out.clear()
+        out.push_byte(0u8)
+    }
+}

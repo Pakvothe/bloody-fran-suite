@@ -1,0 +1,670 @@
+/// Codes are drawn from module grids made by zint and then turned, tilted, blurred and noised here; photos of a
+/// sheet are painted pixel by pixel, so the true corners are known.
+namespace scanner
+
+priv fn w32(mut b: std.bytes.Bytes, v: u32) { b.push_u32_le(v) }
+
+priv fn f32_in(mut b: std.bytes.Bytes, v: f64) { b.push_u32_le(std.f32.to_bits(std.f64.to_f32(v))) }
+
+priv fn run(op: u32, input: [u8]) -> (i32, std.bytes.Bytes) {
+    let out = std.bytes.Bytes.new()
+    answer(op, input, mut out) catch {
+        Error.Bad => return (-1, std.bytes.Bytes.new())
+        Error.None => return (-2, std.bytes.Bytes.new())
+        Error.Small => return (-5, std.bytes.Bytes.new())
+    }
+    (out.len().to_i32(), move out)
+}
+
+priv fn read_u32(b: std.bytes.Bytes, at: u64) -> u32 {
+    b.byte(at).to_u32() | (b.byte(at + 1).to_u32() << 8) | (b.byte(at + 2).to_u32() << 16) | (b.byte(at + 3).to_u32() << 24)
+}
+
+priv fn read_f32(b: std.bytes.Bytes, at: u64) -> f64 { std.f32.from_bits(read_u32(b, at)).to_f64() }
+
+priv fn text_of(b: std.bytes.Bytes, from: u64, to: u64) -> str {
+    let t = std.bytes.Bytes.new()
+    for i in from..to { t.push_byte(b.byte(i)) }
+    try { t.to_str()? } catch { _ => "?" }
+}
+
+/// What the decoder said: format, version, level, mask and the bytes of all segments.
+priv struct Read { code: i32, format: u8, version: u8, level: u8, mask: u8, set: u32, text: std.bytes.Bytes }
+
+priv fn read(picture: std.bytes.Bytes) -> Read {
+    let (n, out) = run(4, picture.view_of())
+    let got = Read { code: n, format: 255, version: 0, level: 0, mask: 0, set: 0, text: std.bytes.Bytes.new() }
+    if n < 0 { return got }
+    got.format = out.byte(0)
+    got.version = out.byte(1)
+    got.level = out.byte(2)
+    got.mask = out.byte(3)
+    let at: u64 = 4
+    while at < out.len() {
+        got.set = read_u32(out, at)
+        let size: u64 = read_u32(out, at + 4).to_u64()
+        for i in 0..size { got.text.push_byte(out.byte(at + 8 + i)) }
+        at += 8 + size
+    }
+    got
+}
+
+priv fn says(r: Read, want: str) -> bool {
+    let ok: bool = r.text.len() == want.len()
+    if ok {
+        for i in 0..want.len() {
+            if r.text.byte(i) != want.byte(i) { ok = false }
+        }
+    }
+    if !ok { let _ = dbg("read ${r.code}, ${r.text.len()} bytes, wanted $want") }
+    ok
+}
+
+/// How a drawing is turned, tilted and spoilt.
+priv struct Draw {
+    scale: f64 = 5.0
+    turn: f64 = 0.0
+    tilt: f64 = 0.0
+    blur: u64 = 0
+    noise: u32 = 0
+    inverted: bool = false
+}
+
+priv struct Noise { state: u32 }
+
+@overflow(wrap)
+priv fn next(mut n: Noise) -> u32 {
+    n.state = n.state * 1103515245 + 12345
+    n.state >> 16
+}
+
+/// A gray picture, with its size first, of a grid of dark (#) and light modules on white.
+priv fn draw(rows: [str], d: Draw) -> std.bytes.Bytes {
+    let cols: f64 = rows[0].len().to_f64()
+    let lines: f64 = rows.len().to_f64()
+    let side: f64 = std.f64.max(cols, lines) + 10.0
+    let size: u64 = (side * d.scale * 1.45).to_u64()
+    let half: f64 = size.to_f64() / 2.0
+    let c: f64 = std.f64.cos(d.turn * std.f64.PI / 180.0)
+    let s: f64 = std.f64.sin(d.turn * std.f64.PI / 180.0)
+    let pixels: Vec<u8> = Vec.filled(size * size, 245u8)
+    for y in 0..size {
+        for x in 0..size {
+            let dx: f64 = x.to_f64() - half
+            let dy: f64 = y.to_f64() - half
+            let u: f64 = dx * c + dy * s
+            let v: f64 = 0.0 - dx * s + dy * c
+            // A sheet leaning away: further up is smaller.
+            let w: f64 = 1.0 + d.tilt * v / half
+            let mx: f64 = u / w / d.scale + cols / 2.0
+            let my: f64 = v / w / d.scale + lines / 2.0
+            if mx >= 0.0 && my >= 0.0 && mx < cols && my < lines && rows[my.to_u64()].byte(mx.to_u64()) == '#' {
+                pixels[y * size + x] = 20
+            }
+        }
+    }
+    for _ in 0..d.blur {
+        let copy: Vec<u8> = pixels.clone()
+        for y in 1..size - 1 {
+            for x in 1..size - 1 {
+                let sum: u32 = 0
+                for j in 0..3u64 {
+                    for i in 0..3u64 { sum += copy[(y + j - 1) * size + x + i - 1].to_u32() }
+                }
+                pixels[y * size + x] = (sum / 9).to_u8()
+            }
+        }
+    }
+    let rng = Noise { state: 7 }
+    let out = std.bytes.Bytes.new()
+    w32(mut out, size.to_u32())
+    w32(mut out, size.to_u32())
+    for i in 0..size * size {
+        let v: i64 = pixels[i].to_i64()
+        if d.noise > 0 { v += (next(mut rng) % (2 * d.noise + 1)).to_i64() - d.noise.to_i64() }
+        let p: u8 = std.num.clamp(v, 0, 255).to_u8()
+        out.push_byte(if d.inverted { 255 - p } else { p })
+    }
+    out
+}
+
+/// A barcode: one row of modules, repeated to the given height.
+priv fn bars(row: str, d: Draw) -> std.bytes.Bytes {
+    let rows: Vec<str> = []
+    for _ in 0..30u64 { rows.push(row.clone()) }
+    draw(rows.view_of(), d)
+}
+
+priv const V1: [str; 21] = [
+    "#######..#..#.#######"
+    "#.....#..####.#.....#"
+    "#.###.#.##..#.#.###.#"
+    "#.###.#.#.##..#.###.#"
+    "#.###.#.##.##.#.###.#"
+    "#.....#.###.#.#.....#"
+    "#######.#.#.#.#######"
+    "........#..##........"
+    "#.#####...#.#.#####.."
+    "#.####.##...##..#####"
+    "..#..###..##...#.#..#"
+    "..##....#......#....."
+    ".###.####.##......#.."
+    "........#.#####..#.##"
+    "#######..##.#.#.###.#"
+    "#.....#.########..##."
+    "#.###.#.#.#.#....###."
+    "#.###.#.#.#.#..#.##.."
+    "#.###.#.#..#.#..##..."
+    "#.....#...........#.#"
+    "#######.#.##.#..#...."
+]
+priv const V3_KANJI: [str; 29] = [
+    "#######.##.##..####...#######"
+    "#.....#.####.....###..#.....#"
+    "#.###.#..#.####..#.##.#.###.#"
+    "#.###.#.##..####.##.#.#.###.#"
+    "#.###.#.###.#.#.#.###.#.###.#"
+    "#.....#.#..#.#.#...#..#.....#"
+    "#######.#.#.#.#.#.#.#.#######"
+    ".........####....##.#........"
+    "...#..#..#.#...######..###.##"
+    ".##.##.#.#.##.##.###...#.#..#"
+    "#.....##.##.######.#...##.###"
+    ".#.##...###..##.#####....###."
+    "#.#.###.#.........#.#....###."
+    ".#...#.##...###.######.######"
+    "..#.#.###.#.####...###.#..##."
+    ".#.#....#..#...#....###.#####"
+    "..#.###.#.##..#.#.#.###.##.##"
+    "..#.......#####.#..#.#.##..##"
+    "#.....##.###..##.#.####....##"
+    "..###..#..#..#.##..##...###.."
+    "#...#.#......##.#.#######..##"
+    "........####....#.#.#...####."
+    "#######....####.....#.#.##..."
+    "#.....#....#...######...##.#."
+    "#.###.#...#......##.#####.#.#"
+    "#.###.#.###.#.###.##.##.#..##"
+    "#.###.#..#....#.#######.##..#"
+    "#.....#...#..##.##...#.###.#."
+    "#######.......####.###.#..#.#"
+]
+priv const V5_ECI: [str; 37] = [
+    "#######.###...###.###.##...##.#######"
+    "#.....#.#.#.....#...#.#####.#.#.....#"
+    "#.###.#..#####.##...##.#.#.#..#.###.#"
+    "#.###.#..#.##....#.######.....#.###.#"
+    "#.###.#..###.#####....#..#....#.###.#"
+    "#.....#...#....#.#..#######...#.....#"
+    "#######.#.#.#.#.#.#.#.#.#.#.#.#######"
+    ".........#.###...##.##.#.#..#........"
+    ".#....###.##..####.#.###..#.##.....##"
+    ".#..#..#.##.#....##...#.###.#.##..###"
+    "#.###.##..#...##....##...#.####.#...#"
+    "..#....#..###..#....#.#.###....##..##"
+    "#...#.##.##....#.#######..##.####.###"
+    ".##..#..###.###.###.#.##.#...####..##"
+    "#.###.#.#.#.####...###..#####...#..##"
+    "##..#.........###..##..####.#..#..##."
+    "..#..#####.######.#.##.#..##.#..###.."
+    "#.####..#.#.##.####.###.#...#.#.....#"
+    "##.#.##...##.###......##.##.######..#"
+    "##..##.##.###.....###...#.#####.#...."
+    "#..######...##..#..##.........##.#..."
+    "#.###....##.###..##.....#....##.##..#"
+    "#..#..####.....#.#####.....#..######."
+    "###....##..##...#.###.#.#.#####.###.."
+    "###..##.#.##..#.#.#.###########.###.."
+    "#..#...#..#..#..##.####...#.###..##.#"
+    "#.##..##..#....##...#.####...###.###."
+    "#.#.......##.#..##..####..##....##..."
+    "#....##.#.####...#..####....######.#."
+    "........#.###...######.##...#...####."
+    "#######.#..#...#.#.....######.#.#####"
+    "#.....#.......#..#.#.#....###...#...#"
+    "#.###.#...#..##.##.######...#####.##."
+    "#.###.#....###..#.#.#.#..#...#.###.##"
+    "#.###.#..##.#####...##.####.#....##.#"
+    "#.....#.#..#...#......##.#....##...#."
+    "#######..##...#...##.##.##.#######..#"
+]
+priv const V7: [str; 45] = [
+    "#######..#.#.##.#.##.#...###.###....#.#######"
+    "#.....#..##.#......#####.##..##.#..#..#.....#"
+    "#.###.#.##......####.#.##.#.##.##..#..#.###.#"
+    "#.###.#...###....#.###.##...####.#.##.#.###.#"
+    "#.###.#..####..##..######.#..#.##.###.#.###.#"
+    "#.....#....#..##.#.##...#...##.#......#.....#"
+    "#######.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#.#######"
+    "........#.#..##.#..##...###.#.###.##........."
+    "###.#####.##.#..#.###########.#.###..##...#.."
+    "####.#.##..#.#..#..#........#..###..........#"
+    ".###..#..###......###...##.#....#..#....#####"
+    "..#..#...#.####.#.##......#..#.#..#.#.#....#."
+    "..##.##...#####.#####...#...####....#...#..##"
+    "..##.#..#.######.###.#..#.#..#.##.#.#.#..#.#."
+    ".#.#####....#.#.##.#.####.#.####..#...#.#.##."
+    "#.#.##..#...#..#.##..#.##...#.#.#.#.#.###..#."
+    ".#.#######..#.####.#.##.#.#.##.###...#####..#"
+    ".#..#..##...#..#.#..##.#...#...........#....#"
+    ".###.##....###.###..####.......##..#.#.....##"
+    "#.##.#.#..#.####..#.#..###.#..#..#.#.#.#.###."
+    "#.#.#######.#.#..##.########....#########..##"
+    "##.##...#.#.#..####.#...##.##.#..#.##...##.#."
+    "#####.#.######..#.###.#.####..#.###.#.#.##.##"
+    "..#.#...##.#####....#...#####.####.##...##..."
+    "..############..#.#.#####.###..###########.##"
+    "..#.##...###.#..#...###.##.#...#.#.#....#...#"
+    ".######..#.####..##..#.#.#.##.......#.#....##"
+    ".###.#....##.#..#######...#..#.#..#.#...####."
+    "....#.#.#.#..#.##.##.#.##...####....#.##.##.."
+    "#.#.#..#..#.####.###.#....#..#.##.#.##...###."
+    "...#####.####.####...#.##.#.####..#######..#."
+    "..#.##...###....####.###..#.#..##.#####..#.#."
+    "####..#.##..#.####..##########.###.###.##...."
+    "..#.#..#.##.#..#.#..####.....#.#....####.#.##"
+    "....#.#...#....###....#..#..#..###.###.##.###"
+    ".####..#.#..####...##....#.#..#..#...#.#.#..."
+    "#..##.#.###......###########....###.#####.#.#"
+    "........#.####.#.####...##.##.#..#..#...#.##."
+    "#######.#..#.#..#.#.#.#.####..#.###.#.#.##.#."
+    "#.....#.##...##.....#...##.##.#.##..#...##..."
+    "#.###.#.##.###..#.############.##...#####..#."
+    "#.###.#....#.#..#..###.....#..........###.##."
+    "#.###.#.######.....#.#####..##..#...#.###..##"
+    "#.....#.#..#....#...#..#..#..#.#..#.....#.##."
+    "#######.#.##.#.#.##.#.##....####....#..#..###"
+]
+priv const T_EAN13: str = "...........#.#.###.##..#.###..##..#..##.##.####.#..###.#.#.#.#..###.#.#....#...#..#..#...###.#..#..#...#.#......."
+priv const T_EAN8: str = ".......#.#..##..#..#..##.####.#.#...##.#.#.#..###.#.#....#...#..###..#.#.#......."
+priv const T_UPCA: str = ".........#.#...##.#.####.#.#.####...##.#...##.#...##.#.#.#.##.##..###.#..##..##.#.###..#..###.##.##..#.#........."
+priv const T_C128: str = "##.#..#....#.#...##...#...#.##...#..##.###..#.###.####.#.##..###..#...#.##...###...#.##.##....#.#..#.####.###.####..#..#.##.##.####.#...##.###.##...###.#.##"
+priv const T_C39: str = "#..#.##.##.#.#.##.#.##..#.##.##.#..#.#.##.#.#..#.##.#.#.##.#..##.#..#.#.##.##.#.#..##.#.##.#.##..#.#.##.#..##.#.##.#.##.#.##.#..#.##.#.#.#..##.#..#.##.##.#"
+
+test "a version 1 code, straight and spoilt" {
+    let hello: str = "HELLO WORLD"
+    let r = read(draw(V1, .{}))
+    assert says(r, hello)
+    assert r.format == 0 && r.version == 1 && r.level == 1 && r.mask == 2
+    assert says(read(draw(V1, .{ turn: 37.0 })), hello)
+    assert says(read(draw(V1, .{ turn: 180.0 })), hello)
+    assert says(read(draw(V1, .{ inverted: true })), hello)
+    assert says(read(draw(V1, .{ blur: 2 })), hello)
+    assert says(read(draw(V1, .{ noise: 60 })), hello)
+    assert says(read(draw(V1, .{ tilt: 0.12, turn: 8.0 })), hello)
+    assert says(read(draw(V1, .{ scale: 2.0 })), hello)
+}
+
+test "kanji, at level H and mask 7" {
+    let r = read(draw(V3_KANJI, .{ turn: 250.0 }))
+    assert r.code > 0 && r.level == 3 && r.mask == 7 && r.set == 20
+    // Shift JIS, two bytes for each of the seven characters.
+    assert r.text.len() == 14 && r.text.byte(0) == 0x93 && r.text.byte(1) == 0x5F
+}
+
+test "UTF-8 said with an ECI" {
+    let r = read(draw(V5_ECI, .{ turn: 12.0, tilt: 0.08 }))
+    assert r.set == 26 && r.level == 2 && r.mask == 5
+    assert says(r, "ñandú çãõ €")
+}
+
+test "a version 7 code, whose version is written in it" {
+    let want: str = "https://example.com/a/rather/long/path?with=query&and=more#of-it-0123456789012345678901234567890123456789"
+    let r = read(draw(V7, .{ scale: 4.0, turn: 100.0, tilt: 0.1 }))
+    assert r.version == 7 && r.level == 0
+    assert says(r, want)
+}
+
+test "a damaged code is corrected" {
+    let rows: Vec<str> = []
+    for i in 0..V3_KANJI.len() {
+        let row: str = V3_KANJI[i].clone()
+        if i >= 12 && i < 17 {
+            let b = std.bytes.Bytes.new()
+            for k in 0..row.len() { b.push_byte(if k >= 12 && k < 17 { '#' } else { row.byte(k) }) }
+            row = try { b.to_str()? } catch { _ => "" }
+        }
+        rows.push(move row)
+    }
+    let r = read(draw(rows.view_of(), .{}))
+    assert r.text.len() == 14
+}
+
+test "barcodes, both ways up and turned" {
+    let cases: [(str, u8, str); 5] = [
+        (T_EAN13, 1, "7791234567898"), (T_EAN8, 2, "12345670"), (T_UPCA, 3, "036000291452"), (T_C128, 4, "AB-12345678xy"), (T_C39, 5, "SCAN-42 OK")
+    ]
+    for i in 0..5u64 {
+        let turns: [f64; 4] = [0.0, 180.0, 90.0, 14.0]
+        for k in 0..4u64 {
+            let r = read(bars(cases[i].0, .{ scale: 3.0, turn: turns[k] }))
+            assert says(r, cases[i].2)
+            assert r.format == cases[i].1
+        }
+        assert says(read(bars(cases[i].0, .{ scale: 3.0, blur: 1, noise: 20 })), cases[i].2)
+    }
+}
+
+test "nothing to read" {
+    assert read(draw(["..........", "..........", "..........", ".........."], .{})).code == -2
+    let rng = Noise { state: 3 }
+    let b = std.bytes.Bytes.new()
+    w32(mut b, 200)
+    w32(mut b, 200)
+    for _ in 0..40000u64 { b.push_byte(next(mut rng).to_u8()) }
+    assert read(b).code == -2
+}
+
+test "a camera frame tries one way at a time" {
+    let p = draw(V1, .{ inverted: true })
+    let seen: u32 = 0
+    for turn in 0..8u32 {
+        let b = std.bytes.Bytes.new()
+        w32(mut b, turn)
+        b.push_bytes(p.view_of())
+        let (n, _) = run(8, b.view_of())
+        if n > 0 { seen |= 1u32 << turn }
+    }
+    // Inverted codes are looked for in frames 1 and 5 of every eight.
+    assert seen & 2 != 0 && seen & 1 == 0
+}
+
+// ---- the sheet ----
+
+priv fn inside_of(q: [(f64, f64); 4], x: f64, y: f64) -> bool {
+    for i in 0..4u64 {
+        let (ax, ay) = q[i]
+        let (bx, by) = q[(i + 1) % 4]
+        if (bx - ax) * (y - ay) - (by - ay) * (x - ax) < 0.0 { return false }
+    }
+    true
+}
+
+/// A sheet with lines of writing on a table of the given gray, with a shadow over the left part.
+priv fn photo(q: [(f64, f64); 4], table: u8, shadow: u32) -> std.bytes.Bytes {
+    let w: u64 = 300
+    let h: u64 = 400
+    let rng = Noise { state: 11 }
+    let b = std.bytes.Bytes.new()
+    w32(mut b, w.to_u32())
+    w32(mut b, h.to_u32())
+    for y in 0..h {
+        for x in 0..w {
+            let v: u32 = table.to_u32()
+            if inside_of(q, x.to_f64(), y.to_f64()) {
+                v = 236
+                if y % 22 < 3 && x % 9 < 6 && y > 100 && y < 300 && x > 90 && x < 210 { v = 40 }
+            }
+            if x < 110 + y / 8 { v = v * (100 - shadow) / 100 }
+            v = v + next(mut rng) % 7
+            b.push_byte(std.num.min(v, 255u32).to_u8())
+        }
+    }
+    b
+}
+
+priv fn found(picture: std.bytes.Bytes, q: [(f64, f64); 4], most: f64) -> bool {
+    let (n, out) = run(0, picture.view_of())
+    if n != 36 || read_u32(out, 0) != 1 { return false }
+    let ok: bool = true
+    for i in 0..4u64 {
+        let x: f64 = read_f32(out, 4 + i * 8)
+        let y: f64 = read_f32(out, 8 + i * 8)
+        if std.f64.hypot(x - q[i].0, y - q[i].1) > most {
+            let _ = dbg("corner $i at $x $y, wanted ${q[i].0} ${q[i].1}")
+            ok = false
+        }
+    }
+    ok
+}
+
+test "a sheet on a dark table, turned and in perspective" {
+    let q: [(f64, f64); 4] = [(70.0, 50.0), (245.0, 75.0), (265.0, 350.0), (35.0, 325.0)]
+    assert found(photo(q, 60, 0), q, 4.0)
+}
+
+test "a sheet on a light table, partly in shadow" {
+    let q: [(f64, f64); 4] = [(55.0, 40.0), (250.0, 55.0), (240.0, 355.0), (45.0, 340.0)]
+    assert found(photo(q, 180, 30), q, 4.0)
+}
+
+test "no sheet: the whole picture, and not sure" {
+    let q: [(f64, f64); 4] = [(0.0, 0.0), (0.0, 0.0), (0.0, 0.0), (0.0, 0.0)]
+    let (n, out) = run(0, photo(q, 120, 0).view_of())
+    assert n == 36 && read_u32(out, 0) == 0
+    assert read_f32(out, 12) == 300.0 && read_f32(out, 24) == 400.0
+}
+
+// ---- the page ----
+
+priv fn size_of(src_w: u32, src_h: u32, longest: u32, q: [f64; 8]) -> (i32, u32, u32) {
+    let b = std.bytes.Bytes.new()
+    w32(mut b, src_w)
+    w32(mut b, src_h)
+    w32(mut b, longest)
+    for v in q { f32_in(mut b, v) }
+    let (n, out) = run(1, b.view_of())
+    if n != 8 { return (n, 0, 0) }
+    (n, read_u32(out, 0), read_u32(out, 4))
+}
+
+test "page size: A4 and Letter when close, and no sharper than the photo" {
+    // Seen from above.
+    assert size_of(3000, 4000, 2000, [100.0, 100.0, 2100.0, 100.0, 2100.0, 2900.0, 100.0, 2900.0]) == (8, 1414, 2000)
+    assert size_of(3000, 4000, 2000, [100.0, 100.0, 2100.0, 100.0, 2100.0, 2690.0, 100.0, 2690.0]) == (8, 1545, 2000)
+    // Lying, and a long receipt keeps its shape.
+    assert size_of(3000, 2000, 1600, [0.0, 0.0, 2828.0, 0.0, 2828.0, 2000.0, 0.0, 2000.0]) == (8, 1600, 1131)
+    assert size_of(1000, 3000, 2000, [300.0, 100.0, 700.0, 100.0, 700.0, 2100.0, 300.0, 2100.0]) == (8, 400, 2000)
+}
+
+test "page size of an A4 sheet leaning back" {
+    // A 210 x 297 sheet turned 35 degrees away from a lens of focal length 2000 at 600 mm.
+    let c: f64 = std.f64.cos(35.0 * std.f64.PI / 180.0)
+    let s: f64 = std.f64.sin(35.0 * std.f64.PI / 180.0)
+    let q: [f64; 8] = [0.0; 8]
+    let corners: [(f64, f64); 4] = [(-105.0, -148.5), (105.0, -148.5), (105.0, 148.5), (-105.0, 148.5)]
+    for i in 0..4u64 {
+        let (x, y) = corners[i]
+        let z: f64 = 600.0 - y * s
+        q[i * 2] = 750.0 + 2000.0 * x / z
+        q[i * 2 + 1] = 1000.0 + 2000.0 * y * c / z
+    }
+    let (n, w, h) = size_of(1500, 2000, 2000, q)
+    assert n == 8
+    let ratio: f64 = h.to_f64() / w.to_f64()
+    assert std.f64.abs(ratio - 1.414) < 0.01
+}
+
+test "corners that do not make a sheet are refused" {
+    assert size_of(100, 100, 100, [10.0, 10.0, 90.0, 90.0, 90.0, 10.0, 10.0, 90.0]).0 == -1
+    assert size_of(100, 100, 100, [10.0, 10.0, 10.0, 90.0, 90.0, 90.0, 90.0, 10.0]).0 == -1
+    assert size_of(100, 100, 100, [10.0, 10.0, 11.0, 10.0, 11.0, 11.0, 10.0, 11.0]).0 == -1
+}
+
+test "the looks take a shadow away" {
+    let q: [(f64, f64); 4] = [(0.0, 0.0), (299.0, 0.0), (299.0, 399.0), (0.0, 399.0)]
+    let p = photo(q, 60, 45)
+    let (n, paper_grid) = run(2, p.view_of())
+    assert n > 8
+    for kind in 1..4u32 {
+        let b = std.bytes.Bytes.new()
+        w32(mut b, kind)
+        w32(mut b, 300)
+        w32(mut b, 400)
+        w32(mut b, 0)
+        w32(mut b, 400)
+        for i in 0..paper_grid.len() { b.push_byte(paper_grid.byte(i)) }
+        for i in 8..p.len() {
+            let v: u8 = p.byte(i)
+            b.push_byte(v)
+            b.push_byte(v)
+            b.push_byte(v)
+            b.push_byte(255u8)
+        }
+        let (m, out) = run(3, b.view_of())
+        assert m == 300 * 400 * 4
+        // Empty paper in the shadow and out of it is white; writing stays dark.
+        assert out.byte((50 * 300 + 30) * 4) > 245 && out.byte((50 * 300 + 260) * 4) > 245
+        assert out.byte((133 * 300 + 101) * 4) < 90 && out.byte((133 * 300 + 101) * 4 + 3) == 255
+    }
+}
+
+// ---- meaning ----
+
+priv fn means(format: u8, text: str) -> (u8, str) {
+    let b = std.bytes.Bytes.new()
+    b.push_byte(format)
+    b.push_str(text)
+    let (n, out) = run(5, b.view_of())
+    if n < 1 { return (255, "") }
+    let all = std.bytes.Bytes.new()
+    let at: u64 = 1
+    while at < out.len() {
+        let id: u8 = out.byte(at)
+        let size: u64 = read_u32(out, at + 1).to_u64()
+        all.push_u64(id.to_u64())
+        all.push_str("=")
+        all.push_str(text_of(out, at + 5, at + 5 + size))
+        all.push_str(";")
+        at += 5 + size
+    }
+    (out.byte(0), try { all.to_str()? } catch { _ => "" })
+}
+
+test "links say their real host" {
+    assert means(0, "https://example.org/x?y=1") == (1u8, "1=https://example.org/x?y=1;14=example.org;")
+    assert means(0, "HTTP://Example.com") == (1u8, "1=http://Example.com;14=Example.com;")
+    assert means(0, "http://google.com@evil.example/login") == (1u8, "1=http://google.com@evil.example/login;14=evil.example;")
+    assert means(0, "www.example.org") == (1u8, "1=https://www.example.org;14=www.example.org;")
+    assert means(0, "urlto:http://a.example") == (1u8, "1=http://a.example;14=a.example;")
+}
+
+test "other schemes are only text" {
+    for t in ["javascript:alert(1)", "file:///etc/passwd", "intent://x#Intent;end", "market://details?id=x", "http://a b.com", "https://", "content://x", "tel:*#06#", "tel:*100#", "smsto:*123:hi", "plain words"] {
+        assert means(0, t).0 == 0
+    }
+}
+
+test "wifi, contacts, phone, message, mail and place" {
+    assert means(0, "WIFI:T:WPA;S:Casa\\;1;P:a\\\\b\\:c;;") == (2u8, "2=Casa;1;3=a\\b:c;4=WPA;")
+    assert means(0, "WIFI:S:free;T:nopass;H:true;;") == (2u8, "2=free;15=1;")
+    assert means(0, "WIFI:T:WPA;P:x;;").0 == 0
+    assert means(0, "MECARD:N:Perez,Ana;TEL:+54 11 5555-0101;EMAIL:ana@example.com;;")
+        == (3u8, "5=Ana Perez;6=+54 11 5555-0101;7=ana@example.com;")
+    assert means(0, "BEGIN:VCARD\r\nVERSION:3.0\r\nN:Perez;Ana;;;\r\nitem1.TEL;TYPE=CELL:555-0101\r\nORG:Acme;Ventas\r\nNOTE:uno\\nd\r\n os\r\nEND:VCARD\r\n")
+        == (3u8, "6=555-0101;8=Acme, Ventas;11=uno\ndos;5=Ana Perez;")
+    assert means(0, "tel:+1 (555) 010-2030") == (4u8, "1=tel:+15550102030;6=+1 (555) 010-2030;")
+    assert means(0, "SMSTO:555-0101:hola: que tal") == (5u8, "1=smsto:5550101;6=5550101;12=hola: que tal;")
+    assert means(0, "sms:5550101?body=ok") == (5u8, "1=smsto:5550101;6=5550101;12=ok;")
+    assert means(0, "mailto:a@example.com?subject=Hi%20there&bcc=x@evil.example")
+        == (6u8, "1=mailto:a@example.com?subject=Hi%20there;7=a@example.com;13=Hi there;")
+    assert means(0, "MATMSG:TO:a@example.com;SUB:S;BODY:B;;") == (6u8, "1=mailto:a@example.com?subject=S&body=B;7=a@example.com;13=S;12=B;")
+    assert means(0, "geo:-34.6,-58.38") == (7u8, "1=geo:-34.6,-58.38;9=-34.6,-58.38;")
+    assert means(0, "geo:-34.6,-58.38?q=Plaza de Mayo") == (7u8, "1=geo:-34.6,-58.38?q=Plaza%20de%20Mayo;9=-34.6,-58.38;")
+    assert means(0, "geo:999,0").0 == 0
+    assert means(1, "7791234567898").0 == 8
+    assert means(4, "https://a.example").0 == 1
+}
+
+// ---- files ----
+
+priv fn name(typed: str) -> str {
+    let (n, out) = run(7, std.bytes.of_str(typed).view_of())
+    if n < 0 { return "-" }
+    text_of(out, 0, out.len())
+}
+
+test "file names" {
+    assert name("  Factura 12/2026 ") == "Factura 12 2026"
+    assert name("..hidden.") == "hidden"
+    assert name("a:b*c?d\"e<f>g|h\\i") == "a b c d e f g h i"
+    assert name("") == "-" && name(" . ") == "-" && name("///") == "-"
+    let long: str = ""
+    for _ in 0..80u64 { long.push("ñ") }
+    assert name(long).len() == 100
+}
+
+test "the table of a PDF points at its objects" {
+    let b = std.bytes.Bytes.new()
+    w32(mut b, 2)
+    for v in [1000u32, 1414, 5000, 1600, 1236, 70] { w32(mut b, v) }
+    let (n, out) = run(6, b.view_of())
+    assert n > 0 && read_u32(out, 0) == 3
+    // The file as Java writes it, with stand-ins of the right length for the pictures.
+    let file = std.bytes.Bytes.new()
+    let at: u64 = 4
+    let pictures: [u64; 2] = [5000, 70]
+    for i in 0..3u64 {
+        let size: u64 = read_u32(out, at).to_u64()
+        for k in 0..size { file.push_byte(out.byte(at + 4 + k)) }
+        at += 4 + size
+        if i < 2 {
+            for _ in 0..pictures[i] { file.push_byte('j') }
+        }
+    }
+    assert at == out.len()
+    let all: str = ""
+    for i in 0..file.len() {
+        let c: u8 = file.byte(i)
+        all.push_byte(if c < 128 { c } else { '?' })
+    }
+    let table: u64 = try { all.find("\nxref\n")? } catch { _ => 0 } + 1
+    let tail: str = "startxref\n"
+    std.text.push_u64(mut tail, table)
+    tail.push("\n%%EOF\n")
+    assert all.ends_with(tail)
+    // "xref\n0 9\n" and then entries of twenty bytes, the first one empty.
+    for i in 1..9u64 {
+        let entry: u64 = table + 9 + i * 20
+        let offset: u64 = 0
+        for k in 0..10u64 { offset = offset * 10 + (file.byte(entry + k) - '0').to_u64() }
+        let want: str = ""
+        std.text.push_u64(mut want, i)
+        want.push(" 0 obj")
+        assert text_of(file, offset, offset + want.len()) == want
+    }
+    assert all.contains("/MediaBox [0 0 595 842]") && all.contains("/MediaBox [0 0 792 612]")
+    assert sheet(100, 1000) == (84, 842)
+}
+
+test "cut off and senseless input is refused, never a trap" {
+    assert run(4, [1u8, 2, 3]).0 == -1
+    assert run(99, [0u8]).0 == -1
+    assert run(0, [255u8, 255, 255, 255, 255, 255, 255, 255]).0 == -1
+    assert run(6, [1u8, 0, 0, 0]).0 == -1
+}
+
+test "random input" (seed: u64) {
+    let rng = Noise { state: seed.to_u32() + 1 }
+    for _ in 0..60u64 {
+        for op in 0..9u32 {
+            let b = std.bytes.Bytes.new()
+            // Mostly a header that could pass, then anything.
+            if next(mut rng) % 3 != 0 {
+                if op == 8 { w32(mut b, next(mut rng)) }
+                if op == 0 || op == 2 || op == 4 || op == 8 {
+                    let w: u32 = 21 + next(mut rng) % 40
+                    let h: u32 = 21 + next(mut rng) % 40
+                    w32(mut b, w)
+                    w32(mut b, h)
+                    for _ in 0..w * h { b.push_byte(if next(mut rng) % 2 == 0 { 0u8 } else { 255u8 }) }
+                }
+            }
+            if b.is_empty() {
+                let n: u32 = next(mut rng) % 200
+                for _ in 0..n { b.push_byte(next(mut rng).to_u8()) }
+            }
+            if op == 5 {
+                b.clear()
+                let heads: [str; 6] = ["WIFI:", "MECARD:", "BEGIN:VCARD\n", "mailto:%", "geo:,", "http://"]
+                b.push_byte((next(mut rng) % 6).to_u8())
+                b.push_str(heads[(next(mut rng) % 6).to_u64()])
+                let n: u32 = next(mut rng) % 60
+                let marks: str = ";:,.\\@/?=&%0123 aZ\n"
+                for _ in 0..n { b.push_byte(marks.byte((next(mut rng).to_u64()) % marks.len())) }
+            }
+            let (n, _) = run(op, b.view_of())
+            assert n >= -5
+        }
+    }
+}
