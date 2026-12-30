@@ -1,0 +1,127 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_short">Clima</string>
+    <string name="refresh">Actualizar</string>
+    <string name="places">Lugares</string>
+    <string name="try_again">Reintentar</string>
+    <string name="welcome">Buscá tu ciudad para ver cómo está el clima.</string>
+    <string name="search_city">Buscar una ciudad</string>
+    <string name="add_city">Agregar una ciudad</string>
+    <string name="city_hint">Nombre de la ciudad</string>
+    <string name="type_more">Escribí al menos dos letras.</string>
+    <string name="searching">Buscando…</string>
+    <string name="no_city">No hay ninguna ciudad con ese nombre.</string>
+    <string name="offline_search">Sin conexión. Para buscar hace falta internet.</string>
+    <string name="broken_search">La búsqueda no anduvo. Probá de nuevo.</string>
+    <string name="use_location">Usar mi ubicación</string>
+    <string name="my_location">Mi ubicación</string>
+    <string name="finding">Buscando dónde estás…</string>
+    <string name="location_off">La ubicación está apagada en este teléfono</string>
+    <string name="location_unknown">No pude encontrar dónde estás</string>
+    <string name="no_permission">La ubicación no está permitida</string>
+    <string name="no_permission_text">La app funciona igual: buscá tu ciudad por el nombre.</string>
+    <string name="open_settings">Abrir ajustes del teléfono</string>
+    <string name="move_up">Subir %s</string>
+    <string name="remove_named">Quitar %s</string>
+    <string name="remove_ask">¿Quitar %s?</string>
+    <string name="remove">Quitar</string>
+    <string name="places_full">Entran 20 lugares. Primero quitá uno.</string>
+    <string name="loading">Trayendo el pronóstico…</string>
+    <string name="offline_empty">Sin conexión, y todavía no hay nada guardado de este lugar.</string>
+    <string name="broken_empty">El servicio del clima no dio un pronóstico.</string>
+    <string name="updating">Actualizando…</string>
+    <string name="updated">Actualizado %s</string>
+    <string name="offline_saved">Sin conexión · pronóstico de %s</string>
+    <string name="broken_saved">No se pudo actualizar · pronóstico de %s</string>
+    <string name="just_now">recién</string>
+    <string name="too_old">El pronóstico guardado ya pasó. Conectate para traer uno nuevo.</string>
+    <string name="sky_clear">Despejado</string>
+    <string name="sky_mostly_clear">Mayormente despejado</string>
+    <string name="sky_partly">Parcialmente nublado</string>
+    <string name="sky_cloudy">Nublado</string>
+    <string name="sky_fog">Niebla</string>
+    <string name="sky_drizzle">Llovizna</string>
+    <string name="sky_freezing_drizzle">Llovizna helada</string>
+    <string name="sky_light_rain">Lluvia leve</string>
+    <string name="sky_rain">Lluvia</string>
+    <string name="sky_heavy_rain">Lluvia fuerte</string>
+    <string name="sky_freezing_rain">Lluvia helada</string>
+    <string name="sky_light_snow">Nevada leve</string>
+    <string name="sky_snow">Nieve</string>
+    <string name="sky_heavy_snow">Nevada fuerte</string>
+    <string name="sky_showers">Chaparrones</string>
+    <string name="sky_heavy_showers">Chaparrones fuertes</string>
+    <string name="sky_snow_showers">Chaparrones de nieve</string>
+    <string name="sky_storm">Tormenta</string>
+    <string name="sky_hail">Tormenta con granizo</string>
+    <string name="sky_unknown">Sin datos del cielo</string>
+    <string name="rain_none">Hoy no llueve</string>
+    <string name="rain_from">Lluvia desde las %s</string>
+    <string name="rain_until">Llueve hasta las %s aprox.</string>
+    <string name="rain_now">Está lloviendo</string>
+    <string name="snow_from">Nieve desde las %s</string>
+    <string name="snow_until">Nieva hasta las %s aprox.</string>
+    <string name="snow_now">Está nevando</string>
+    <string name="rain_soon">Lluvia en menos de una hora</string>
+    <string name="snow_soon">Nieve en menos de una hora</string>
+    <string name="tomorrow_at">%s de mañana</string>
+    <string name="feels">Sensación %s</string>
+    <string name="high_low">Máx. %1$s · Mín. %2$s</string>
+    <string name="wind">Viento</string>
+    <string name="speed">Velocidad</string>
+    <string name="gusts">Ráfagas</string>
+    <string name="from">Del %s</string>
+    <string name="inch">pulg.</string>
+    <string name="next_hours">Próximas 24 horas</string>
+    <string name="row_chance">Lluvia</string>
+    <string name="row_wind">Viento</string>
+    <string name="row_gust">Ráfaga</string>
+    <string name="hour_spoken">%1$s: %2$s, lluvia %3$s, viento %4$s, ráfagas %5$s</string>
+    <string name="days">7 días</string>
+    <string name="today">Hoy</string>
+    <string name="day_spoken">%1$s: %2$s, máxima %3$s, mínima %4$s, lluvia %5$s. Ver sus horas</string>
+    <string name="day_wind">Viento hasta %1$s\nRáfagas hasta %2$s</string>
+    <string name="day_rain">Lluvia: %1$s de probabilidad, %2$s</string>
+    <string name="humidity">Humedad</string>
+    <string name="uv">Índice UV</string>
+    <string name="sunrise">Amanecer</string>
+    <string name="sunset">Atardecer</string>
+    <string name="polar_night">Hoy no sale el sol</string>
+    <string name="midnight_sun">Hoy el sol no se pone</string>
+    <string name="temperature">Temperatura</string>
+    <string name="wind_speed">Velocidad del viento</string>
+    <string name="rain_amount">Cantidad de lluvia</string>
+    <string name="credit">Datos del clima: Open-Meteo.com</string>
+    <string name="credit_long">Weather data by Open-Meteo.com (CC BY 4.0). Solo se le mandan coordenadas redondeadas o la ciudad que escribís.</string>
+    <plurals name="minutes_ago">
+        <item quantity="one">hace %d min</item>
+        <item quantity="other">hace %d min</item>
+    </plurals>
+    <plurals name="hours_ago">
+        <item quantity="one">hace %d h</item>
+        <item quantity="other">hace %d h</item>
+    </plurals>
+    <plurals name="days_ago">
+        <item quantity="one">hace %d día</item>
+        <item quantity="other">hace %d días</item>
+    </plurals>
+    <string-array name="points">
+        <item>N</item>
+        <item>NE</item>
+        <item>E</item>
+        <item>SE</item>
+        <item>S</item>
+        <item>SO</item>
+        <item>O</item>
+        <item>NO</item>
+    </string-array>
+    <string-array name="uv_levels">
+        <item>bajo</item>
+        <item>moderado</item>
+        <item>alto</item>
+        <item>muy alto</item>
+        <item>extremo</item>
+    </string-array>
+    <string name="uv_named">UV · %s</string>
+    <string name="from_within">del %s</string>
+</resources>

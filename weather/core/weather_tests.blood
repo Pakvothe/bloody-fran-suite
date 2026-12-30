@@ -1,0 +1,212 @@
+namespace weather
+
+priv fn call(op: u32, input: str) -> (i32, str) {
+    let out: Vec<u8> = Vec.filled(65536, 0)
+    let n: i32 = answer(op, std.bytes.of_str(input), mut out.items.slice_mut(0, 65536))
+    let b = std.bytes.Bytes.new()
+    if n > 0 { b.push_bytes(out.view_of()[0..n.to_u64()]) }
+    let text: str = try { b.to_str()? } catch { std.Malformed { .. } => "?" }
+    (n, text)
+}
+
+priv fn saved(name: str) -> str needs { std.sys.Fs } {
+    try { std.sys.Fs.read_text("testdata/$name.json")? } catch {
+        std.sys.IoError { .. } => ""
+        std.Malformed { .. } => ""
+    }
+}
+
+priv fn line(text: str, start: str) -> str {
+    for l in text.lines() {
+        if l.starts_with(start) { return l.clone() }
+    }
+    ""
+}
+
+priv fn count(text: str, start: str) -> u64 {
+    let n: u64 = 0
+    for l in text.lines() {
+        if l.starts_with(start) { n += 1 }
+    }
+    n
+}
+
+/// A record with one day from 1000000 and the hours given as (hours after it, probability, tenths of mm, code).
+priv fn made(now_code: i64, now_mm: i64, hours: [(i64, i64, i64, i64)]) -> str {
+    let text = std.bytes.Bytes.new()
+    text.push_str("W 0 UTC\nC 1000000 200 190 50 $now_code 1 100 90 200 $now_mm\n")
+    for h in hours {
+        let at: i64 = 1000000 + h.0 * 3600
+        text.push_str("H $at 200 ${h.1} ${h.2} ${h.3} 100 90 200 1\n")
+    }
+    text.push_str("D 1000000 250 150 3 1020000 1060000 50 0 0 100 200 90\n")
+    text.push_str("D 1086400 250 150 3 1106400 1146400 50 0 0 100 200 90\n")
+    try { text.to_str()? } catch { std.Malformed { .. } => "" }
+}
+
+priv fn rain(record: str, now: i64) -> str {
+    line(call(1, "$now 0 0 0\n$record").1, "R ")
+}
+
+test "real answers are read and shown" {
+    provide { std.sys.Host } {
+        for name in ["ba", "tokyo", "longyearbyen", "kolkata", "mcmurdo"] {
+            let got = call(0, saved(name))
+            assert got.0 > 0
+            assert count(got.1, "H ") == 168
+            assert count(got.1, "D ") == 7
+            let view = call(1, "1798585200 0 0 0\n${got.1}")
+            assert view.0 > 0
+            assert count(view.1, "H ") == 168
+            assert count(view.1, "D ") == 7
+            assert count(view.1, "T ") == 1
+        }
+    }
+}
+
+test "the southern city: values and zone" {
+    provide { std.sys.Host } {
+        let rec = call(0, saved("ba")).1
+        assert line(rec, "W ") == "W -10800 America/Argentina/Buenos_Aires"
+        assert line(rec, "C ") == "C 1798585200 257 287 71 55 1 56 345 349 3"
+        let view = call(1, "1798585200 0 0 0\n$rec").1
+        assert line(view, "N ") == "N 26 29 71 4 5 1 6 345 0 35 0.3"
+        let us = call(1, "1798585200 1 1 1\n$rec").1
+        assert line(us, "N ") == "N 78 84 71 4 5 1 3 345 0 22 0.01"
+        let ms = call(1, "1798585200 0 2 0\n$rec").1
+        assert line(ms, "N ") == "N 26 29 71 4 5 1 2 345 0 10 0.3"
+    }
+}
+
+test "no sunrise and no sunset" {
+    provide { std.sys.Host } {
+        let north = call(1, "1798585200 0 0 0\n${call(0, saved("longyearbyen")).1}").1
+        assert line(north, "T ").ends_with(" 1")
+        let south = call(1, "1798585200 0 0 0\n${call(0, saved("mcmurdo")).1}").1
+        assert line(south, "T ").ends_with(" 2")
+    }
+}
+
+test "the next 24 hours start with the one in course" {
+    provide { std.sys.Host } {
+        let rec = call(0, saved("ba")).1
+        let view = call(1, "1798587000 0 0 0\n$rec").1
+        let soon: u64 = 0
+        let first = ""
+        for l in view.lines() {
+            if l.starts_with("H ") && l.split(" ")[3] == "1" {
+                if soon == 0 { first = l.split(" ")[1].clone() }
+                soon += 1
+            }
+        }
+        assert soon == 24
+        assert first == "1798585200"
+    }
+}
+
+test "old forecasts keep only what is left" {
+    provide { std.sys.Host } {
+        let rec = call(0, saved("ba")).1
+        let two_days_later: i64 = 1798585200 + 2 * 86400 + 100
+        let view = call(1, "$two_days_later 0 0 0\n$rec").1
+        assert count(view, "D ") == 4 || count(view, "D ") == 5
+        let gone = call(1, "1900000000 0 0 0\n$rec").1
+        assert count(gone, "D ") == 0
+        assert count(gone, "H ") == 0
+        assert line(gone, "R ") == "R 0 0"
+    }
+}
+
+test "next rain" {
+    // Dry, then rain in the hour that ends 3 hours from now.
+    assert rain(made(0, 0, [(1, 0, 0, 0), (2, 0, 0, 0), (3, 80, 12, 61)]), 1000000) == "R 1 1007200"
+    assert rain(made(0, 0, [(1, 0, 0, 0), (2, 20, 12, 61)]), 1000000) == "R 0 0"
+    assert rain(made(0, 0, [(1, 60, 0, 61)]), 1000000) == "R 7 0"
+    assert rain(made(0, 0, [(3, 80, 12, 73)]), 1000000) == "R 4 1007200"
+    // Raining now.
+    assert rain(made(61, 5, [(1, 90, 5, 61), (2, 90, 5, 61), (3, 0, 0, 0)]), 1000000) == "R 2 1007200"
+    assert rain(made(61, 5, [(1, 90, 5, 61), (2, 90, 5, 61)]), 1000000) == "R 3 0"
+    assert rain(made(73, 0, [(1, 90, 5, 73), (2, 0, 0, 0)]), 1000000) == "R 5 1003600"
+    // What it was doing three hours ago is not now.
+    assert rain(made(61, 5, [(4, 0, 0, 0)]), 1010800) == "R 0 0"
+}
+
+test "unknown values stay unknown" {
+    let rec = "W 0 -\nC 1000000 200 - - - - - - - -\nH 1003600 - - - - - - - -\nD 1000000 - - - - - - - - - - -\n"
+    let view = call(1, "1000000 1 1 1\n$rec")
+    assert view.0 > 0
+    assert line(view.1, "N ") == "N 68 - - 2 19 - - - - - 0"
+}
+
+test "damaged and refused answers" {
+    provide { std.sys.Host } {
+        assert call(0, "").0 == -2
+        assert call(0, "{}").0 == -2
+        assert call(0, "[1,2]").0 == -2
+        assert call(0, "{\"error\":true,\"reason\":\"no\"}").0 == -3
+        assert call(0, "<html>login to this wifi</html>").0 == -2
+        let whole = saved("ba")
+        assert call(0, whole[0..whole.len() / 2].clone()).0 == -2
+        assert call(0, whole.replace("\"temperature_2m\":25.7", "\"temperature_2m\":null")).0 == -2
+        assert call(0, whole.replace("\"temperature_2m\":25.7", "\"temperature_2m\":\"warm\"")).0 == -2
+        assert call(1, "nonsense").0 == -2
+        assert call(1, "1 0 0 0\nW 0 -\n").0 == -2
+        assert call(1, "1 9 0 0\n").0 == -2
+        assert call(7, "").0 == -1
+        let small: Vec<u8> = Vec.filled(10, 0)
+        assert answer(0, std.bytes.of_str(whole), mut small.items.slice_mut(0, 10)) == -5
+    }
+}
+
+test "search results" {
+    provide { std.sys.Host } {
+        let got = call(2, saved("geo_cordoba"))
+        assert got.0 > 0
+        assert line(got.1, "-31.41\t") == "-31.41\t-64.19\tCórdoba\tProvincia de Córdoba, Argentina"
+        assert line(got.1, "37.89\t") == "37.89\t-4.77\tCórdoba\tAndalucía, España"
+        assert call(2, "{\"generationtime_ms\":0.03}").0 == 0
+        assert call(2, "{}").0 == -2
+        assert call(2, "{\"error\":true}").0 == -3
+        assert call(2, "{\"generationtime_ms\":1,\"results\":[{\"name\":\"a\\tb\",\"latitude\":1,\"longitude\":2}]}").1 == "1.00\t2.00\tab\t\n"
+    }
+}
+
+test "saved places" {
+    let file = "-34.61\t-58.38\t0\tBuenos Aires\tArgentina\n-34.610\t-58.380\t0\tagain\t\nbroken\n99\t0\t0\tfar\t\n1.234\t-0.05\t1\tMi ubicación\t\n5\t5\t1\tanother gps\t\n"
+    assert call(3, file).1 == "-34.61\t-58.38\t0\tBuenos Aires\tArgentina\n-34.61\t-58.38\t0\tagain\t\n1.23\t-0.05\t1\tMi ubicación\t\n"
+}
+
+test "units by country" {
+    assert call(4, "US").1 == "1 1 1"
+    assert call(4, "GB").1 == "0 1 0"
+    assert call(4, "AR").1 == "0 0 0"
+    assert call(4, "").1 == "0 0 0"
+}
+
+test "damaged input never stops the core" (seed: u64) {
+    provide { std.sys.Host } {
+        let whole = std.bytes.of_str(saved("ba"))
+        let record = std.bytes.of_str(call(0, saved("ba")).1)
+        let x: u64 = (seed * 2654435761 + 12345) % 2147483648
+        let out: Vec<u8> = Vec.filled(65536, 0)
+        for _ in 0..60 {
+            for op in 0..5 {
+                let base: Vec<u8> = if op == 1 { record.slice(0, record.len()) } else { whole.slice(0, whole.len()) }
+                for _ in 0..4 {
+                    x = (x * 1103515245 + 12345) % 2147483648
+                    let at: u64 = x % base.len()
+                    x = (x * 1103515245 + 12345) % 2147483648
+                    base[at] = ("0123456789-.eE{}[],:\"\n\t tnull").byte(x % 29)
+                }
+                x = (x * 1103515245 + 12345) % 2147483648
+                let cut: u64 = if x % 2 == 0 { base.len() } else { x / 2 % base.len() }
+                let input = std.bytes.Bytes.new()
+                if op == 1 { input.push_str("1798585200 0 0 0\n") }
+                input.push_bytes(base.view_of()[0..cut])
+                let n: i32 = answer(op.to_u32(), input.view_of(), mut out.items.slice_mut(0, 65536))
+                assert n >= -5
+            }
+        }
+    }
+}
+
