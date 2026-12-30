@@ -97,6 +97,7 @@ public final class MainActivity extends BloodyActivity {
         locator = new Locator(getApplicationContext());
         build();
         if (state != null) scroll.post(() -> scroll.setScrollY(state.getInt("scroll")));
+        if (state != null && state.getString("search") != null) searchSheet(state.getString("search"));
         DISK.execute(() -> {
             List<Place> read = store.places();
             MAIN.post(() -> {
@@ -112,6 +113,8 @@ public final class MainActivity extends BloodyActivity {
 
     @Override protected void onSaveInstanceState(Bundle out) {
         super.onSaveInstanceState(out);
+        // A theme or language change redraws the screen: what was being typed is not lost.
+        if (searching != null) out.putString("search", searching.getText().toString());
         out.putInt("scroll", scroll.getScrollY());
     }
 
@@ -139,6 +142,9 @@ public final class MainActivity extends BloodyActivity {
         if (sheet != null && sheet.isShowing()) sheet.dismiss();
         super.onDestroy();
     }
+
+    /** The field of the search sheet while it is open. */
+    private android.widget.EditText searching;
 
     private void show(Sheet s) {
         sheet = s.show();
@@ -386,7 +392,7 @@ public final class MainActivity extends BloodyActivity {
         root.setOrientation(LinearLayout.VERTICAL);
         LinearLayout bar = Ui.bar(this, getString(R.string.app_short), null,
                 Ui.iconButton(this, R.drawable.ic_refresh, getString(R.string.refresh), false, v -> {
-                    if (place() == null) searchSheet();
+                    if (place() == null) searchSheet("");
                     else refresh();
                 }),
                 Ui.iconButton(this, R.drawable.ic_place, getString(R.string.places), false, v -> placesSheet()),
@@ -545,7 +551,7 @@ public final class MainActivity extends BloodyActivity {
     private View welcome() {
         LinearLayout actions = new LinearLayout(this);
         actions.setOrientation(LinearLayout.VERTICAL);
-        actions.addView(Ui.primary(this, getString(R.string.search_city), v -> searchSheet()), new LinearLayout.LayoutParams(-1, -2));
+        actions.addView(Ui.primary(this, getString(R.string.search_city), v -> searchSheet("")), new LinearLayout.LayoutParams(-1, -2));
         actions.addView(Ui.secondary(this, getString(R.string.use_location), v -> useLocation()), top(12));
         return Ui.empty(this, R.drawable.ic_cloud, getString(R.string.welcome), actions);
     }
@@ -820,7 +826,7 @@ public final class MainActivity extends BloodyActivity {
 
     private void placesSheet() {
         if (places.isEmpty()) {
-            searchSheet();
+            searchSheet("");
             return;
         }
         Sheet s = new Sheet(this, getString(R.string.places));
@@ -851,7 +857,7 @@ public final class MainActivity extends BloodyActivity {
         }
         boolean hasGps = false;
         for (Place p : places) hasGps |= p.gps;
-        s.primary(getString(R.string.add_city), this::searchSheet);
+        s.primary(getString(R.string.add_city), () -> searchSheet(""));
         if (!hasGps) s.secondary(getString(R.string.use_location), this::useLocation);
         show(s);
     }
@@ -919,10 +925,13 @@ public final class MainActivity extends BloodyActivity {
         reload();
     }
 
-    private void searchSheet() {
+    private void searchSheet(String typed) {
         Sheet s = new Sheet(this, getString(R.string.search_city));
         android.widget.EditText field = Ui.field(new android.widget.EditText(this));
         field.setSingleLine();
+        field.setText(typed);
+        field.setSelection(typed.length());
+        searching = field;
         field.setHint(R.string.city_hint);
         field.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_FLAG_CAP_WORDS);
         field.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH);
@@ -977,7 +986,10 @@ public final class MainActivity extends BloodyActivity {
         });
         field.requestFocus();
         TextView go = Ui.primary(this, getString(ar.fran.bloody.R.string.search), v -> search.run());
-        show(s.view(field).view(go).view(results).keyboard().onClose(() -> asked[0]++));
+        show(s.view(field).view(go).view(results).keyboard().onClose(() -> {
+            asked[0]++;
+            if (searching == field) searching = null;
+        }));
     }
 
     private boolean allowed() {
@@ -996,7 +1008,7 @@ public final class MainActivity extends BloodyActivity {
         } else {
             Sheet s = new Sheet(this, getString(R.string.no_permission))
                     .text(getString(R.string.no_permission_text))
-                    .primary(getString(R.string.search_city), this::searchSheet);
+                    .primary(getString(R.string.search_city), () -> searchSheet(""));
             // Refused for good: only the system settings can allow it.
             if (!shouldShowRequestPermissionRationale(Manifest.permission.ACCESS_COARSE_LOCATION)) {
                 s.secondary(getString(R.string.open_settings), () -> startActivity(new Intent(
@@ -1030,7 +1042,7 @@ public final class MainActivity extends BloodyActivity {
     }
 
     private void locationFailed(int why) {
-        show(new Sheet(this, getString(why)).primary(getString(R.string.search_city), this::searchSheet));
+        show(new Sheet(this, getString(why)).primary(getString(R.string.search_city), () -> searchSheet("")));
     }
 
     private void settingsSheet() {

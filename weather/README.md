@@ -42,7 +42,7 @@ No Google services: the position comes from Android itself. On phones older than
 
 - A forecast holds seven days; once they are past, only the last temperature is left until there is connection.
 - Up to 20 places.
-- Changing language or theme redraws the screen and closes the open sheet.
+- Changing language or theme redraws the screen and closes the open sheet; a city half typed in the search comes back.
 
 ## Measured
 
