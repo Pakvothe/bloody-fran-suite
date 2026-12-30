@@ -2,6 +2,10 @@
 
 A voice recorder: open it, touch the red button, talk. No internet, no ads, no account.
 
+[Download 0.1.0](https://github.com/Pakvothe/bloody-fran-suite/releases/tag/recorder-v0.1.0) · Android 10 or newer · 370 / 494 KB (64 / 32-bit) · [the whole suite](../README.md)
+
+![The list, a recording playing and the light theme](../docs/recorder.webp)
+
 ## What it does
 
 - Records AAC with one big button, showing the time and the sound level. Pause, resume, mark a moment, stop and save, or discard (it asks first).
@@ -36,4 +40,14 @@ A voice recorder: open it, touch the red button, talk. No internet, no ads, no a
 
 ## Measured
 
-Not measured yet.
+Two real phones: a Nokia 1 (Android 10, 32-bit, 1 GB of memory, 480 × 854) and a Galaxy S24 Ultra (Android 17, 1440 × 3120).
+
+| | Nokia 1 | S24 Ultra |
+|---|---|---|
+| Opens in (cold start, median of 5) | 644 ms | 112 ms |
+| Memory: its own + the screen's images | 18 + 3 MB | 12 + 58 MB |
+| Services and wake locks after leaving | 0 | 0 |
+| Late frames while scrolling 300 recordings | 0.6% | not measured |
+| Processor while recording, screen on / off | 7% / 0.07% of one core | not measured |
+
+Opening and memory were measured on the Nokia with an empty list. Battery over a whole day has not been measured yet.

@@ -2,7 +2,9 @@
 
 **Paper to PDF, and codes read before anything happens.** Photograph a sheet, get it straight and clean, save it as a PDF. Point at a QR code or a barcode and see what it says before you decide what to do with it. No internet, no accounts, no ads.
 
-Not released yet · Android 10 or newer · [the whole suite](../README.md)
+[Download 0.1.0](https://github.com/Pakvothe/bloody-fran-suite/releases/tag/scanner-v0.1.0) · Android 10 or newer · 575 / 971 KB (64 / 32-bit) · [the whole suite](../README.md)
+
+![The corners of a sheet, its page and what a code says](../docs/scanner.webp)
 
 ## What it does
 
@@ -35,4 +37,14 @@ No internet.
 
 ## Measured
 
-Not measured yet on a real phone.
+Two real phones: a Nokia 1 (Android 10, 32-bit, 1 GB of memory, 480 × 854) and a Galaxy S24 Ultra (Android 17, 1440 × 3120).
+
+| | Nokia 1 | S24 Ultra |
+|---|---|---|
+| Opens in (cold start, median of 5) | 601 ms | 110 ms |
+| Memory: its own + the screen's images | 15 + 3 MB | 10 + 58 MB |
+| Services and wake locks after leaving | 0 | 0 |
+| Finding the corners of a 12-megapixel picture | about 5 s | not measured |
+| Memory while making a page | 42 MB | not measured |
+
+Opening and memory were measured on the Nokia with no saved documents, and its pages were made from pictures, not with its camera. Battery over a whole day has not been measured yet.

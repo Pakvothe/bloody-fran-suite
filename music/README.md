@@ -2,7 +2,9 @@
 
 **The music and audiobooks that are already on your phone.** No account, no internet, no covers fetched from anywhere.
 
-Version 0.1.0 · Android 10 or newer · under 1 MB · [the whole suite](../README.md)
+[Download 0.1.0](https://github.com/Pakvothe/bloody-fran-suite/releases/tag/music-v0.1.0) · Android 10 or newer · 456 / 691 KB (64 / 32-bit) · [the whole suite](../README.md)
+
+![The songs, one playing and the light theme](../docs/music.webp)
 
 ## What it does
 
@@ -34,4 +36,14 @@ No internet.
 
 ## Measured
 
-Not measured yet.
+Two real phones: a Nokia 1 (Android 10, 32-bit, 1 GB of memory, 480 × 854) and a Galaxy S24 Ultra (Android 17, 1440 × 3120).
+
+| | Nokia 1 | S24 Ultra |
+|---|---|---|
+| Opens in (cold start, median of 5) | 593 ms | 115 ms |
+| Memory: its own + the screen's images | 24 + 3 MB | 12 + 42 MB |
+| Services and wake locks after leaving | 0 | 0 |
+| Late frames while scrolling | 0 to 3% | not measured |
+| Processor while playing, screen off | 0.2% of one core | not measured |
+
+The Nokia had 1,500 songs, without covers; the S24 Ultra, only what its owner keeps on it. Very fast flings through the whole list were late in up to 12% of the frames on the Nokia. Battery over a whole day has not been measured yet.

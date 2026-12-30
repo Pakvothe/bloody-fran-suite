@@ -2,7 +2,9 @@
 
 **How it is now, and whether it will rain.** One screen, no account, no ads, and nothing running when you close it.
 
-Android 10 or newer · [the whole suite](../README.md)
+[Download 0.1.0](https://github.com/Pakvothe/bloody-fran-suite/releases/tag/weather-v0.1.0) · Android 10 or newer · 358 / 614 KB (64 / 32-bit) · [the whole suite](../README.md)
+
+![Now, the week and the light theme](../docs/weather.webp)
 
 ## What it does
 
@@ -46,4 +48,13 @@ No Google services: the position comes from Android itself. On phones older than
 
 ## Measured
 
-Not measured yet.
+Two real phones: a Nokia 1 (Android 10, 32-bit, 1 GB of memory, 480 × 854) and a Galaxy S24 Ultra (Android 17, 1440 × 3120).
+
+| | Nokia 1 | S24 Ultra |
+|---|---|---|
+| Opens in (cold start, median of 5) | 497 ms | 106 ms |
+| Memory: its own + the screen's images | 17 + 3 MB | 15 + 59 MB |
+| Services and wake locks after leaving | 0 | 0 |
+| Late frames while scrolling | 2.2% | not measured |
+
+The Nokia had one city saved. An update takes about 3 KB of data. Battery over a whole day has not been measured yet.
