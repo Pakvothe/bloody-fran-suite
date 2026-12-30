@@ -73,6 +73,7 @@
         <item quantity="one">%d resultado</item>
         <item quantity="other">%d resultados</item>
     </plurals>
+    <string name="collections">Colecciones</string>
     <string name="collection_new">Nueva colección</string>
     <string name="collection_name">Nombre</string>
     <string name="collection_choose">Elegir libros</string>
