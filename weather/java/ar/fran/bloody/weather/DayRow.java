@@ -18,7 +18,8 @@ final class DayRow extends View {
     private final Paint glyph = Glyphs.paint(), bar = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint title, rain, cold, warm;
     private final float nameWide, chanceWide, numberWide, pad, icon;
-    private final boolean tall;
+    /** Two lines, where name, sky, rain and both numbers leave no room for the bar. */
+    private boolean tall;
     private final RectF box = new RectF();
 
     DayRow(Context c, Forecast.Day day, String name, String spoken, float nameWide, int weekLow, int weekHigh) {
@@ -40,9 +41,6 @@ final class DayRow extends View {
         this.nameWide = nameWide;
         chanceWide = rain.measureText("100%");
         numberWide = Math.max(warm.measureText("-88°"), warm.measureText(high));
-        // Where name, sky, rain and both numbers leave no room for the bar, the bar goes below.
-        float screen = c.getResources().getDisplayMetrics().widthPixels;
-        tall = screen - Ui.dp(c, 32) < pad * 2 + nameWide + icon + chanceWide + numberWide * 2 + Ui.dp(c, 110);
         setContentDescription(spoken);
         setClickable(true);
         setFocusable(true);
@@ -62,6 +60,7 @@ final class DayRow extends View {
     private float line() { return title.getTextSize() * 1.35f; }
 
     @Override protected void onMeasure(int w, int h) {
+        tall = MeasureSpec.getSize(w) < pad * 2 + nameWide + icon + chanceWide + numberWide * 2 + Ui.dp(getContext(), 110);
         float all = tall ? line() * 2 + Ui.dp(getContext(), 24) : Math.max(Ui.dp(getContext(), 56), line() + pad);
         setMeasuredDimension(MeasureSpec.getSize(w), Math.round(all));
     }
