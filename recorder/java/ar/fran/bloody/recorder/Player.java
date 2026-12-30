@@ -1,5 +1,9 @@
 package ar.fran.bloody.recorder;
 
+import android.content.BroadcastReceiver;
+import android.content.Context;
+import android.content.Intent;
+import android.content.IntentFilter;
 import android.media.AudioAttributes;
 import android.media.AudioFocusRequest;
 import android.media.AudioManager;
@@ -35,6 +39,10 @@ final class Player {
     private boolean ready, playing, wanted, dragging, closed;
     private int speed, length;
     private long shown = -1;
+    /** Headphones pulled out: a private recording must not go on through the speaker. */
+    private final BroadcastReceiver unplugged = new BroadcastReceiver() {
+        @Override public void onReceive(Context c, Intent i) { pause(); }
+    };
 
     Player(MainActivity activity, Recording recording, boolean playNow) {
         a = activity;
@@ -148,6 +156,7 @@ final class Player {
         sheet.danger(ar.fran.bloody.R.drawable.b_delete, a.getString(ar.fran.bloody.R.string.delete), () -> a.askDelete(r));
         sheet.onClose(this::release);
         sheet.show();
+        a.registerReceiver(unplugged, new IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY));
         open(what);
     }
 
@@ -258,6 +267,8 @@ final class Player {
     }
 
     private void draw() {
+        // Leaving stops the sound, and so would the screen timing out.
+        toggle.setKeepScreenOn(playing);
         toggle.setImageDrawable(Ui.icon(a, playing ? R.drawable.ic_pause : R.drawable.ic_play,
                 ar.fran.bloody.R.color.on_accent, 32));
         toggle.setContentDescription(a.getString(playing ? R.string.pause : R.string.play));
@@ -285,6 +296,7 @@ final class Player {
         closed = true;
         playing = false;
         handler.removeCallbacksAndMessages(null);
+        a.unregisterReceiver(unplugged);
         audio.abandonAudioFocusRequest(focus);
         if (player != null) player.release();
         player = null;

@@ -76,6 +76,8 @@ final class Drafts {
     }
 
     static void marks(Context c, long id, String marks) {
+        // Discarded in the meantime.
+        if (!audio(c, id).exists()) return;
         write(c, id, marks, read(c, id)[1]);
     }
 

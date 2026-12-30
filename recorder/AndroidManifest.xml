@@ -11,9 +11,10 @@
 
     <uses-feature android:name="android.hardware.microphone" android:required="true" />
 
+    <!-- No backup: unsaved sound is private, and marks belong to this phone's entries. -->
     <application android:name="ar.fran.bloody.BloodyApp" android:localeConfig="@xml/b_locales"
         android:label="@string/app_name" android:icon="@mipmap/icon" android:theme="@style/Bloody"
-        android:allowBackup="true" android:supportsRtl="false" android:extractNativeLibs="false"
+        android:allowBackup="false" android:supportsRtl="false" android:extractNativeLibs="false"
         android:enableOnBackInvokedCallback="true">
         <activity android:name=".MainActivity" android:exported="true" android:launchMode="singleTop"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation"
