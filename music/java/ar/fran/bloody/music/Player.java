@@ -247,6 +247,8 @@ final class Player {
     private final Runnable periodic = new Runnable() {
         @Override public void run() {
             if (!playing) return;
+            // It really sounds. Being ready is not enough: a damaged file may fail right after, round and round.
+            if (position() > 0) failures = 0;
             save();
             handler.postDelayed(this, SAVE_EVERY);
         }
@@ -574,7 +576,6 @@ final class Player {
                 if (mp != m) return;
                 prepared = true;
                 handler.removeCallbacks(watchdog);
-                failures = 0;
                 int length = m.getDuration();
                 if (s.duration <= 0 && length > 0) s.duration = length;
                 if (position > 0) {
@@ -682,6 +683,7 @@ final class Player {
 
     private void completed() {
         between.acquire(15_000);
+        failures = 0;
         if (sleep == SLEEP_END) {
             sleep = 0;
             int to = Core.step(queue.size(), current, repeat == REPEAT_ONE ? REPEAT_OFF : repeat, true, true);

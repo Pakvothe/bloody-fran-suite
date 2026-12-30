@@ -58,24 +58,28 @@ final class RowView extends View {
         second = paint(14, Ui.regular(c));
         side = paint(13, Ui.mono(c));
         dots = Ui.icon(c, R.drawable.b_more, R.color.text_dim, 24);
-        setAccessibilityDelegate(new AccessibilityDelegate() {
-            @Override public void onInitializeAccessibilityNodeInfo(View host, AccessibilityNodeInfo info) {
-                super.onInitializeAccessibilityNodeInfo(host, info);
-                // Put together only when something reads the screen.
-                info.setContentDescription(TextUtils.join(". ", new String[]{line, under, time,
-                        active ? getContext().getString(R.string.playing) : ""}));
-                if (more != null) info.addAction(new AccessibilityNodeInfo.AccessibilityAction(
-                        android.R.id.button1, getContext().getString(R.string.b_more)));
-            }
+        setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_YES);
+    }
 
-            @Override public boolean performAccessibilityAction(View host, int action, Bundle args) {
-                if (action == android.R.id.button1 && more != null) {
-                    more.run();
-                    return true;
-                }
-                return super.performAccessibilityAction(host, action, args);
-            }
-        });
+    // Not a delegate: a list takes the delegate away from the rows it uses again.
+    @Override public void onInitializeAccessibilityNodeInfo(AccessibilityNodeInfo info) {
+        super.onInitializeAccessibilityNodeInfo(info);
+        // Put together only when something reads the screen.
+        StringBuilder all = new StringBuilder(line);
+        for (String part : new String[]{under, time, active ? getContext().getString(R.string.playing) : ""}) {
+            if (!part.isEmpty()) all.append(". ").append(part);
+        }
+        info.setContentDescription(all);
+        if (more != null) info.addAction(new AccessibilityNodeInfo.AccessibilityAction(
+                android.R.id.button1, getContext().getString(R.string.b_more)));
+    }
+
+    @Override public boolean performAccessibilityAction(int action, Bundle args) {
+        if (action == android.R.id.button1 && more != null) {
+            more.run();
+            return true;
+        }
+        return super.performAccessibilityAction(action, args);
     }
 
     private TextPaint paint(float sp, android.graphics.Typeface face) {
