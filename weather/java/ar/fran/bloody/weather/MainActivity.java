@@ -379,6 +379,7 @@ public final class MainActivity extends BloodyActivity {
                         v -> settingsSheet()));
         title = (TextView) bar.getChildAt(0);
         // A long city name shrinks before it loses its end.
+        title.setMaxLines(2);
         title.setAutoSizeTextTypeUniformWithConfiguration(15, 22, 1, android.util.TypedValue.COMPLEX_UNIT_SP);
         title.getLayoutParams().height = dp(48);
         title.setGravity(Gravity.CENTER_VERTICAL);
@@ -644,7 +645,7 @@ public final class MainActivity extends BloodyActivity {
         float scale = Math.min(getResources().getConfiguration().fontScale, 1.4f);
         figure.setTextSize(android.util.TypedValue.COMPLEX_UNIT_DIP, 36 * scale);
         l.addView(figure);
-        l.addView(Ui.detail(this, label + " · " + windUnit()));
+        l.addView(Ui.detail(this, label + "\n" + windUnit()));
         return l;
     }
 
