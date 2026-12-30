@@ -306,6 +306,8 @@ public final class MainActivity extends BloodyActivity implements RecordService.
         LinearLayout column = new LinearLayout(this);
         column.setOrientation(LinearLayout.VERTICAL);
         column.setFocusableInTouchMode(true);
+        // It only takes the focus off the search field: it must not light up.
+        column.setDefaultFocusHighlightEnabled(false);
         if (!answer) {
             column.addView(Ui.bar(this, getString(R.string.title), null,
                     Ui.iconButton(this, ar.fran.bloody.R.drawable.b_search, getString(ar.fran.bloody.R.string.search), false,
