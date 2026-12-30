@@ -45,6 +45,8 @@ public final class CameraActivity extends BloodyActivity implements Camera.Liste
     /** A frame is being read: the next ones are dropped. */
     private volatile boolean reading;
     private volatile boolean looking;
+    /** Until then the processor rests: after a frame, as long as it took, so that a slow phone stays cool. */
+    private volatile long rested;
     private int frames;
     private String last;
     private long quietUntil;
@@ -418,8 +420,10 @@ public final class CameraActivity extends BloodyActivity implements Camera.Liste
 
     // ---- a code ----
 
+    @Override public boolean wants() { return looking && !reading && android.os.SystemClock.uptimeMillis() >= rested; }
+
     @Override public void frame(byte[] gray, int width, int height) {
-        if (!looking || reading) return;
+        if (!wants()) return;
         reading = true;
         int n = frames++;
         gray[0] = (byte) n;
@@ -428,9 +432,12 @@ public final class CameraActivity extends BloodyActivity implements Camera.Liste
         gray[3] = 0;
         Jobs.run(() -> {
             Core.Code found = null;
+            long start = android.os.SystemClock.uptimeMillis();
             try {
                 found = Core.frame(gray);
             } finally {
+                long now = android.os.SystemClock.uptimeMillis();
+                rested = now + Math.min(600, now - start);
                 Core.Code f = found;
                 Jobs.MAIN.post(() -> {
                     reading = false;

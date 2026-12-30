@@ -35,6 +35,8 @@ final class Camera {
         void failed();
         /** A still picture, as the JPEG it came in. On the camera thread. */
         default void picture(byte[] jpeg) {}
+        /** Whether a frame would be looked at now; otherwise none is copied. On the camera thread. */
+        default boolean wants() { return true; }
         /** A gray frame, on the camera thread; return fast. */
         default void frame(byte[] gray, int width, int height) {}
         /** The camera is showing. On the main thread. */
@@ -309,7 +311,7 @@ final class Camera {
                 }
                 // At most five a second are looked at.
                 long now = android.os.SystemClock.uptimeMillis();
-                if (now - lastFrame < 200) return;
+                if (now - lastFrame < 200 || !listener.wants()) return;
                 lastFrame = now;
                 // The middle square of the brightness plane, which is what the screen marks.
                 int w = image.getWidth(), h = image.getHeight(), side = Math.min(Math.min(w, h), 720);
