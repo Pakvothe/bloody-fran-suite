@@ -29,7 +29,7 @@ Free, open source, for Android 10 or newer.
 | <img src="docs/icons/music.svg" width="40" alt=""> | **[Music](music/)** | The music and audiobooks already on your phone | [0.1.0](https://github.com/Pakvothe/bloody-fran-suite/releases/tag/music-v0.1.0) |
 | <img src="docs/icons/recorder.svg" width="40" alt=""> | **[Recorder](recorder/)** | A voice recorder that keeps what it had if the phone turns off | [0.1.0](https://github.com/Pakvothe/bloody-fran-suite/releases/tag/recorder-v0.1.0) |
 | <img src="docs/icons/scanner.svg" width="40" alt=""> | **[Scanner](scanner/)** | Paper to PDF, and QR codes shown before they are opened | [0.1.0](https://github.com/Pakvothe/bloody-fran-suite/releases/tag/scanner-v0.1.0) |
-| <img src="docs/icons/reader.svg" width="40" alt=""> | **[Reader](reader/)** | EPUB and PDF books | [0.1.2](https://github.com/Pakvothe/bloody-fran-suite/releases/tag/reader-v0.1.2) |
+| <img src="docs/icons/reader.svg" width="40" alt=""> | **[Reader](reader/)** | EPUB and PDF books | [0.3.2](https://github.com/Pakvothe/bloody-fran-suite/releases/tag/reader-v0.3.2) |
 | <img src="docs/icons/calculator.svg" width="40" alt=""> | **[Calculator](calculator/)** | Classic and scientific, exact decimals, with history | [0.2.3](https://github.com/Pakvothe/bloody-fran-suite/releases/tag/calculator-v0.2.3) |
 
 **Which file?** `arm64` is for most phones; `armv7` is for old or very basic ones. Open it on the phone and allow the install.
@@ -47,7 +47,7 @@ Median of five cold starts on two real phones, and the memory each app uses for 
 | App | Nokia 1 opens in | Nokia 1 memory | S24 Ultra opens in | S24 Ultra memory | Download, 64 / 32-bit |
 |---|---|---|---|---|---|
 | Weather | 497 ms, with a city | 17 MB | 106 ms | 15 MB | 358 / 614 KB |
-| Reader | 513 ms | 13 MB | 129 ms | 13 MB | 475 / 911 KB |
+| Reader | 513 ms | 13 MB | 129 ms | 13 MB | 503 / 958 KB |
 | Calendar | 540 ms | 17 MB | 176 ms | 21 MB | 439 / 595 KB |
 | Launcher | 559 ms | 23 MB | 149 ms | [see its page](launcher/#measured) | 435 / 351 KB |
 | Gallery | 562 ms | 19 MB | 156 ms | 46 MB, scrolling photos | 408 / 404 KB |

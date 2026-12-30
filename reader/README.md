@@ -1,15 +1,15 @@
 # Bloody Reader
 
-**Open the book and read.** EPUB and PDF, your page always kept, dark pages for the night, and no store trying to sell you the next one.
+**Open the book and read.** EPUB and PDF, in pages or in one long strip, your place always kept, dark pages for the night, and no store trying to sell you the next one.
 
-[Download 0.1.2](https://github.com/Pakvothe/bloody-fran-suite/releases/tag/reader-v0.1.2) · Android 10 or newer · 474 / 910 KB (64 / 32-bit) · [the whole suite](../README.md)
+[Download 0.3.2](https://github.com/Pakvothe/bloody-fran-suite/releases/tag/reader-v0.3.2) · Android 10 or newer · 503 / 958 KB (64 / 32-bit) · [the whole suite](../README.md)
 
-![The shelf, a page at night and by day. Sample books](../docs/reader.webp)
+![The library, a vertical comic and a page by day. Sample books](../docs/reader.webp)
 
 ## What it does
 
-- A shelf with covers; the last book is on top and opens by itself when you come back.
-- Collections: the volumes of a series on one shelf, in order (2 before 10). Pick several files at once, or books already in the library.
+- The book you are reading comes first, large, and opens by itself when you come back. Then your collections, then the other books.
+- Collections: the volumes of a series in one pile of covers, in order (2 before 10), with the next one to read in front. Pick several files at once, or books already in the library.
 - Horizontal by pages, or vertical in one continuous strip, for webtoons, manhwa and whoever prefers it. Chosen per book, and shared by its whole collection. Pictures run edge to edge and very tall ones stay sharp.
 - EPUB: serif or sans, text size, margins, line spacing, justification with hyphenation. Contents, footnotes and links with a way back, search, pictures.
 - PDF: one page at a time, pinch or double tap to zoom, inverted page for the night. Search and password-protected files need Android 15.
@@ -34,7 +34,7 @@ Two real phones: a Nokia 1 (Android 10, 32-bit, 1 GB of memory, 480 × 854) and 
 | Frames drawn while idle | 0 | not measured |
 | Services left after leaving | 0 | 0 |
 
-With an empty shelf; an open book, above all a scanned PDF, takes more. The picture on the screen adds memory that depends on the phone more than on the app.
+Measured with 0.1.2 and an empty shelf; an open book, above all a scanned PDF, takes more. The picture on the screen adds memory that depends on the phone more than on the app.
 
 ## Permissions
 
