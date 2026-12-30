@@ -13,12 +13,18 @@
 - The next 24 hours in a strip: temperature, chance and amount of rain, wind, gusts and direction.
 - Seven days with their high and low on a shared bar. Touch a day for its hours, wind, rain, UV, sunrise and sunset.
 - Humidity, UV index, sunrise and sunset, including the days when the sun does not rise or set.
-- A widget, optional, for home screens that take them: the temperature, the sky and the next rain of the place chosen in the app. Two layouts, by its height.
+- An optional [widget](#the-widget) with the place chosen in the app.
 - Several places: search by name, switch with the chips or by swiping the temperature, move and remove them.
 - "My location", optional.
 - °C or °F; km/h, mph or m/s; mm or inches. The first choice follows the country of the phone. 12 or 24 hours follow the phone, and times are those of the place.
 - Without connection it shows the last forecast it saved and says how old it is.
 - Light, dark or automatic. English, Spanish and Portuguese.
+
+## The widget
+
+![The widget in dark, in light and in a single row](../docs/weather-widget.webp)
+
+Optional, and for home screens that take widgets (Bloody Launcher does not). Tall it shows the place, the temperature, the sky, the next rain and today's high and low; in a single row the same, side by side. It follows the theme and the units of the app, and touching it opens the app.
 
 ## Internet and privacy
 
