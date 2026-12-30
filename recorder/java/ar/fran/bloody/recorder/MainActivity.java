@@ -72,6 +72,7 @@ public final class MainActivity extends BloodyActivity implements RecordService.
     private RecordScreen recording;
     private FrameLayout emptyBox, noticeBox;
     private EditText search;
+    private View dock;
     private ListView list;
     private Player player;
     private long openId;
@@ -356,6 +357,9 @@ public final class MainActivity extends BloodyActivity implements RecordService.
         column.addView(body, new LinearLayout.LayoutParams(-1, 0, 1));
 
         LinearLayout dock = new LinearLayout(this);
+        this.dock = dock;
+        // With the keyboard open, a small screen would have room for the button and no results.
+        dock.setVisibility(searching ? View.GONE : View.VISIBLE);
         dock.setOrientation(LinearLayout.VERTICAL);
         dock.setGravity(Gravity.CENTER);
         // A sheet of its own: rounded where it meets the list, also when a tablet leaves room at its sides.
@@ -392,6 +396,7 @@ public final class MainActivity extends BloodyActivity implements RecordService.
     private void toggleSearch() {
         searching = !searching;
         search.setVisibility(searching ? View.VISIBLE : View.GONE);
+        dock.setVisibility(searching ? View.GONE : View.VISIBLE);
         android.view.inputmethod.InputMethodManager keyboard =
                 getSystemService(android.view.inputmethod.InputMethodManager.class);
         if (searching) {
@@ -689,7 +694,7 @@ public final class MainActivity extends BloodyActivity implements RecordService.
                     v.put(MediaStore.MediaColumns.IS_TRASHED, 1);
                     getContentResolver().update(uri, v, null, null);
                 } else {
-                    getContentResolver().delete(uri, null, null);
+                    Library.delete(this, uri);
                 }
                 Library.forget(this, r.id);
             } else {

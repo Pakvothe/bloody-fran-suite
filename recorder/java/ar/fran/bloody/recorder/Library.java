@@ -34,7 +34,8 @@ final class Library {
         return c.checkSelfPermission(readPermission()) == PackageManager.PERMISSION_GRANTED;
     }
 
-    private static final String WHERE = MediaStore.MediaColumns.RELATIVE_PATH + "=?";
+    private static final String WHERE = MediaStore.MediaColumns.RELATIVE_PATH + "=? AND ("
+            + MediaStore.MediaColumns.SIZE + " IS NULL OR " + MediaStore.MediaColumns.SIZE + ">0)";
 
     /** Newest first. Null when storage cannot be read, which is not the same as nothing. */
     static List<Recording> list(Context c) {
@@ -98,6 +99,23 @@ final class Library {
             }
         }
         return out;
+    }
+
+    /**
+     * For good, on Android 10. That version drops an entry the user allowed to delete, then finds no permission for the
+     * file and leaves it there without a word: emptying it first is what makes the sound go.
+     */
+    static void delete(Context c, Uri uri) {
+        if (Build.VERSION.SDK_INT < 30) {
+            try (android.os.ParcelFileDescriptor f = c.getContentResolver().openFileDescriptor(uri, "rwt")) {
+                if (f != null) android.system.Os.ftruncate(f.getFileDescriptor(), 0);
+            } catch (java.io.FileNotFoundException gone) {
+                Log.w("recorder", "no file", gone);
+            } catch (java.io.IOException | android.system.ErrnoException e) {
+                throw new IllegalStateException(e);
+            }
+        }
+        c.getContentResolver().delete(uri, null, null);
     }
 
     static void forget(Context c, long id) { set(c, id, ""); }
