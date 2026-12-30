@@ -28,8 +28,10 @@ import java.text.DecimalFormatSymbols;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Date;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.SimpleTimeZone;
 import java.util.TimeZone;
 import java.util.concurrent.LinkedBlockingQueue;
@@ -190,6 +192,10 @@ public final class MainActivity extends BloodyActivity {
 
     // Times are the place's, not the phone's.
 
+    /** Formatters of the zone and language in use: finding a pattern and a zone is slow, and hours are many. */
+    private final Map<String, SimpleDateFormat> formats = new HashMap<>();
+    private String formatsFor;
+
     private TimeZone zone() {
         if (forecast == null) return TimeZone.getDefault();
         TimeZone z = TimeZone.getTimeZone(forecast.zone);
@@ -199,8 +205,17 @@ public final class MainActivity extends BloodyActivity {
 
     private String format(String skeleton, long seconds) {
         Locale l = getResources().getConfiguration().getLocales().get(0);
-        SimpleDateFormat f = new SimpleDateFormat(DateFormat.getBestDateTimePattern(l, skeleton), l);
-        f.setTimeZone(zone());
+        String now = l + " " + (forecast == null ? "" : forecast.zone + " " + forecast.offset);
+        if (!now.equals(formatsFor)) {
+            formats.clear();
+            formatsFor = now;
+        }
+        SimpleDateFormat f = formats.get(skeleton);
+        if (f == null) {
+            f = new SimpleDateFormat(DateFormat.getBestDateTimePattern(l, skeleton), l);
+            f.setTimeZone(zone());
+            formats.put(skeleton, f);
+        }
         return f.format(new Date(seconds * 1000));
     }
 

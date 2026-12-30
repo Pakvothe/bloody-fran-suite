@@ -47,7 +47,8 @@ final class HourStrip extends View {
         curve = Ui.dp(c, 28);
         pad = Ui.dp(c, 12);
 
-        int n = hours.size();
+        // The legend has the same rows and none of the hours: nothing of theirs is worked out for it.
+        int n = legend ? 0 : hours.size();
         times = new String[n];
         temps = new String[n];
         chances = new String[n];
@@ -95,7 +96,6 @@ final class HourStrip extends View {
         yArrow = y + Ui.dp(c, 9);
 
         if (legend) setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
-        else setContentDescription(describe(c));
     }
 
     private Paint text(Context c, float sp, int color, Typeface face) {
@@ -112,6 +112,12 @@ final class HourStrip extends View {
     private static float height(Paint p) {
         Paint.FontMetrics m = p.getFontMetrics();
         return m.descent - m.ascent;
+    }
+
+    /** All the hours in words, put together only when a screen reader asks. */
+    @Override public void onInitializeAccessibilityNodeInfo(android.view.accessibility.AccessibilityNodeInfo info) {
+        super.onInitializeAccessibilityNodeInfo(info);
+        if (!legend) info.setContentDescription(describe(getContext()));
     }
 
     private String describe(Context c) {
