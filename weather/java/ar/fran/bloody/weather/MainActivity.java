@@ -380,7 +380,7 @@ public final class MainActivity extends BloodyActivity {
         title = (TextView) bar.getChildAt(0);
         // A long city name shrinks before it loses its end.
         title.setMaxLines(2);
-        title.setAutoSizeTextTypeUniformWithConfiguration(15, 22, 1, android.util.TypedValue.COMPLEX_UNIT_SP);
+        title.setAutoSizeTextTypeUniformWithConfiguration(14, 24, 1, android.util.TypedValue.COMPLEX_UNIT_DIP);
         title.getLayoutParams().height = dp(48);
         title.setGravity(Gravity.CENTER_VERTICAL);
         root.addView(bar);
@@ -626,8 +626,11 @@ public final class MainActivity extends BloodyActivity {
         card.addView(Ui.label(this, getString(R.string.wind)));
         LinearLayout row = new LinearLayout(this);
         row.setBaselineAligned(false);
-        row.addView(measure(getString(R.string.speed), f.wind), new LinearLayout.LayoutParams(0, -2, 1));
-        row.addView(measure(getString(R.string.gusts), f.gust), new LinearLayout.LayoutParams(0, -2, 1));
+        // Large text: one under the other, or their words would break.
+        if (large()) row.setOrientation(LinearLayout.VERTICAL);
+        for (View m : new View[] {measure(getString(R.string.speed), f.wind), measure(getString(R.string.gusts), f.gust)}) {
+            row.addView(m, large() ? top(4) : new LinearLayout.LayoutParams(0, -2, 1));
+        }
         if (f.direction != Forecast.NONE && f.point != Forecast.NONE) {
             LinearLayout from = new LinearLayout(this);
             from.setOrientation(LinearLayout.VERTICAL);
@@ -636,9 +639,11 @@ public final class MainActivity extends BloodyActivity {
             TextView t = Ui.detail(this, getString(R.string.from, getResources().getStringArray(R.array.points)[f.point]));
             t.setGravity(Gravity.CENTER);
             from.addView(t, top(4));
-            row.addView(from, new LinearLayout.LayoutParams(-2, -2));
+            // Large text: the direction goes under the figures, not beside them.
+            if (large()) card.addView(from, top(12));
+            else row.addView(from, new LinearLayout.LayoutParams(-2, -2));
         }
-        card.addView(row, top(8));
+        card.addView(row, 1, top(8));
         return card;
     }
 
@@ -734,9 +739,19 @@ public final class MainActivity extends BloodyActivity {
         return getResources().getStringArray(R.array.uv_levels)[uv < 3 ? 0 : uv < 6 ? 1 : uv < 8 ? 2 : uv < 11 ? 3 : 4];
     }
 
+    private boolean large() {
+        return getResources().getConfiguration().fontScale >= 1.5f;
+    }
+
     private View pair(View a, View b) {
         LinearLayout r = new LinearLayout(this);
         r.setBaselineAligned(false);
+        if (large()) {
+            r.setOrientation(LinearLayout.VERTICAL);
+            r.addView(a, top(0));
+            r.addView(b, top(12));
+            return r;
+        }
         r.addView(a, new LinearLayout.LayoutParams(0, -1, 1));
         LinearLayout.LayoutParams l = new LinearLayout.LayoutParams(0, -1, 1);
         l.setMarginStart(dp(12));
