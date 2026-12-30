@@ -1,0 +1,277 @@
+namespace music
+
+priv fn w(mut b: std.bytes.Bytes, v: u32) { b.push_u32_le(v) }
+
+priv fn t(mut b: std.bytes.Bytes, s: str) {
+    b.push_u16_le(s.len().to_u16())
+    b.push_str(s)
+}
+
+priv fn rd(mut r: std.bytes.Reader) -> u64 { (r.u32_le() ?? 999999).to_u64() }
+
+priv fn rt(mut r: std.bytes.Reader) -> str {
+    let n: u64 = (r.u16_le() ?? 0).to_u64()
+    let b = r.take(n) ?? []
+    let out: str = std.text.from_utf8_slice(b) catch { _ => "?" }
+    out
+}
+
+priv fn list(mut r: std.bytes.Reader) -> str {
+    let n = rd(mut r)
+    let out: str = ""
+    for i in 0..n {
+        if i > 0 { out.push(",") }
+        std.text.push_u64(mut out, rd(mut r))
+    }
+    out
+}
+
+priv fn groups(mut r: std.bytes.Reader) -> str {
+    let n = rd(mut r)
+    let out: str = ""
+    for i in 0..n {
+        let id = rt(mut r)
+        let name = rt(mut r)
+        let songs = list(mut r)
+        out.push("$id=$name:$songs;")
+    }
+    out
+}
+
+priv fn check(got: str, want: str) {
+    if got != want { let _ = dbg("got [$got] want [$want]") }
+    assert got == want
+}
+
+priv fn ask(op: u32, b: std.bytes.Bytes) -> std.bytes.Bytes {
+    let out = run(op, b.view_of()) catch {
+        Error.Bad => {
+            let e = std.bytes.Bytes.new()
+            e.push_str("bad")
+            return e
+        }
+    }
+    out
+}
+
+priv fn song(mut b: std.bytes.Bytes, track: u32, album: u32, flags: u32, folder: str, file: str, title: str, artist: str, record: str) {
+    w(mut b, track)
+    w(mut b, album)
+    w(mut b, flags)
+    t(mut b, folder)
+    t(mut b, file)
+    t(mut b, title)
+    t(mut b, artist)
+    t(mut b, record)
+}
+
+priv fn library(mut b: std.bytes.Bytes) {
+    song(mut b, 2, 7, 0, "Music/", "b.mp3", "The Zebra", "Ñandú", "Sur")
+    song(mut b, 1, 7, 0, "Music/", "a.mp3", "árbol 10", "nandu", "Sur")
+    song(mut b, 0, 8, 0, "Music/x/", "c.mp3", "Árbol 2", "Los Beta", "El Arca")
+    song(mut b, 0, 9, 0, "Audiobooks/Dune/CD 2/", "01.mp3", "d", "Herbert", "Dune")
+    song(mut b, 0, 9, 0, "Audiobooks/Dune/CD 10/", "01.mp3", "e", "Herbert", "Dune")
+    song(mut b, 0, 3, 1, "Download/", "emma.m4b", "Emma", "Austen", "")
+    song(mut b, 0, 4, 0, "Music/Stories/", "2.mp3", "f", "", "")
+}
+
+test "order, groups and which folders are books" {
+    let b = std.bytes.Bytes.new()
+    w(mut b, 7)
+    w(mut b, 1)
+    b.push_byte(1)
+    t(mut b, "Music/Stories/")
+    library(mut b)
+    let out = ask(0, b)
+    let r = std.bytes.Reader.new(out.view_of())
+    check(list(mut r), "2,1,0")
+    check(groups(mut r), "8=El Arca:2;7=Sur:1,0;")
+    check(groups(mut r), "los beta=Los Beta:2;nandu=Ñandú:1,0;")
+    check(groups(mut r), "Music/=Music:1,0;Music/x/=x:2;")
+    check(groups(mut r), "Audiobooks/Dune/=Dune:3,4;Download/emma.m4b=Emma:5;Music/Stories/=Stories:6;")
+    assert r.remaining() == 0
+}
+
+test "a mark can take Audiobooks out, and a card keeps the default" {
+    let b = std.bytes.Bytes.new()
+    w(mut b, 2)
+    w(mut b, 1)
+    b.push_byte(0)
+    t(mut b, "Audiobooks/pod/")
+    song(mut b, 0, 1, 0, "Audiobooks/pod/", "1.mp3", "a", "", "")
+    song(mut b, 0, 1, 0, "1A-2B:Audiobooks/", "x.mp3", "b", "", "")
+    let out = ask(0, b)
+    let r = std.bytes.Reader.new(out.view_of())
+    check(list(mut r), "0")
+    let _ = groups(mut r)
+    let _ = groups(mut r)
+    let _ = groups(mut r)
+    check(groups(mut r), "1A-2B:Audiobooks/x.mp3=b:1;")
+}
+
+test "disc folders" {
+    assert is_disc("CD1") && is_disc("Disc 2") && is_disc("disco_03") && is_disc("Parte-4")
+    assert !is_disc("CD") && !is_disc("Discworld") && !is_disc("Part of 2") && !is_disc("12")
+}
+
+test "search needs every word and ignores accents" {
+    let b = std.bytes.Bytes.new()
+    t(mut b, "cancion AMOR")
+    w(mut b, 3)
+    t(mut b, "Canción de amor Ana")
+    t(mut b, "Amor")
+    t(mut b, "Mi amor, mi canción")
+    let out = ask(1, b)
+    let r = std.bytes.Reader.new(out.view_of())
+    check(list(mut r), "0,2")
+}
+
+priv fn edit(action: u32, a: u32, b: u32, shuffled: u32, current: u32, ranks: [u32]) -> str {
+    let q = std.bytes.Bytes.new()
+    w(mut q, action)
+    w(mut q, a)
+    w(mut q, b)
+    w(mut q, shuffled)
+    q.push_u64_le(42)
+    w(mut q, ranks.len().to_u32())
+    w(mut q, current)
+    for i in 0..ranks.len() { w(mut q, ranks[i]) }
+    let out = ask(2, q)
+    let r = std.bytes.Reader.new(out.view_of())
+    let n = rd(mut r)
+    let now = rd(mut r)
+    let text: str = "$now:"
+    for i in 0..n {
+        let from = r.u32_le() ?? 0
+        let rank = rd(mut r)
+        if i > 0 { text.push(" ") }
+        let new: str = if from >= NEW { "n${from - NEW}" } else { "$from" }
+        text.push("$new/$rank")
+    }
+    text
+}
+
+test "queue: add, play next, remove and move" {
+    check(edit(3, 0, 2, 0, 0, [0, 1]), "0:0/0 1/1 n0/2 n1/3")
+    check(edit(2, 0, 2, 0, 0, [0, 1]), "0:0/0 n0/1 n1/2 1/3")
+    check(edit(2, 0, 1, 0, 0, []), "0:n0/0")
+    check(edit(4, 0, 0, 0, 1, [0, 1, 2]), "0:1/0 2/1")
+    check(edit(4, 1, 0, 0, 1, [0, 1, 2]), "1:0/0 2/1")
+    check(edit(4, 2, 0, 0, 2, [0, 1, 2]), "1:0/0 1/1")
+    check(edit(4, 0, 0, 0, 0, [0]), "0:")
+    check(edit(5, 0, 2, 0, 0, [0, 1, 2]), "2:1/0 2/1 0/2")
+    check(edit(5, 2, 0, 0, 1, [0, 1, 2]), "2:2/0 0/1 1/2")
+    check(edit(5, 2, 0, 1, 0, [2, 0, 1]), "1:2/1 0/2 1/0")
+}
+
+test "shuffle keeps the current one first and unshuffle goes back" {
+    let mixed = edit(0, 0, 0, 0, 3, [0, 1, 2, 3, 4, 5, 6, 7])
+    assert mixed.starts_with("0:3/3 ")
+    assert mixed != "0:3/3 1/1 2/2 0/0 4/4 5/5 6/6 7/7"
+    check(edit(1, 0, 0, 1, 0, [3, 0, 2, 1]), "3:1/0 3/1 2/2 0/3")
+}
+
+priv fn go(n: u32, current: u32, repeat: u32, forward: u32, ended: u32) -> u64 {
+    let q = std.bytes.Bytes.new()
+    w(mut q, n)
+    w(mut q, current)
+    w(mut q, repeat)
+    w(mut q, forward)
+    w(mut q, ended)
+    let out = ask(3, q)
+    let r = std.bytes.Reader.new(out.view_of())
+    rd(mut r)
+}
+
+test "next and previous with repeat" {
+    assert go(3, 0, 0, 1, 1) == 1
+    assert go(3, 2, 0, 1, 1) == NONE.to_u64()
+    assert go(3, 2, 1, 1, 1) == 0
+    assert go(3, 1, 2, 1, 1) == 1
+    assert go(3, 1, 2, 1, 0) == 2
+    assert go(3, 2, 0, 1, 0) == 0
+    assert go(3, 0, 0, 0, 0) == 0
+    assert go(3, 0, 1, 0, 0) == 2
+    assert go(0, 0, 0, 1, 0) == NONE.to_u64()
+}
+
+priv fn jump(current: u32, position: u32, delta: i64, lengths: [u32]) -> str {
+    let q = std.bytes.Bytes.new()
+    w(mut q, lengths.len().to_u32())
+    w(mut q, current)
+    w(mut q, position)
+    w(mut q, (delta.to_u64() & 0xFFFFFFFF).to_u32())
+    for i in 0..lengths.len() { w(mut q, lengths[i]) }
+    let out = ask(4, q)
+    let r = std.bytes.Reader.new(out.view_of())
+    let c = rd(mut r)
+    let p = rd(mut r)
+    let e = r.u64_le() ?? 0
+    let total = r.u64_le() ?? 0
+    "$c $p $e $total"
+}
+
+test "thirty seconds cross chapters" {
+    check(jump(1, 10000, -30000, [60000, 60000]), "0 40000 40000 120000")
+    check(jump(0, 50000, 30000, [60000, 60000]), "1 20000 80000 120000")
+    check(jump(0, 5000, -30000, [60000, 60000]), "0 0 0 120000")
+    check(jump(1, 50000, 30000, [60000, 60000]), "1 60000 120000 120000")
+    check(jump(1, 1000, 0, [60000, 60000]), "1 1000 61000 120000")
+}
+
+test "times as text" {
+    let q = std.bytes.Bytes.new()
+    for v in [0u32, 59999, 60000, 3599000, 3600000, 36061000] { w(mut q, v) }
+    let out = ask(5, q)
+    check(out.to_str() catch { _ => "?" }, "0:00\n0:59\n1:00\n59:59\n1:00:00\n10:01:01")
+}
+
+priv fn imported(file: str, paths: [str]) -> str {
+    let q = std.bytes.Bytes.new()
+    w(mut q, file.len().to_u32())
+    q.push_str(file)
+    w(mut q, paths.len().to_u32())
+    for i in 0..paths.len() { t(mut q, paths[i]) }
+    let out = ask(7, q)
+    let r = std.bytes.Reader.new(out.view_of())
+    let found = list(mut r)
+    let missing = rd(mut r)
+    "$found/$missing"
+}
+
+test "M3U export and import" {
+    let q = std.bytes.Bytes.new()
+    w(mut q, 1)
+    w(mut q, 61500)
+    t(mut q, "Ana")
+    t(mut q, "Uno\ndos")
+    t(mut q, "Music/a.mp3")
+    let out = ask(6, q)
+    check(out.to_str() catch { _ => "?" }, "#EXTM3U\n#EXTINF:61,Ana - Uno dos\nMusic/a.mp3\n")
+    let paths: [str; 4] = ["Music/a.mp3", "Music/Rock/a.mp3", "Music/b b.mp3", "Music/ñ.mp3"]
+    check(imported("\u{FEFF}#EXTM3U\r\n#EXTINF:1,x\r\n../Rock/A.MP3\r\nC:\\Music\\a.mp3\r\nfile:///sdcard/Music/b%20b.mp3\r\nnope.mp3\r\nÑ.mp3\r\n", paths), "1,0,2,3/1")
+    check(imported("", paths), "/0")
+    check(imported("///\n..\n", paths), "/0")
+}
+
+test "names in order" {
+    let q = std.bytes.Bytes.new()
+    w(mut q, 4)
+    t(mut q, "Mix 10")
+    t(mut q, "mix 2")
+    t(mut q, "La Última")
+    t(mut q, "(a)")
+    let out = ask(8, q)
+    let r = std.bytes.Reader.new(out.view_of())
+    check(list(mut r), "3,1,0,2")
+}
+
+test "damaged and random requests answer, never trap" (seed: u64) {
+    let rng = std.rand.seeded(seed)
+    for k in 0..300 {
+        let q = std.bytes.Bytes.new()
+        for i in 0..rng.below(80) { q.push_byte((if rng.below(3) == 0 { rng.below(256) } else { rng.below(4) }).to_u8()) }
+        let op = rng.below(9).to_u32()
+        let _ = ask(op, q)
+    }
+}
