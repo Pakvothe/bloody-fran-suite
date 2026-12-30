@@ -548,6 +548,8 @@ public final class MainActivity extends BloodyActivity {
             t.setBackground(i == chosen ? Ui.chosen(this, 999) : Ui.control(this, 999));
             t.setSelected(i == chosen);
             t.setSingleLine();
+            // After setSingleLine, which forgets the minimum height.
+            t.setMinHeight(dp(48));
             t.setPadding(dp(16), 0, dp(16), 0);
             LinearLayout.LayoutParams l = new LinearLayout.LayoutParams(-2, -2);
             l.setMarginEnd(dp(8));
@@ -576,19 +578,21 @@ public final class MainActivity extends BloodyActivity {
         row.setGravity(Gravity.CENTER_VERTICAL);
         TextView temp = Ui.figure(this, degrees(f.temp), 96);
         float scale = Math.min(getResources().getConfiguration().fontScale, 1.2f);
-        temp.setTextSize(android.util.TypedValue.COMPLEX_UNIT_DIP, 96 * scale);
         temp.setIncludeFontPadding(false);
-        row.addView(temp, new LinearLayout.LayoutParams(0, -2, 1));
+        temp.setGravity(Gravity.CENTER_VERTICAL);
+        // "-11°" or "104°" must keep its degree beside the drawing.
+        temp.setAutoSizeTextTypeUniformWithConfiguration(40, Math.round(96 * scale), 2, android.util.TypedValue.COMPLEX_UNIT_DIP);
+        row.addView(temp, new LinearLayout.LayoutParams(0, dp(116 * scale), 1));
         row.addView(new Glyphs.Picture(this, f.icon, f.isDay == 0, 88, ar.fran.bloody.R.color.text));
         l.addView(row);
         l.addView(Ui.title(this, getString(WORDS[Math.max(0, Math.min(WORDS.length - 1, f.words))])), top(4));
-        List<String> parts = new ArrayList<>();
-        if (f.feels != Forecast.NONE) parts.add(getString(R.string.feels, degrees(f.feels)));
-        if (f.today != null && f.today.high != Forecast.NONE && f.today.low != Forecast.NONE) {
-            parts.add(getString(R.string.high_low, degrees(f.today.high), degrees(f.today.low)));
+        if (f.feels != Forecast.NONE) {
+            l.addView(Ui.text(this, getString(R.string.feels, degrees(f.feels)), 16, ar.fran.bloody.R.color.text_dim), top(4));
         }
-        TextView second = Ui.text(this, String.join("  ·  ", parts), 16, ar.fran.bloody.R.color.text_dim);
-        l.addView(second, top(2));
+        if (f.today != null && f.today.high != Forecast.NONE && f.today.low != Forecast.NONE) {
+            l.addView(Ui.text(this, getString(R.string.high_low, degrees(f.today.high), degrees(f.today.low)), 16,
+                    ar.fran.bloody.R.color.text_dim), top(2));
+        }
         return l;
     }
 
