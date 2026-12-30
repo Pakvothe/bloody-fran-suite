@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="ar.fran.bloody.recorder">
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- Recording goes on with the screen off; the notification shows it and stops it. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Only if asked for: recordings left by an earlier install. -->
+    <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
+
+    <uses-feature android:name="android.hardware.microphone" android:required="true" />
+
+    <!-- No backup: unsaved sound is private, and marks belong to this phone's entries. -->
+    <application android:name="ar.fran.bloody.BloodyApp" android:localeConfig="@xml/b_locales"
+        android:label="@string/app_name" android:icon="@mipmap/icon" android:theme="@style/Bloody"
+        android:allowBackup="false" android:supportsRtl="false" android:extractNativeLibs="false"
+        android:enableOnBackInvokedCallback="true">
+        <activity android:name=".MainActivity" android:exported="true" android:launchMode="singleTop"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation"
+            android:windowSoftInputMode="stateHidden|adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.provider.MediaStore.RECORD_SOUND" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
+        <service android:name=".RecordService" android:exported="false" android:foregroundServiceType="microphone" />
+    </application>
+</manifest>

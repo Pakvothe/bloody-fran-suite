@@ -1,0 +1,324 @@
+/// Recorder logic: file names, times, date groups, search, level bars, ADTS repair and free space.
+///
+/// `bloody_call(op, input, output)`. Errors: -1 bad input, -5 output too small.
+/// 0 name    `wanted\ntaken\ntaken...` -> a safe file name (no extension) that none of the taken ones has
+/// 1 time    `ms ms ...` -> one `m:ss` or `h:mm:ss` per line
+/// 2 groups  `today week_start\nday\nday...` (epoch days, 0 = Monday) -> per day `0` today, `1` yesterday,
+///           `2` earlier this week, or `year month`
+/// 3 search  `query\nname\nname...` -> indices of the names holding every word, one per line
+/// 4 level   `amplitude` (0..32767) -> bar height 0..100 on a decibel scale
+/// 5 adts    a piece of an AAC file, in binary -> `consumed blocks rate channels bad`; `consumed` covers whole frames
+///           only, `bad` is 1 when what follows is not a frame (and not merely cut)
+/// 6 room    `free used bytes_per_second` -> seconds that can still be recorded leaving room to save the file
+namespace recorder
+
+pub enum Error { Bad }
+
+/// A name leaves room in the 255 bytes of a file name for a number and an extension.
+priv const MAX_NAME: u64 = 180
+priv const RESERVE: i64 = 16777216
+priv const LIMIT: i64 = 1000000000000000
+
+priv fn number(text: str) -> i64 fails { Error } {
+    let n: i64 = std.num.parse_i64(text) catch { _ => fail .Bad }
+    if n > LIMIT || n < 0 - LIMIT { fail .Bad }
+    n
+}
+
+priv fn numbers(text: str) -> Vec<i64> fails { Error } {
+    let out: Vec<i64> = []
+    for part in text.split(" ") {
+        if part.is_empty() { continue }
+        out.push(number(part)?)
+    }
+    out
+}
+
+/// Lower case without accents, so `reunion` finds `Reunión`.
+pub fn fold(text: str) -> str {
+    let out = std.bytes.Bytes.with_capacity(text.len())
+    for c in text.chars() {
+        if c < 128 {
+            let b: u8 = c.to_u8()
+            if b >= 'A' && b <= 'Z' { out.push_byte(b + 32) } else { out.push_byte(b) }
+            continue
+        }
+        // Capitals of Latin-1 sit 32 below their small letters.
+        let k: u32 = if c >= 0xC0 && c <= 0xDE && c != 0xD7 { c + 32 } else { c }
+        let plain: str = match k {
+            0xE0 | 0xE1 | 0xE2 | 0xE3 | 0xE4 | 0xE5 => "a"
+            0xE7 => "c"
+            0xE8 | 0xE9 | 0xEA | 0xEB => "e"
+            0xEC | 0xED | 0xEE | 0xEF => "i"
+            0xF1 => "n"
+            0xF2 | 0xF3 | 0xF4 | 0xF5 | 0xF6 => "o"
+            0xF9 | 0xFA | 0xFB | 0xFC => "u"
+            0xFD | 0xFF => "y"
+            _ => ""
+        }
+        if !plain.is_empty() {
+            out.push_str(plain)
+        } else if c >= 0x300 && c <= 0x36F {
+            continue
+        } else {
+            push_char(mut out, k)
+        }
+    }
+    out.to_str() catch { _ => "" }
+}
+
+priv fn push_char(mut out: std.bytes.Bytes, c: u32) {
+    if c < 0x80 {
+        out.push_byte(c.to_u8())
+    } else if c < 0x800 {
+        out.push_byte((192 + c / 64).to_u8())
+        out.push_byte((128 + c % 64).to_u8())
+    } else if c < 0x10000 {
+        out.push_byte((224 + c / 4096).to_u8())
+        out.push_byte((128 + c / 64 % 64).to_u8())
+        out.push_byte((128 + c % 64).to_u8())
+    } else {
+        out.push_byte((240 + c / 262144).to_u8())
+        out.push_byte((128 + c / 4096 % 64).to_u8())
+        out.push_byte((128 + c / 64 % 64).to_u8())
+        out.push_byte((128 + c % 64).to_u8())
+    }
+}
+
+/// What shared storage refuses in a name is replaced; spaces are collapsed and leading dots dropped, so the file is
+/// not hidden. An empty result is an error: the caller has a default.
+pub fn clean(name: str) -> str fails { Error } {
+    let out = std.bytes.Bytes.new()
+    let space: bool = false
+    for c in name.chars() {
+        let k: u32 = match c {
+            // A time keeps reading like a time.
+            58 => 46
+            47 | 92 | 124 => 45
+            34 => 39
+            42 | 60 | 62 | 63 => 32
+            _ => if c < 32 || c == 127 || c == 0xA0 || c == 0x202F { 32 } else { c }
+        }
+        if k == 32 {
+            space = out.len() > 0
+            continue
+        }
+        if k == 46 && out.len() == 0 { continue }
+        if out.len() + 5 > MAX_NAME { break }
+        if space { out.push_byte(' ') }
+        space = false
+        push_char(mut out, k)
+    }
+    // The extension follows: "p. m." must not become "p. m..m4a".
+    let whole = out.to_str() catch { _ => fail .Bad }
+    let end: u64 = whole.len()
+    while end > 0 && (whole.byte(end - 1) == '.' || whole.byte(end - 1) == ' ') { end -= 1 }
+    if end == 0 { fail .Bad }
+    whole[0..end].clone()
+}
+
+/// `wanted`, or `wanted (2)` and so on. Storage does not tell capitals apart, so neither does this.
+pub fn unique(wanted: str, taken: Vec<str>) -> str {
+    let used: Set<str> = Set.new()
+    for t in taken { let _ = used.insert(fold(t)) }
+    if !used.contains(fold(wanted)) { return wanted.clone() }
+    let n: u64 = 2
+    while n < taken.len() + 3 {
+        let next: str = "$wanted ($n)"
+        if !used.contains(fold(next)) { return next }
+        n += 1
+    }
+    "$wanted ($n)"
+}
+
+priv fn two(mut out: std.bytes.Bytes, n: i64) {
+    if n < 10 { out.push_byte('0') }
+    out.push_i64(n)
+}
+
+pub fn clock(ms: i64) -> str {
+    let seconds: i64 = std.num.clamp(ms, 0, LIMIT) / 1000
+    let out = std.bytes.Bytes.new()
+    if seconds >= 3600 {
+        out.push_i64(seconds / 3600)
+        out.push_byte(':')
+        two(mut out, seconds / 60 % 60)
+    } else {
+        out.push_i64(seconds / 60)
+    }
+    out.push_byte(':')
+    two(mut out, seconds % 60)
+    out.to_str() catch { _ => "" }
+}
+
+@derive(Copy) pub struct Month { year: i64, month: i64 }
+
+/// Howard Hinnant's civil calendar algorithm, without the day.
+pub fn month_of(day: i64) -> Month {
+    let z: i64 = day + 719468
+    let era: i64 = z / 146097
+    let doe: i64 = z - era * 146097
+    let yoe: i64 = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365
+    let doy: i64 = doe - (365 * yoe + yoe / 4 - yoe / 100)
+    let mp: i64 = (5 * doy + 2) / 153
+    let month: i64 = if mp < 10 { mp + 3 } else { mp - 9 }
+    Month { year: yoe + era * 400 + (if month <= 2 { 1 } else { 0 }), month }
+}
+
+pub fn group(day: i64, today: i64, week_start: i64) -> str {
+    if day >= today { return "0" }
+    if day == today - 1 { return "1" }
+    // 1970-01-01 was a Thursday.
+    let weekday: i64 = ((today + 3) % 7 + 7) % 7
+    let since: i64 = ((weekday - week_start) % 7 + 7) % 7
+    if day >= today - since { return "2" }
+    let m = month_of(day)
+    "${m.year} ${m.month}"
+}
+
+pub fn matches(name: str, words: Vec<str>) -> bool {
+    let folded: str = fold(name)
+    for w in words {
+        if !folded.contains(w) { return false }
+    }
+    true
+}
+
+/// Bar height for a microphone amplitude: 0 below -50 dB, 100 at full scale. The base 2 logarithm is taken in
+/// 256ths, with a straight line between powers of two.
+pub fn level(amplitude: i64) -> i64 {
+    let a: i64 = std.num.clamp(amplitude, 0, 32767)
+    if a < 1 { return 0 }
+    let power: i64 = 1
+    let bits: i64 = 0
+    while power * 2 <= a {
+        power *= 2
+        bits += 1
+    }
+    let log: i64 = bits * 256 + a * 256 / power - 256
+    std.num.clamp((log - 1716) * 100 / (3840 - 1716), 0, 100)
+}
+
+priv fn rate_of(index: u64) -> u64 {
+    match index {
+        0 => 96000
+        1 => 88200
+        2 => 64000
+        3 => 48000
+        4 => 44100
+        5 => 32000
+        6 => 24000
+        7 => 22050
+        8 => 16000
+        9 => 12000
+        10 => 11025
+        11 => 8000
+        _ => 7350
+    }
+}
+
+@derive(Copy) pub struct Scan { consumed: u64, blocks: u64, rate: u64, channels: u64, bad: u64 }
+
+/// Walks the whole frames at the start of `data`.
+pub fn scan(data: [u8]) -> Scan {
+    let at: u64 = 0
+    let blocks: u64 = 0
+    let rate: u64 = 0
+    let channels: u64 = 0
+    let bad: u64 = 0
+    while at + 7 <= data.len() {
+        let b1: u64 = data[at + 1].to_u64()
+        let b2: u64 = data[at + 2].to_u64()
+        let b3: u64 = data[at + 3].to_u64()
+        // Twelve bits of sync, then layer 00; the version and the checksum bit are free.
+        let index: u64 = b2 / 4 % 16
+        let header: u64 = if b1 % 2 == 1 { 7 } else { 9 }
+        let length: u64 = (b3 % 4) * 2048 + data[at + 4].to_u64() * 8 + data[at + 5].to_u64() / 32
+        if data[at] != 255 || b1 / 16 != 15 || (b1 / 2) % 4 != 0 || index > 12 || length <= header {
+            bad = 1
+            break
+        }
+        if at + length > data.len() { break }
+        rate = rate_of(index)
+        channels = (b2 % 2) * 4 + b3 / 64
+        blocks += data[at + 6].to_u64() % 4 + 1
+        at += length
+    }
+    Scan { consumed: at, blocks, rate, channels, bad }
+}
+
+/// What is left after keeping the reserve; recording takes its own bytes and as much again to save it.
+pub fn room(free: i64, used: i64, per_second: i64) -> i64 {
+    let spare: i64 = free - RESERVE - used - used / 8
+    if spare <= 0 || per_second <= 0 { return 0 }
+    spare * 8 / (per_second * 17)
+}
+
+pub fn run(op: u32, text: str) -> str fails { Error } {
+    let lines = text.split("\n")
+    match op {
+        0 => {
+            let wanted = clean(lines[0])?
+            let taken: Vec<str> = []
+            for i in 1..lines.len() { taken.push(lines[i].clone()) }
+            unique(wanted, taken)
+        }
+        1 => {
+            let out: str = ""
+            for n in numbers(lines[0])? {
+                if !out.is_empty() { out.push("\n") }
+                out.push(clock(n))
+            }
+            out
+        }
+        2 => {
+            let head = numbers(lines[0])?
+            if head.len() != 2 { fail .Bad }
+            let out: str = ""
+            for i in 1..lines.len() {
+                if !out.is_empty() { out.push("\n") }
+                out.push(group(number(lines[i])?, head[0], head[1]))
+            }
+            out
+        }
+        3 => {
+            let words: Vec<str> = []
+            for w in fold(lines[0]).split(" ") {
+                if !w.is_empty() { words.push(w.clone()) }
+            }
+            let out: str = ""
+            for i in 1..lines.len() {
+                if matches(lines[i], words) {
+                    let index: u64 = i - 1
+                    out.push("$index\n")
+                }
+            }
+            out
+        }
+        4 => {
+            let v: i64 = level(number(lines[0])?)
+            "$v"
+        }
+        6 => {
+            let n = numbers(lines[0])?
+            if n.len() != 3 { fail .Bad }
+            let v: i64 = room(n[0], n[1], n[2])
+            "$v"
+        }
+        _ => fail .Bad
+    }
+}
+
+@export("bloody_call")
+pub fn bloody_call(op: u32, input: [u8], mut output: [u8]) -> i32 {
+    let all: str = if op == 5 {
+        let s = scan(input)
+        "${s.consumed} ${s.blocks} ${s.rate} ${s.channels} ${s.bad}"
+    } else {
+        let text = std.text.from_utf8_slice(input) catch { _ => return -1 }
+        run(op, text) catch { Error.Bad => return -1 }
+    }
+    if all.len() > output.len() { return -5 }
+    for i in 0..all.len() { output[i] = all.byte(i) }
+    all.len().to_i32()
+}
