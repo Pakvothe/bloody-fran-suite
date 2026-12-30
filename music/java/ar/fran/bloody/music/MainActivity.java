@@ -282,6 +282,7 @@ public final class MainActivity extends MusicActivity {
         if (at != null) l.setSelectionFromTop(at[0], at[1]);
         l.setOnScrollListener(new android.widget.AbsListView.OnScrollListener() {
             @Override public void onScrollStateChanged(android.widget.AbsListView v, int state) {
+                ((Rows.Fast) v).moving(state);
                 boolean fast = state == SCROLL_STATE_FLING;
                 if (flying && !fast) {
                     flying = false;
@@ -401,7 +402,7 @@ public final class MainActivity extends MusicActivity {
             }
         };
         putList(top, r, head);
-        list.setFastScrollEnabled(order.length > 60);
+        ((Rows.Fast) list).quick(order.length > 60);
     }
 
     /** The icon and the words together in the middle of a button. */
@@ -455,7 +456,7 @@ public final class MainActivity extends MusicActivity {
             }
         };
         putList(top, r, null);
-        list.setFastScrollEnabled(groups.length > 60);
+        ((Rows.Fast) list).quick(groups.length > 60);
     }
 
     private String nameOf(int type, Group g) {
