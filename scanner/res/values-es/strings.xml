@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Bloody Escáner</string>
+    <string name="title">Escáner</string>
     <string name="scan_document">Escanear un documento</string>
     <string name="scan_document_hint">De papel a PDF</string>
     <string name="read_code">Leer un código</string>

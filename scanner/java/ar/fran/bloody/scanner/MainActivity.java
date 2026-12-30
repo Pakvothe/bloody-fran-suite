@@ -87,7 +87,7 @@ public final class MainActivity extends BloodyActivity {
     private void build() {
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.addView(Ui.bar(this, "Scanner", null,
+        root.addView(Ui.bar(this, getString(R.string.title), null,
                 Ui.iconButton(this, R.drawable.b_settings, getString(R.string.settings), false, v -> Ui.about(this))));
         header = new LinearLayout(this);
         header.setOrientation(LinearLayout.VERTICAL);
