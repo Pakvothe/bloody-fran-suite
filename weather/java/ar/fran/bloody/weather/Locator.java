@@ -34,11 +34,6 @@ final class Locator {
         manager = c.getSystemService(LocationManager.class);
     }
 
-    /** False when location is switched off, or no provider can be asked with a coarse permission. */
-    boolean available() {
-        return !providers().isEmpty();
-    }
-
     boolean off() {
         return manager != null && Build.VERSION.SDK_INT >= 28 && !manager.isLocationEnabled();
     }

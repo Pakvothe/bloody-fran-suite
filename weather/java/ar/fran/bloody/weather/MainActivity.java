@@ -282,7 +282,7 @@ public final class MainActivity extends BloodyActivity {
         failure = FINE;
         renderStatus();
         if (saved == null) renderAll();
-        if (p.gps && allowed() && locator.available()) {
+        if (p.gps && allowed() && !locator.off()) {
             // Only a recent position or one new fix, while the app is on screen.
             finding = true;
             locator.find(where -> {
@@ -996,9 +996,8 @@ public final class MainActivity extends BloodyActivity {
     }
 
     private void findMe() {
-        if (!locator.available()) {
-            // Switched off, or a phone that cannot tell an approximate position.
-            locationFailed(locator.off() ? R.string.location_off : R.string.location_unknown);
+        if (locator.off()) {
+            locationFailed(R.string.location_off);
             return;
         }
         boolean[] answered = {false};
