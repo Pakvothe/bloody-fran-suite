@@ -37,7 +37,7 @@ import ar.fran.bloody.Ui;
 /** The two things the app does, and below them the documents made with it. */
 public final class MainActivity extends BloodyActivity {
     private final List<Library.Doc> docs = new ArrayList<>();
-    private final LruCache<String, Bitmap> thumbs = new LruCache<>(24);
+    private final LruCache<String, Bitmap> thumbs = new LruCache<>(48);
     private final Set<String> pending = new HashSet<>();
     private ListView list;
     private LinearLayout header;
@@ -243,7 +243,11 @@ public final class MainActivity extends BloodyActivity {
             Bitmap made = b;
             int count = pages;
             Jobs.MAIN.post(() -> {
-                if (made != null) thumbs.put(key, made);
+                if (made != null) {
+                    thumbs.put(key, made);
+                    // It may be let go, or the list read again: then it is asked for once more. A broken one is not.
+                    pending.remove(key);
+                }
                 d.pages = count;
                 adapter.notifyDataSetChanged();
             });
