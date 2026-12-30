@@ -13,6 +13,8 @@ import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.text.InputFilter;
+import android.text.InputType;
 import android.text.Layout;
 import android.text.StaticLayout;
 import android.text.TextPaint;
@@ -22,6 +24,7 @@ import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.BaseAdapter;
+import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ListView;
@@ -30,14 +33,21 @@ import android.widget.Toast;
 import ar.fran.bloody.BloodyActivity;
 import ar.fran.bloody.Sheet;
 import ar.fran.bloody.Ui;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.function.Consumer;
 
-/** The books, the last one read first and ready to go on. */
+/** The books, the last one read first and ready to go on; those of a collection share a shelf, in order. */
 public final class LibraryActivity extends BloodyActivity {
     private static final int PICK = 1;
     /** Imports go one at a time and outlive a turn of the phone. */
@@ -53,10 +63,22 @@ public final class LibraryActivity extends BloodyActivity {
     private final Set<String> loading = new HashSet<>();
 
     private Store store;
-    private FrameLayout body;
+    private FrameLayout top, body;
+    private TextView add;
     private ListView list;
     private TextView busy;
     private List<Store.Book> books = new ArrayList<>();
+    /** The books of each collection in the order of their titles; the collection read last goes first. */
+    private Map<String, List<Store.Book>> collections = new LinkedHashMap<>();
+    private List<Row> rows = new ArrayList<>();
+    /** The collection on the screen; null is the whole library. */
+    private String collection;
+    /** Picking books for {@link #collection}, which may not exist yet. */
+    private boolean choosing;
+    private final Set<String> chosen = new LinkedHashSet<>();
+    /** Where the files being picked go; empty for no collection. */
+    private String target = "";
+    private int libraryAt, libraryOffset;
     private String shownAs;
     private int columns = 2;
     private final Adapter adapter = new Adapter();
@@ -66,15 +88,18 @@ public final class LibraryActivity extends BloodyActivity {
         store = Store.of(this);
         LinearLayout screen = new LinearLayout(this);
         screen.setOrientation(LinearLayout.VERTICAL);
-        screen.addView(Ui.bar(this, getString(R.string.app_name), null,
-                Ui.iconButton(this, R.drawable.b_add, getString(R.string.open_book), true, v -> pick()),
-                Ui.iconButton(this, R.drawable.b_settings, getString(R.string.settings), false, v -> Ui.about(this))));
+        top = new FrameLayout(this);
+        screen.addView(top);
         busy = Ui.detail(this, getString(R.string.opening));
         busy.setPadding(Ui.dp(this, 16), 0, Ui.dp(this, 16), Ui.dp(this, 8));
         busy.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         screen.addView(busy);
         body = new FrameLayout(this);
         screen.addView(body, new LinearLayout.LayoutParams(-1, 0, 1));
+        add = Ui.primary(this, "", v -> addChosen());
+        LinearLayout.LayoutParams foot = new LinearLayout.LayoutParams(-1, -2);
+        foot.setMargins(Ui.dp(this, 16), Ui.dp(this, 8), Ui.dp(this, 16), Ui.dp(this, 16));
+        screen.addView(add, foot);
         list = new ListView(this) {
             @Override protected void onMeasure(int w, int h) {
                 int width = MeasureSpec.getSize(w), most = Ui.dp(getContext(), 960);
@@ -82,6 +107,7 @@ public final class LibraryActivity extends BloodyActivity {
                 int fit = Math.max(2, Math.min(7, (inner - Ui.dp(getContext(), 20)) / Ui.dp(getContext(), 112)));
                 if (fit != columns) {
                     columns = fit;
+                    arrange();
                     adapter.notifyDataSetChanged();
                 }
                 super.onMeasure(MeasureSpec.makeMeasureSpec(inner, MeasureSpec.EXACTLY), h);
@@ -93,6 +119,13 @@ public final class LibraryActivity extends BloodyActivity {
         list.setPadding(Ui.dp(this, 10), 0, Ui.dp(this, 10), Ui.dp(this, 16));
         list.setAdapter(adapter);
         setScreen(screen);
+        if (state != null) {
+            collection = state.getString("collection");
+            choosing = state.getBoolean("choosing");
+            target = state.getString("target", "");
+            chosen.addAll(state.getStringArrayList("chosen"));
+        }
+        bar();
 
         Prefs prefs = new Prefs(this);
         if (prefs.rendering() != null) {
@@ -108,6 +141,14 @@ public final class LibraryActivity extends BloodyActivity {
                 else prefs.reading(null);
             });
         }
+    }
+
+    @Override protected void onSaveInstanceState(Bundle state) {
+        super.onSaveInstanceState(state);
+        state.putString("collection", collection);
+        state.putBoolean("choosing", choosing);
+        state.putString("target", target);
+        state.putStringArrayList("chosen", new ArrayList<>(chosen));
     }
 
     @Override protected void onStart() {
@@ -130,25 +171,244 @@ public final class LibraryActivity extends BloodyActivity {
         store.run(() -> {
             List<Store.Book> shelf = store.shelf();
             StringBuilder mark = new StringBuilder();
-            for (Store.Book b : shelf) mark.append(b.id).append(b.progress).append('/').append(b.opened).append(';');
+            for (Store.Book b : shelf) mark.append(b.id).append(b.progress).append('/').append(b.opened).append(b.collection).append(';');
+            Map<String, List<Store.Book>> groups = group(shelf);
             main.post(() -> {
                 if (isDestroyed() || mark.toString().equals(shownAs)) return;
                 shownAs = mark.toString();
                 books = shelf;
-                body.removeAllViews();
-                if (shelf.isEmpty()) {
-                    body.addView(Ui.empty(this, R.drawable.ic_book, getString(R.string.no_books),
-                            Ui.primary(this, getString(R.string.open_book), v -> pick())));
-                } else {
-                    body.addView(list, new FrameLayout.LayoutParams(-1, -1, Gravity.CENTER_HORIZONTAL));
-                    adapter.notifyDataSetChanged();
-                }
+                collections = groups;
+                // Its last book left it, or it was undone.
+                if (collection != null && !choosing && !groups.containsKey(collection)) collection = null;
+                show();
             });
         });
     }
 
-    private void pick() {
+    private static Map<String, List<Store.Book>> group(List<Store.Book> shelf) {
+        Map<String, List<Store.Book>> groups = new LinkedHashMap<>();
+        for (Store.Book b : shelf) if (!b.collection.isEmpty()) groups.computeIfAbsent(b.collection, k -> new ArrayList<>()).add(b);
+        for (Map.Entry<String, List<Store.Book>> e : groups.entrySet()) e.setValue(ordered(e.getValue()));
+        return groups;
+    }
+
+    /** By title and then by file name, which is often the only one with the number of the volume. */
+    private static List<Store.Book> ordered(List<Store.Book> some) {
+        if (some.size() < 2) return some;
+        StringBuilder names = new StringBuilder();
+        for (Store.Book b : some) names.append((b.title + '\u0001' + b.name).replace('\n', ' ')).append('\n');
+        try {
+            List<Store.Book> sorted = new ArrayList<>(some.size());
+            for (String line : Core.text(Core.ORDER, names.toString().getBytes(StandardCharsets.UTF_8)).split("\n")) {
+                sorted.add(some.get(Integer.parseInt(line)));
+            }
+            return sorted;
+        } catch (IOException tooMuch) {
+            return some;
+        }
+    }
+
+    private List<Store.Book> loose() {
+        List<Store.Book> loose = new ArrayList<>();
+        for (Store.Book b : books) if (b.collection.isEmpty()) loose.add(b);
+        return loose;
+    }
+
+    private void bar() {
+        top.removeAllViews();
+        View open = Ui.iconButton(this, R.drawable.b_add, getString(R.string.open_book), true, v -> pick(choosing ? collection : ""));
+        if (collection == null) {
+            top.addView(Ui.bar(this, getString(R.string.app_name), null, open,
+                    Ui.iconButton(this, R.drawable.ic_shelf, getString(R.string.collection_new), false, v -> create(null)),
+                    Ui.iconButton(this, R.drawable.b_settings, getString(R.string.settings), false, v -> Ui.about(this))));
+        } else if (choosing) {
+            top.addView(Ui.bar(this, collection, v -> onBack(), open));
+        } else {
+            top.addView(Ui.bar(this, collection, v -> onBack(),
+                    Ui.iconButton(this, R.drawable.b_add, getString(R.string.add_books), true, v -> choose(collection)),
+                    Ui.iconButton(this, R.drawable.b_edit, getString(R.string.collection_edit), false, v -> edit())));
+        }
+        add.setVisibility(choosing && !chosen.isEmpty() ? View.VISIBLE : View.GONE);
+        add.setText(getString(R.string.add) + " (" + chosen.size() + ")");
+        catchBack(collection != null);
+    }
+
+    /** Draws what is known now, without asking the database. */
+    private void show() {
+        bar();
+        arrange();
+        body.removeAllViews();
+        if (books.isEmpty()) {
+            body.addView(Ui.empty(this, R.drawable.ic_book, getString(R.string.no_books),
+                    Ui.primary(this, getString(R.string.open_book), v -> pick(choosing ? collection : ""))));
+        } else {
+            body.addView(list, new FrameLayout.LayoutParams(-1, -1, Gravity.CENTER_HORIZONTAL));
+            adapter.notifyDataSetChanged();
+        }
+    }
+
+    private void arrange() {
+        rows = new ArrayList<>();
+        if (books.isEmpty()) return;
+        if (choosing) {
+            rows.add(new Row(Row.LABEL, getString(R.string.collection_choose), Collections.emptyList()));
+            shelve(ordered(loose()));
+            return;
+        }
+        if (collection != null) {
+            shelve(collections.getOrDefault(collection, Collections.emptyList()));
+            return;
+        }
+        Store.Book last = books.get(0).opened > 0 ? books.get(0) : null;
+        if (last != null) rows.add(new Row(Row.HEAD, null, Collections.singletonList(last)));
+        for (Map.Entry<String, List<Store.Book>> e : collections.entrySet()) {
+            rows.add(new Row(Row.COLLECTION, e.getKey(), e.getValue()));
+            rows.add(new Row(Row.SHELF, null, inSight(e.getValue())));
+        }
+        List<Store.Book> loose = loose();
+        loose.remove(last);
+        if (!collections.isEmpty() && !loose.isEmpty()) rows.add(new Row(Row.LABEL, getString(R.string.other_books), loose));
+        shelve(loose);
+    }
+
+    private void shelve(List<Store.Book> some) {
+        for (int i = 0; i < some.size(); i += columns) {
+            rows.add(new Row(Row.SHELF, null, some.subList(i, Math.min(some.size(), i + columns))));
+        }
+    }
+
+    /** As many of a collection as fit in one row: from the one being read, or from the first. */
+    private List<Store.Book> inSight(List<Store.Book> all) {
+        int at = 0;
+        long latest = 0;
+        for (int i = 0; i < all.size(); i++) {
+            if (all.get(i).progress > 0 && all.get(i).opened > latest) {
+                latest = all.get(i).opened;
+                at = i;
+            }
+        }
+        at = Math.max(0, Math.min(at, all.size() - columns));
+        return all.subList(at, Math.min(all.size(), at + columns));
+    }
+
+    private void enter(String name) {
+        libraryAt = list.getFirstVisiblePosition();
+        libraryOffset = list.getChildCount() > 0 ? list.getChildAt(0).getTop() - list.getPaddingTop() : 0;
+        collection = name;
+        show();
+        list.setSelection(0);
+    }
+
+    @Override protected void onBack() {
+        boolean was = choosing;
+        choosing = false;
+        chosen.clear();
+        if (!was || !collections.containsKey(collection)) collection = null;
+        show();
+        if (collection == null) list.setSelectionFromTop(libraryAt, libraryOffset);
+        else list.setSelection(0);
+    }
+
+    /** The books that are in no collection yet, to pick from; straight to the files when there are none. */
+    private void choose(String name) {
+        if (loose().isEmpty()) {
+            pick(name);
+            return;
+        }
+        chosen.clear();
+        choosing = true;
+        if (collection == null) enter(name);
+        else {
+            show();
+            list.setSelection(0);
+        }
+    }
+
+    private void addChosen() {
+        List<String> ids = new ArrayList<>(chosen);
+        choosing = false;
+        chosen.clear();
+        collect(ids, collection);
+    }
+
+    private void collect(List<String> ids, String name) {
+        store.run(() -> store.collect(ids, name));
+        reload();
+    }
+
+    private void toggle(Store.Book b) {
+        if (!chosen.remove(b.id)) chosen.add(b.id);
+        bar();
+        adapter.notifyDataSetChanged();
+    }
+
+    /** The collection already called like that, whatever its capitals. */
+    private String existing(String name) {
+        for (String c : collections.keySet()) if (c.equalsIgnoreCase(name)) return c;
+        return null;
+    }
+
+    private void name(int title, String now, int action, Consumer<String> done) {
+        EditText field = Ui.field(new EditText(this));
+        field.setHint(R.string.collection_name);
+        field.setSingleLine(true);
+        field.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
+        field.setFilters(new InputFilter[] {new InputFilter.LengthFilter(60)});
+        field.setText(now);
+        field.setSelection(field.length());
+        new Sheet(this, getString(title)).view(field).primary(getString(action), () -> {
+            String name = field.getText().toString().trim();
+            if (!name.isEmpty()) done.accept(name);
+        }).keyboard().show();
+        field.requestFocus();
+    }
+
+    /** With a book, the collection starts with it; without one, its books are picked next. */
+    private void create(Store.Book first) {
+        name(R.string.collection_new, "", first == null ? R.string.collection_choose : R.string.add, name -> {
+            String same = existing(name);
+            String real = same == null ? name : same;
+            if (first == null) choose(real);
+            else collect(Collections.singletonList(first.id), real);
+        });
+    }
+
+    private void edit() {
+        String old = collection;
+        new Sheet(this, old)
+                .row(R.drawable.b_edit, getString(R.string.rename), null, () -> name(R.string.rename, old, R.string.save, name -> {
+                    if (name.equals(old)) return;
+                    String same = existing(name);
+                    // Two collections would become one, with no way back.
+                    if (same != null && !same.equals(old)) {
+                        Toast.makeText(this, R.string.collection_taken, Toast.LENGTH_LONG).show();
+                        return;
+                    }
+                    collection = name;
+                    store.run(() -> store.rename(old, name));
+                    reload();
+                }))
+                .danger(R.drawable.b_delete, getString(R.string.collection_undo), () -> new Sheet(this, getString(R.string.collection_undo_question))
+                        .text(getString(R.string.collection_undo_detail))
+                        .primary(getString(R.string.collection_undo), () -> {
+                            store.run(() -> store.rename(old, ""));
+                            reload();
+                        }).show())
+                .show();
+    }
+
+    private void collections(Store.Book b) {
+        Sheet sheet = new Sheet(this, getString(b.collection.isEmpty() ? R.string.collection_add : R.string.collection_move));
+        for (String name : collections.keySet()) {
+            sheet.option(name, name.equals(b.collection), () -> collect(Collections.singletonList(b.id), name));
+        }
+        sheet.row(R.drawable.b_add, getString(R.string.collection_new), null, () -> create(b)).show();
+    }
+
+    private void pick(String into) {
+        target = into;
         Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
+                .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
                 .putExtra(Intent.EXTRA_MIME_TYPES, new String[] {"application/epub+zip", "application/pdf", "application/octet-stream"});
         try {
             startActivityForResult(i, PICK);
@@ -158,29 +418,49 @@ public final class LibraryActivity extends BloodyActivity {
     }
 
     @Override protected void onActivityResult(int request, int result, Intent data) {
-        Uri uri = data == null ? null : data.getData();
-        if (request != PICK || result != RESULT_OK || uri == null) return;
+        if (request != PICK || result != RESULT_OK || data == null) return;
+        List<Uri> uris = new ArrayList<>();
+        if (data.getClipData() != null) {
+            for (int i = 0; i < data.getClipData().getItemCount(); i++) uris.add(data.getClipData().getItemAt(i).getUri());
+        } else if (data.getData() != null) {
+            uris.add(data.getData());
+        }
+        if (uris.isEmpty()) return;
+        String into = target;
+        if (!into.isEmpty()) {
+            choosing = false;
+            chosen.clear();
+            bar();
+        }
+        // Several at once, or for a collection: they go to the shelf and none is opened.
+        boolean open = uris.size() == 1 && into.isEmpty();
         importing++;
         busy.setVisibility(View.VISIBLE);
         Context app = getApplicationContext();
         Handler ui = main;
         IMPORTS.execute(() -> {
             String id = null;
-            int error = 0;
-            try {
-                id = Importer.take(app, uri, true);
-            } catch (Throwable t) {
-                error = Problem.of(t);
+            int error = 0, failed = 0;
+            for (Uri uri : uris) {
+                try {
+                    id = Importer.take(app, uri, true, into);
+                } catch (Throwable t) {
+                    error = Problem.of(t);
+                    failed++;
+                }
             }
-            Store.Book b = id == null ? null : Store.of(app).book(id);
-            int why = error;
+            Store.Book b = !open || id == null ? null : Store.of(app).book(id);
+            int why = error, lost = failed;
             ui.post(() -> {
                 importing--;
                 LibraryActivity now = front;
                 if (now == null) return;
                 now.busy.setVisibility(importing > 0 ? View.VISIBLE : View.GONE);
                 if (b != null) now.read(b);
-                else new Sheet(now, now.getString(R.string.cannot_open)).text(now.getString(why)).show();
+                else if (lost > 0) new Sheet(now, uris.size() == 1 ? now.getString(R.string.cannot_open)
+                        : now.getResources().getQuantityString(R.plurals.not_opened, lost, lost)).text(now.getString(why)).show();
+                if (!into.isEmpty() && now.collection == null && lost < uris.size()) now.collection = into;
+                now.shownAs = null;
                 now.reload();
             });
         });
@@ -195,9 +475,12 @@ public final class LibraryActivity extends BloodyActivity {
     }
 
     private void menu(Store.Book b) {
-        new Sheet(this, b.title)
+        boolean in = !b.collection.isEmpty();
+        Sheet sheet = new Sheet(this, b.title)
                 .row(R.drawable.ic_book, getString(R.string.open), null, () -> read(b))
-                .danger(R.drawable.b_delete, getString(R.string.remove), () -> new Sheet(this, getString(R.string.remove_question))
+                .row(R.drawable.ic_shelf, getString(in ? R.string.collection_move : R.string.collection_add), b.collection, () -> collections(b));
+        if (in) sheet.row(R.drawable.b_close, getString(R.string.collection_out), null, () -> collect(Collections.singletonList(b.id), ""));
+        sheet.danger(R.drawable.b_delete, getString(R.string.remove), () -> new Sheet(this, getString(R.string.remove_question))
                         .text(getString(b.file.isEmpty() ? R.string.remove_linked : R.string.remove_copied))
                         .primary(getString(R.string.remove), () -> store.run(() -> {
                             Importer.remove(getApplicationContext(), b);
@@ -244,7 +527,7 @@ public final class LibraryActivity extends BloodyActivity {
         private final Path round = new Path();
         private final RectF box = new RectF(), source = new RectF();
         private Store.Book book;
-        private boolean bar = true;
+        private boolean bar = true, picked;
         private StaticLayout title;
 
         Cover(Context c) {
@@ -257,6 +540,7 @@ public final class LibraryActivity extends BloodyActivity {
         void show(Store.Book b, boolean withBar) {
             book = b;
             bar = withBar;
+            picked = choosing && chosen.contains(b.id);
             title = null;
             invalidate();
         }
@@ -310,7 +594,21 @@ public final class LibraryActivity extends BloodyActivity {
             paint.setStrokeWidth(Ui.dp(getContext(), 1));
             paint.setColor(getColor(R.color.card_line));
             canvas.drawRoundRect(box, r, r, paint);
+            if (picked) {
+                float edge = Ui.dp(getContext(), 3);
+                paint.setStrokeWidth(edge);
+                paint.setColor(getColor(R.color.action));
+                box.inset(edge / 2, edge / 2);
+                canvas.drawRoundRect(box, r, r, paint);
+            }
             paint.setStyle(Paint.Style.FILL);
+            if (picked) {
+                int size = Ui.dp(getContext(), 32), gap = Ui.dp(getContext(), 8), in = Ui.dp(getContext(), 4);
+                canvas.drawCircle(w - gap - size / 2f, gap + size / 2f, size / 2f, paint);
+                android.graphics.drawable.Drawable check = Ui.icon(getContext(), R.drawable.b_check, R.color.on_accent, 24);
+                canvas.translate(w - gap - size + in, gap + in);
+                check.draw(canvas);
+            }
         }
     }
 
@@ -385,10 +683,49 @@ public final class LibraryActivity extends BloodyActivity {
         }
     }
 
-    /** A row of the shelf. */
+    /** One row of the list. */
+    private static final class Row {
+        static final int HEAD = 0, SHELF = 1, COLLECTION = 2, LABEL = 3;
+        final int type;
+        final String name;
+        final List<Store.Book> books;
+
+        Row(int type, String name, List<Store.Book> books) {
+            this.type = type;
+            this.name = name;
+            this.books = books;
+        }
+    }
+
+    /** The name of a collection over its shelf; opens it whole. */
+    private View heading(Row r) {
+        LinearLayout v = Ui.row(this, 0, r.name, getResources().getQuantityString(R.plurals.books, r.books.size(), r.books.size()),
+                x -> enter(r.name));
+        v.setPadding(Ui.dp(this, 6), Ui.dp(this, 8), Ui.dp(this, 6), Ui.dp(this, 4));
+        TextView name = (TextView) ((ViewGroup) v.getChildAt(0)).getChildAt(0);
+        name.setTypeface(Ui.strong(this));
+        name.setMaxLines(2);
+        name.setEllipsize(TextUtils.TruncateAt.END);
+        android.widget.ImageView next = new android.widget.ImageView(this);
+        next.setImageDrawable(Ui.icon(this, R.drawable.b_next, R.color.text_dim, 24));
+        v.addView(next);
+        return v;
+    }
+
+    private View label(Row r) {
+        TextView t = Ui.label(this, r.name);
+        t.setPadding(Ui.dp(this, 6), Ui.dp(this, 16), Ui.dp(this, 6), Ui.dp(this, 4));
+        return t;
+    }
+
+    /** A row of books standing on a board. */
     private final class Shelf extends LinearLayout {
+        private final Paint wood = new Paint(Paint.ANTI_ALIAS_FLAG);
+
         Shelf(Context c, int n) {
             super(c);
+            setWillNotDraw(false);
+            wood.setColor(getColor(R.color.hairline));
             setBaselineAligned(false);
             for (int i = 0; i < n; i++) {
                 LinearLayout tile = new LinearLayout(c);
@@ -399,7 +736,7 @@ public final class LibraryActivity extends BloodyActivity {
                 TextView name = Ui.text(c, "", 14, R.color.text);
                 name.setMaxLines(2);
                 name.setEllipsize(TextUtils.TruncateAt.END);
-                name.setPadding(0, Ui.dp(c, 8), 0, 0);
+                name.setPadding(0, Ui.dp(c, 14), 0, 0);
                 name.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
                 tile.addView(name);
                 tile.setFocusable(true);
@@ -407,18 +744,28 @@ public final class LibraryActivity extends BloodyActivity {
             }
         }
 
-        void show(int from) {
+        @Override protected void onDraw(Canvas canvas) {
+            float y = ((ViewGroup) getChildAt(0)).getChildAt(0).getBottom(), r = Ui.dp(getContext(), 2);
+            canvas.drawRoundRect(0, y, getWidth(), y + Ui.dp(getContext(), 6), r, r, wood);
+        }
+
+        void show(List<Store.Book> books) {
             for (int i = 0; i < getChildCount(); i++) {
                 LinearLayout tile = (LinearLayout) getChildAt(i);
-                Store.Book b = from + i < books.size() ? books.get(from + i) : null;
+                Store.Book b = i < books.size() ? books.get(i) : null;
                 tile.setVisibility(b == null ? INVISIBLE : VISIBLE);
                 if (b == null) continue;
                 ((Cover) ((Portrait) tile.getChildAt(0)).getChildAt(0)).show(b, true);
                 ((TextView) tile.getChildAt(1)).setText(b.title);
                 tile.setContentDescription(b.title + ", " + b.author + ", " + Reading.percentText(b.progress));
-                tile.setOnClickListener(v -> read(b));
+                tile.setSelected(choosing && chosen.contains(b.id));
+                tile.setOnClickListener(v -> {
+                    if (choosing) toggle(b);
+                    else read(b);
+                });
                 tile.setOnLongClickListener(v -> {
-                    menu(b);
+                    if (choosing) toggle(b);
+                    else menu(b);
                     return true;
                 });
             }
@@ -438,22 +785,25 @@ public final class LibraryActivity extends BloodyActivity {
         }
     }
 
-    /** The last book on top, then the rest in rows. */
+    /** What {@link #arrange} laid out. */
     private final class Adapter extends BaseAdapter {
-        @Override public int getCount() { return books.isEmpty() ? 0 : 1 + (books.size() - 1 + columns - 1) / columns; }
+        @Override public int getCount() { return rows.size(); }
         @Override public Object getItem(int i) { return i; }
         @Override public long getItemId(int i) { return i; }
-        @Override public int getViewTypeCount() { return 2; }
-        @Override public int getItemViewType(int i) { return i == 0 ? 0 : 1; }
+        @Override public int getViewTypeCount() { return 4; }
+        @Override public int getItemViewType(int i) { return rows.get(i).type; }
 
         @Override public View getView(int i, View old, ViewGroup parent) {
-            if (i == 0) {
+            Row r = rows.get(i);
+            if (r.type == Row.COLLECTION) return heading(r);
+            if (r.type == Row.LABEL) return label(r);
+            if (r.type == Row.HEAD) {
                 Head head = old instanceof Head ? (Head) old : new Head(LibraryActivity.this);
-                head.show(books.get(0));
+                head.show(r.books.get(0));
                 return head;
             }
             Shelf row = old instanceof Shelf && ((Shelf) old).getChildCount() == columns ? (Shelf) old : new Shelf(LibraryActivity.this, columns);
-            row.show(1 + (i - 1) * columns);
+            row.show(r.books);
             return row;
         }
     }

@@ -8,7 +8,7 @@ import java.util.Arrays;
 /** The operations of the Blood core. The numbers are documented at the top of reader.blood. */
 final class Core {
     static final int ENCODING = 1, CONTAINER = 2, PACKAGE = 3, CONTENTS = 4, STYLESHEETS = 5, CHAPTER = 6, SEARCH = 7,
-            PROTECTION = 8, POSITION = 9;
+            PROTECTION = 8, POSITION = 9, ORDER = 10;
     private static final int TOO_SMALL = -5, LIMIT = 24 << 20;
 
     private Core() {}

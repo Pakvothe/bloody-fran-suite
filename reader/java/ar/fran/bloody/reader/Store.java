@@ -6,6 +6,7 @@ import android.database.Cursor;
 import android.database.sqlite.SQLiteDatabase;
 import android.database.sqlite.SQLiteOpenHelper;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -20,7 +21,7 @@ final class Store extends SQLiteOpenHelper {
     static final int EPUB = 0, PDF = 1;
 
     static final class Book {
-        String id, title = "", author = "", uri = "", file = "", name = "", href = "", snippet = "";
+        String id, title = "", author = "", uri = "", file = "", name = "", href = "", snippet = "", collection = "";
         int kind, offset;
         float progress;
         boolean night, shown;
@@ -43,19 +44,21 @@ final class Store extends SQLiteOpenHelper {
     }
 
     private Store(Context c) {
-        super(c, "library.db", null, 1);
+        super(c, "library.db", null, 2);
         setWriteAheadLoggingEnabled(true);
     }
 
     @Override public void onCreate(SQLiteDatabase db) {
         db.execSQL("CREATE TABLE books(id TEXT PRIMARY KEY, kind INTEGER, title TEXT, author TEXT, uri TEXT, file TEXT, "
                 + "name TEXT, href TEXT, offset INTEGER DEFAULT 0, snippet TEXT, progress REAL DEFAULT 0, "
-                + "night INTEGER DEFAULT 0, shown INTEGER DEFAULT 1, opened INTEGER)");
+                + "night INTEGER DEFAULT 0, shown INTEGER DEFAULT 1, opened INTEGER, collection TEXT DEFAULT '')");
         db.execSQL("CREATE TABLE marks(id INTEGER PRIMARY KEY, book TEXT, href TEXT, offset INTEGER, label TEXT, progress REAL)");
         db.execSQL("CREATE INDEX marks_at ON marks(book, href, offset)");
     }
 
-    @Override public void onUpgrade(SQLiteDatabase db, int from, int to) {}
+    @Override public void onUpgrade(SQLiteDatabase db, int from, int to) {
+        if (from < 2) db.execSQL("ALTER TABLE books ADD COLUMN collection TEXT DEFAULT ''");
+    }
 
     /** Runs on the database's thread, in the order asked. */
     void run(Runnable r) { thread.execute(r); }
@@ -70,7 +73,7 @@ final class Store extends SQLiteOpenHelper {
         }
     }
 
-    private static final String COLUMNS = "id, kind, title, author, uri, file, name, href, offset, snippet, progress, night, shown, opened";
+    private static final String COLUMNS = "id, kind, title, author, uri, file, name, href, offset, snippet, progress, night, shown, opened, collection";
 
     private static Book read(Cursor c) {
         Book b = new Book();
@@ -88,6 +91,7 @@ final class Store extends SQLiteOpenHelper {
         b.night = c.getInt(11) != 0;
         b.shown = c.getInt(12) != 0;
         b.opened = c.getLong(13);
+        b.collection = text(c, 14);
         return b;
     }
 
@@ -108,7 +112,7 @@ final class Store extends SQLiteOpenHelper {
         return list;
     }
 
-    /** Adds a book, or brings one back keeping where it was left. */
+    /** Adds a book, or brings one back keeping where it was left. One added to a collection does not count as being read. */
     void add(Book b) {
         ContentValues v = new ContentValues();
         v.put("kind", b.kind);
@@ -118,10 +122,12 @@ final class Store extends SQLiteOpenHelper {
         v.put("file", b.file);
         v.put("name", b.name);
         v.put("shown", 1);
-        v.put("opened", System.currentTimeMillis());
+        if (b.collection.isEmpty()) v.put("opened", System.currentTimeMillis());
+        else v.put("collection", b.collection);
         SQLiteDatabase db = getWritableDatabase();
         if (db.update("books", v, "id=?", new String[] {b.id}) == 0) {
             v.put("id", b.id);
+            if (!v.containsKey("opened")) v.put("opened", 0);
             db.insertOrThrow("books", null, v);
         }
     }
@@ -148,6 +154,27 @@ final class Store extends SQLiteOpenHelper {
         v.put("uri", "");
         v.put("file", "");
         getWritableDatabase().update("books", v, "id=?", new String[] {id});
+    }
+
+    /** Puts books in a collection, or in none when the name is empty. A collection is only what its books say. */
+    void collect(Collection<String> ids, String collection) {
+        ContentValues v = new ContentValues();
+        v.put("collection", collection);
+        SQLiteDatabase db = getWritableDatabase();
+        db.beginTransaction();
+        try {
+            for (String id : ids) db.update("books", v, "id=?", new String[] {id});
+            db.setTransactionSuccessful();
+        } finally {
+            db.endTransaction();
+        }
+    }
+
+    /** An empty new name undoes the collection; its books stay in the library. */
+    void rename(String from, String to) {
+        ContentValues v = new ContentValues();
+        v.put("collection", to);
+        getWritableDatabase().update("books", v, "collection=?", new String[] {from});
     }
 
     /** Only the bookmarks between two positions of a document: what a page shows. */

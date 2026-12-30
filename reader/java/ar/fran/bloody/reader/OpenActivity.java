@@ -29,7 +29,7 @@ public final class OpenActivity extends BloodyActivity {
                 if ("file".equals(uri.getScheme()) && uri.getPath() != null && uri.getPath().contains(app.getPackageName())) {
                     throw new Problem(R.string.error_gone);
                 }
-                id = Importer.take(app, uri, false);
+                id = Importer.take(app, uri, false, "");
             } catch (Throwable t) {
                 error = Problem.of(t);
             }

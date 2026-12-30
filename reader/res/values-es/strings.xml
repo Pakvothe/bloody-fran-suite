@@ -73,4 +73,28 @@
         <item quantity="one">%d resultado</item>
         <item quantity="other">%d resultados</item>
     </plurals>
+    <string name="collection_new">Nueva colección</string>
+    <string name="collection_name">Nombre</string>
+    <string name="collection_choose">Elegir libros</string>
+    <string name="collection_add">Agregar a una colección</string>
+    <string name="collection_move">Mover a otra colección</string>
+    <string name="collection_out">Sacar de la colección</string>
+    <string name="add_books">Agregar libros</string>
+    <string name="add">Agregar</string>
+    <string name="rename">Cambiar el nombre</string>
+    <string name="save">Guardar</string>
+    <string name="collection_edit">Editar la colección</string>
+    <string name="collection_undo">Deshacer la colección</string>
+    <string name="collection_taken">Ya hay una colección con ese nombre</string>
+    <string name="other_books">Otros libros</string>
+    <plurals name="books">
+        <item quantity="one">%d libro</item>
+        <item quantity="other">%d libros</item>
+    </plurals>
+    <plurals name="not_opened">
+        <item quantity="one">No se pudo abrir %d archivo</item>
+        <item quantity="other">No se pudieron abrir %d archivos</item>
+    </plurals>
+    <string name="collection_undo_question">¿Deshacer esta colección?</string>
+    <string name="collection_undo_detail">Los libros quedan en la biblioteca, con tu lugar en cada uno.</string>
 </resources>

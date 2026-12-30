@@ -73,4 +73,28 @@
         <item quantity="one">%d match</item>
         <item quantity="other">%d matches</item>
     </plurals>
+    <string name="collection_new">New collection</string>
+    <string name="collection_name">Name</string>
+    <string name="collection_choose">Choose books</string>
+    <string name="collection_add">Add to a collection</string>
+    <string name="collection_move">Move to another collection</string>
+    <string name="collection_out">Take out of the collection</string>
+    <string name="add_books">Add books</string>
+    <string name="add">Add</string>
+    <string name="rename">Rename</string>
+    <string name="save">Save</string>
+    <string name="collection_edit">Edit collection</string>
+    <string name="collection_undo">Undo the collection</string>
+    <string name="collection_taken">There is already a collection with that name</string>
+    <string name="other_books">Other books</string>
+    <plurals name="books">
+        <item quantity="one">%d book</item>
+        <item quantity="other">%d books</item>
+    </plurals>
+    <plurals name="not_opened">
+        <item quantity="one">%d file could not be opened</item>
+        <item quantity="other">%d files could not be opened</item>
+    </plurals>
+    <string name="collection_undo_question">Undo this collection?</string>
+    <string name="collection_undo_detail">Its books stay in the library, with your place in each one.</string>
 </resources>

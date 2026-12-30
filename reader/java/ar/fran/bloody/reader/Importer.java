@@ -9,6 +9,7 @@ import android.graphics.BitmapFactory;
 import android.graphics.Color;
 import android.graphics.pdf.PdfRenderer;
 import android.net.Uri;
+import android.os.Build;
 import android.os.ParcelFileDescriptor;
 import android.provider.OpenableColumns;
 import android.system.Os;
@@ -50,13 +51,15 @@ final class Importer {
 
     static FileChannel channel(ParcelFileDescriptor fd) { return new FileInputStream(fd.getFileDescriptor()).getChannel(); }
 
-    /** On a background thread. {@code keep}: the picker gave a grant that can outlive the app. Returns the book's id. */
-    static String take(Context c, Uri uri, boolean keep) throws IOException {
+    /** On a background thread. {@code keep}: the picker gave a grant that can outlive the app. {@code collection} may be empty. Returns the book's id. */
+    static String take(Context c, Uri uri, boolean keep, String collection) throws IOException {
         ContentResolver resolver = c.getContentResolver();
         Store.Book b = new Store.Book();
         b.name = name(resolver, uri);
+        b.collection = collection;
         boolean kept = false;
-        if (keep) {
+        // Past its limit (128 up to Android 10, then 512) Android drops the oldest grants, and those books would be lost.
+        if (keep && resolver.getPersistedUriPermissions().size() < (Build.VERSION.SDK_INT >= 30 ? 500 : 120)) {
             try {
                 resolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION);
                 kept = true;

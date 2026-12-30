@@ -136,6 +136,15 @@ test "a saved position follows its words" {
     check(9, "0\né b\na 😀 é b", "5")
 }
 
+test "volumes go on the shelf by number" {
+    check(10, "Naruto 10\nnaruto 2\nNARUTO 001\nÁbaco\nNaruto", "3\n4\n2\n1\n0\n")
+    check(10, "Vol. 10.5\nVol. 10\nVol. 9", "2\n1\n0\n")
+    check(10, "Same\nSame\n", "0\n1\n")
+    check(10, "Cap 99999999999999999999999\nCap 3", "1\n0\n")
+    check(10, "", "")
+    check(10, "\n\n", "0\n1\n")
+}
+
 test "bad requests are refused" {
     check(6, "nothing", "bad")
     check(6, "p\n0\n\n999\n<p>", "bad")
@@ -154,7 +163,7 @@ test "random input never traps" {
             seed = scramble(seed)
             doc.push(pieces[(seed >> 33) % pieces.len()])
         }
-        for op in 1..10 {
+        for op in 1..11 {
             let _ = answer(op.to_u32(), doc)
             let _ = answer(op.to_u32(), "p\n0\n\n0\n$doc")
         }

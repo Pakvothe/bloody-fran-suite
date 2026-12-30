@@ -17,6 +17,7 @@
 /// 7 search      `path\nquery\nid\ncss length\n` css xhtml -> `position\tlength\tbefore\tfound\tafter` per match
 /// 8 protection  `META-INF/encryption.xml` -> `open`, `fonts` or `protected`
 /// 9 position    `position\nsnippet\ntext` -> the position the snippet is at now
+/// 10 order      one name per line -> the numbers of the lines, one per line, as they go on a shelf: volume 2 before 10
 namespace reader
 
 pub enum Error { Bad }
@@ -55,6 +56,7 @@ priv fn run(op: u32, d: [u8]) -> std.bytes.Bytes fails { Error } {
     if op == 1 { return bytes_of(encoding(d)) }
     if op == 2 { return bytes_of(container(d)) }
     if op == 8 { return bytes_of(protection(d)) }
+    if op == 10 { return order(d)? }
     let at: u64 = 0
     let first: str = header(d, mut at)?
     if op == 3 { return package_of(first, d[at..d.len()]) }

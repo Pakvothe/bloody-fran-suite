@@ -1,0 +1,55 @@
+namespace reader
+
+priv fn is_digit(b: u8) -> bool { b >= '0' && b <= '9' }
+
+/// A key whose byte order is the order of a shelf: no case or accents, and a run of digits is written as its length and
+/// then its digits, so that 2 goes before 10 and 07 is 7.
+priv fn shelf_key(name: str) -> std.bytes.Bytes {
+    let plain: str = ""
+    for scalar in name.chars() {
+        let c: u32 = fold(scalar)
+        if c != 0 { std.text.push_scalar(mut plain, c) }
+    }
+    let out: std.bytes.Bytes = std.bytes.Bytes.with_capacity(plain.len() + 4)
+    let at: u64 = 0
+    while at < plain.len() {
+        if !is_digit(plain.byte(at)) {
+            out.push_byte(plain.byte(at))
+            at += 1
+            continue
+        }
+        let end: u64 = at
+        while end < plain.len() && is_digit(plain.byte(end)) { end += 1 }
+        while at < end && plain.byte(at) == '0' { at += 1 }
+        out.push_byte('0')
+        out.push_u16_be(std.num.min(end - at, 65535).to_u16())
+        while at < end {
+            out.push_byte(plain.byte(at))
+            at += 1
+        }
+    }
+    out
+}
+
+/// The numbers of the lines in the order of their names; equal names stay as they came.
+priv fn order(d: [u8]) -> std.bytes.Bytes fails { Error } {
+    let keys: Vec<std.bytes.Bytes> = []
+    let from: u64 = 0
+    while from < d.len() {
+        let end: u64 = std.bytes.find_byte(d, from, d.len(), '\n')
+        keys.push(shelf_key(words(d, from, end)?))
+        from = end + 1
+    }
+    let lines: Vec<u64> = Vec.with_capacity(keys.len())
+    for i in 0..keys.len() { lines.push(i) }
+    lines.sort_by { a, b =>
+        let names: std.Ordering = std.bytes.cmp(keys[a].view_of(), keys[b].view_of())
+        if names != std.Ordering.Equal { names } else if a < b { std.Ordering.Less } else if a > b { std.Ordering.Greater } else { std.Ordering.Equal }
+    }
+    let out: std.bytes.Bytes = std.bytes.Bytes.with_capacity(lines.len() * 5)
+    for i in 0..lines.len() {
+        out.push_u64(lines[i])
+        out.push_byte('\n')
+    }
+    out
+}
