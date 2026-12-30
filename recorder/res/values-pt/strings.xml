@@ -34,7 +34,7 @@
     <string name="voice">Voz</string>
     <string name="high">Alta</string>
     <string name="quality_voice_hint">Mono, arquivos pequenos: cerca de 29 MB por hora</string>
-    <string name="quality_high_hint">Estéreo, som melhor: cerca de 58 MB por hora</string>
+    <string name="quality_high_hint">Som melhor, estéreo se o telefone puder: até 58 MB por hora</string>
     <string name="saved_as">Salva: %1$s</string>
     <string name="kept_for_later">Ainda não deu para salvar. Ela fica guardada e será tentada de novo.</string>
     <string name="nothing_recorded">Nada foi gravado</string>

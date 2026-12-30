@@ -35,7 +35,7 @@
     <string name="voice">Voice</string>
     <string name="high">High</string>
     <string name="quality_voice_hint">Mono, small files: about 29 MB an hour</string>
-    <string name="quality_high_hint">Stereo, better sound: about 58 MB an hour</string>
+    <string name="quality_high_hint">Better sound, stereo if the phone can: up to 58 MB an hour</string>
     <string name="saved_as">Saved: %1$s</string>
     <string name="kept_for_later">It could not be stored yet. It is kept and will be tried again.</string>
     <string name="nothing_recorded">Nothing was recorded</string>

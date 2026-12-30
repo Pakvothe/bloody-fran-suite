@@ -29,7 +29,7 @@ final class RecordScreen {
         a = activity;
         Configuration c = a.getResources().getConfiguration();
         boolean wide = c.screenWidthDp > c.screenHeightDp && c.screenHeightDp < 600;
-        boolean low = c.screenHeightDp < 520;
+        boolean low = c.screenHeightDp < 520 || c.fontScale >= 1.5f;
 
         LinearLayout left = column();
         left.setGravity(Gravity.CENTER_HORIZONTAL);

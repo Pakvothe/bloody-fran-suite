@@ -2,7 +2,7 @@ package ar.fran.bloody.recorder;
 
 import android.content.Context;
 
-/** Voice: mono, 64 kbps. High: stereo, 128 kbps. */
+/** Voice: mono, 64 kbps. High: stereo, 128 kbps; Android lowers either to what the encoder of the phone takes. */
 final class Quality {
     static final int VOICE = 0, HIGH = 1;
 
