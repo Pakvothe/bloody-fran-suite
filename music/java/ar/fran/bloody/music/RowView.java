@@ -220,6 +220,9 @@ final class RowView extends View {
         side.setTextAlign(Paint.Align.RIGHT);
         side.setColor(dimColor);
         float timeWide = time.isEmpty() ? 0 : side.measureText(time) + 8 * d;
+        // With very large text the second line matters more than the length of the song.
+        boolean timed = timeWide > 0 && timeWide < (right - left) * 0.3f;
+        if (!timed) timeWide = 0;
         int key = width;
         if (cutFor != key) {
             cutFor = key;
@@ -236,6 +239,6 @@ final class RowView extends View {
             canvas.drawText(underCut, 0, underCut.length(), left, y, second);
         }
         // Beside the second line, so the name keeps the whole width.
-        if (!time.isEmpty()) canvas.drawText(time, right, y, side);
+        if (timed) canvas.drawText(time, right, y, side);
     }
 }
