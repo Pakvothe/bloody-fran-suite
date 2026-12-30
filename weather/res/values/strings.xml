@@ -129,4 +129,6 @@
     </string-array>
     <string name="uv_named">UV · %s</string>
     <string name="from_within">from %s</string>
+    <string name="widget_description">How it is now, and the next rain</string>
+    <string name="widget_waiting">The forecast is on its way.</string>
 </resources>

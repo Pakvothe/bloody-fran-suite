@@ -76,6 +76,13 @@ final class Store {
     }
 
     private boolean write(String name, String text) {
+        // The screen and the widget have a store each, over the same files.
+        synchronized (Store.class) {
+            return replace(name, text);
+        }
+    }
+
+    private boolean replace(String name, String text) {
         File aside = new File(dir, name + ".new");
         try (FileOutputStream out = new FileOutputStream(aside)) {
             out.write(text.getBytes(StandardCharsets.UTF_8));

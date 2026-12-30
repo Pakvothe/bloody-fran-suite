@@ -93,7 +93,17 @@ final class Glyphs {
 
     private static final int EDGE = 4;
 
-    private static void sketch(Canvas c, int kind, boolean night, float size, Paint p) {
+    /** White, to be tinted by whoever shows it: for the widget, which another app draws. */
+    static Bitmap picture(int kind, boolean night, int side) {
+        Bitmap b = Bitmap.createBitmap(side, side, Bitmap.Config.ARGB_8888);
+        Paint ink = paint();
+        ink.setColor(0xFFFFFFFF);
+        sketch(new Canvas(b), kind, night, side, ink);
+        return b;
+    }
+
+    /** One at a time: the widget draws from its own thread and the paths are shared. */
+    private static synchronized void sketch(Canvas c, int kind, boolean night, float size, Paint p) {
         c.save();
         c.scale(size / 24, size / 24);
         switch (kind) {

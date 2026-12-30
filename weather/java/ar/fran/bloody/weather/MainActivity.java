@@ -3,10 +3,10 @@ package ar.fran.bloody.weather;
 import android.Manifest;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
+import android.content.Context;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.content.res.Configuration;
-import android.content.res.Resources;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
@@ -25,15 +25,8 @@ import ar.fran.bloody.BloodyActivity;
 import ar.fran.bloody.Sheet;
 import ar.fran.bloody.Ui;
 import java.text.DecimalFormatSymbols;
-import java.text.SimpleDateFormat;
 import java.util.ArrayList;
-import java.util.Date;
-import java.util.HashMap;
 import java.util.List;
-import java.util.Locale;
-import java.util.Map;
-import java.util.SimpleTimeZone;
-import java.util.TimeZone;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
@@ -45,12 +38,6 @@ import java.util.concurrent.TimeUnit;
 public final class MainActivity extends BloodyActivity {
     static final long STALE = 30 * 60 * 1000L;
     private static final int ASK_LOCATION = 1;
-    private static final int[] WORDS = {R.string.sky_clear, R.string.sky_mostly_clear, R.string.sky_partly,
-            R.string.sky_cloudy, R.string.sky_fog, R.string.sky_drizzle, R.string.sky_freezing_drizzle,
-            R.string.sky_light_rain, R.string.sky_rain, R.string.sky_heavy_rain, R.string.sky_freezing_rain,
-            R.string.sky_light_snow, R.string.sky_snow, R.string.sky_heavy_snow, R.string.sky_showers,
-            R.string.sky_heavy_showers, R.string.sky_snow_showers, R.string.sky_storm, R.string.sky_hail,
-            R.string.sky_unknown};
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static final ThreadPoolExecutor DISK = executor(), NET = executor();
 
@@ -60,6 +47,7 @@ public final class MainActivity extends BloodyActivity {
     private Store store;
     private SharedPreferences prefs;
     private Locator locator;
+    private final Say say = new Say(this);
     private final List<Place> places = new ArrayList<>();
     private int chosen;
     private boolean loaded, started;
@@ -131,6 +119,9 @@ public final class MainActivity extends BloodyActivity {
     @Override protected void onStop() {
         super.onStop();
         started = false;
+        // Whatever changed here (the place, the units, the theme, a new forecast) shows on the home screen on leaving.
+        Context app = getApplicationContext();
+        DISK.execute(() -> Widget.refresh(app));
         locator.stop();
         // Its answer will not come now: the next start asks again.
         if (finding) fetching = null;
@@ -165,10 +156,7 @@ public final class MainActivity extends BloodyActivity {
     // Units
 
     private String units() {
-        String u = prefs.getString("units", null);
-        if (u != null) return u;
-        u = Core.run(Core.UNITS, Resources.getSystem().getConfiguration().getLocales().get(0).getCountry());
-        return u == null ? "0 0 0" : u;
+        return Say.units(prefs);
     }
 
     private int unit(int which) {
@@ -198,35 +186,12 @@ public final class MainActivity extends BloodyActivity {
 
     // Times are the place's, not the phone's.
 
-    /** Formatters of the zone and language in use: finding a pattern and a zone is slow, and hours are many. */
-    private final Map<String, SimpleDateFormat> formats = new HashMap<>();
-    private String formatsFor;
-
-    private TimeZone zone() {
-        if (forecast == null) return TimeZone.getDefault();
-        TimeZone z = TimeZone.getTimeZone(forecast.zone);
-        // An unknown name answers GMT: then the offset the service gave.
-        return z.getID().equals(forecast.zone) ? z : new SimpleTimeZone(forecast.offset * 1000, "place");
-    }
-
     private String format(String skeleton, long seconds) {
-        Locale l = getResources().getConfiguration().getLocales().get(0);
-        String now = l + " " + (forecast == null ? "" : forecast.zone + " " + forecast.offset);
-        if (!now.equals(formatsFor)) {
-            formats.clear();
-            formatsFor = now;
-        }
-        SimpleDateFormat f = formats.get(skeleton);
-        if (f == null) {
-            f = new SimpleDateFormat(DateFormat.getBestDateTimePattern(l, skeleton), l);
-            f.setTimeZone(zone());
-            formats.put(skeleton, f);
-        }
-        return f.format(new Date(seconds * 1000));
+        return say.format(forecast, skeleton, seconds);
     }
 
     private String clock(long seconds) {
-        return format(DateFormat.is24HourFormat(this) ? "Hm" : "hm", seconds);
+        return say.clock(forecast, seconds);
     }
 
     /** The label of an hour in a strip: short. */
@@ -235,27 +200,7 @@ public final class MainActivity extends BloodyActivity {
     }
 
     private String day(long seconds) {
-        return format("yyyyMMdd", seconds);
-    }
-
-    /** A moment of the next rain, saying so if it is not today. */
-    private String moment(long seconds) {
-        long now = System.currentTimeMillis() / 1000;
-        return day(seconds).equals(day(now)) ? clock(seconds) : getString(R.string.tomorrow_at, clock(seconds));
-    }
-
-    private String rainWords(Forecast f) {
-        switch (f.rain) {
-            case 1: return getString(R.string.rain_from, moment(f.rainTime));
-            case 2: return getString(R.string.rain_until, moment(f.rainTime));
-            case 3: return getString(R.string.rain_now);
-            case 4: return getString(R.string.snow_from, moment(f.rainTime));
-            case 5: return getString(R.string.snow_until, moment(f.rainTime));
-            case 6: return getString(R.string.snow_now);
-            case 7: return getString(R.string.rain_soon);
-            case 8: return getString(R.string.snow_soon);
-            default: return getString(R.string.rain_none);
-        }
+        return say.day(forecast, seconds);
     }
 
     // Data
@@ -498,7 +443,7 @@ public final class MainActivity extends BloodyActivity {
             if (fetching != null) {
                 text = getString(R.string.updating);
             } else if (saved != null) {
-                String ago = ago(age());
+                String ago = say.ago(age());
                 if (failure == OFFLINE) text = getString(R.string.offline_saved, ago);
                 else if (failure == BROKEN) text = getString(R.string.broken_saved, ago);
                 else text = getString(R.string.updated, ago);
@@ -509,16 +454,6 @@ public final class MainActivity extends BloodyActivity {
         status.setTextColor(color(again ? ar.fran.bloody.R.color.danger : ar.fran.bloody.R.color.text_dim));
         retry.setVisibility(again ? View.VISIBLE : View.GONE);
         statusRow.setVisibility(text.isEmpty() ? View.GONE : View.VISIBLE);
-    }
-
-    private String ago(long millis) {
-        long minutes = Math.max(0, millis / 60_000);
-        if (minutes < 1) return getString(R.string.just_now);
-        if (minutes < 60) return getResources().getQuantityString(R.plurals.minutes_ago, (int) minutes, (int) minutes);
-        long hours = minutes / 60;
-        if (hours < 48) return getResources().getQuantityString(R.plurals.hours_ago, (int) hours, (int) hours);
-        int days = (int) (hours / 24);
-        return getResources().getQuantityString(R.plurals.days_ago, days, days);
     }
 
     private LinearLayout column() {
@@ -606,7 +541,7 @@ public final class MainActivity extends BloodyActivity {
         row.addView(temp, new LinearLayout.LayoutParams(0, dp(116 * scale), 1));
         row.addView(new Glyphs.Picture(this, f.icon, f.isDay == 0, 88, ar.fran.bloody.R.color.text));
         l.addView(row);
-        l.addView(Ui.title(this, getString(WORDS[Math.max(0, Math.min(WORDS.length - 1, f.words))])), top(4));
+        l.addView(Ui.title(this, say.sky(f.words)), top(4));
         if (f.feels != Forecast.NONE) {
             l.addView(Ui.text(this, getString(R.string.feels, degrees(f.feels)), 16, ar.fran.bloody.R.color.text_dim), top(4));
         }
@@ -632,7 +567,7 @@ public final class MainActivity extends BloodyActivity {
         Glyphs.Picture drop = new Glyphs.Picture(this, Glyphs.DROP, false, 24,
                 coming ? ar.fran.bloody.R.color.accent : ar.fran.bloody.R.color.dim);
         r.addView(drop);
-        TextView t = Ui.text(this, rainWords(f), 18, ar.fran.bloody.R.color.text);
+        TextView t = Ui.text(this, say.rain(f), 18, ar.fran.bloody.R.color.text);
         t.setTypeface(Ui.strong(this));
         LinearLayout.LayoutParams l = new LinearLayout.LayoutParams(0, -2, 1);
         l.setMarginStart(dp(14));
@@ -718,7 +653,7 @@ public final class MainActivity extends BloodyActivity {
             Forecast.Day d = f.days.get(i);
             int index = i;
             String spoken = getString(R.string.day_spoken, format("EEEEMMMd", d.time + 43200),
-                    getString(WORDS[Math.max(0, Math.min(WORDS.length - 1, d.words))]), degrees(d.high), degrees(d.low),
+                    say.sky(d.words), degrees(d.high), degrees(d.low),
                     d.chance == Forecast.NONE ? "–" : d.chance + "%");
             DayRow row = new DayRow(this, d, dayName(d), spoken, wide + dp(12), low, high);
             row.setOnClickListener(v -> daySheet(f, index));
@@ -803,7 +738,7 @@ public final class MainActivity extends BloodyActivity {
         List<Forecast.Hour> hours = new ArrayList<>();
         for (Forecast.Hour h : f.hours) if (h.day == i) hours.add(h);
         Sheet s = new Sheet(this, capital(format("EEEEMMMd", d.time + 43200)));
-        s.text(getString(WORDS[Math.max(0, Math.min(WORDS.length - 1, d.words))]) + "  ·  "
+        s.text(say.sky(d.words) + "  ·  "
                 + getString(R.string.high_low, degrees(d.high), degrees(d.low)));
         if (!hours.isEmpty()) s.view(strip(hours));
         List<String> lines = new ArrayList<>();
