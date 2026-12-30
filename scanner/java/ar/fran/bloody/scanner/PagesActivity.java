@@ -107,12 +107,15 @@ public final class PagesActivity extends BloodyActivity {
         preview = new ImageView(this);
         preview.setScaleType(ImageView.ScaleType.FIT_CENTER);
         shown = "";
+        // The bar spans the screen; below it the page and the controls, side by side on a wide one.
+        LinearLayout all0 = new LinearLayout(this);
+        all0.setOrientation(LinearLayout.VERTICAL);
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(wide ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
 
         LinearLayout first = new LinearLayout(this);
         first.setOrientation(LinearLayout.VERTICAL);
-        first.addView(Ui.bar(this, getString(R.string.document), v -> finish(),
+        all0.addView(Ui.bar(this, getString(R.string.document), v -> finish(),
                 Ui.iconButton(this, R.drawable.ic_rotate, getString(R.string.rotate), false, v -> rotate()),
                 Ui.iconButton(this, R.drawable.ic_corners, getString(R.string.adjust_corners), false, v -> adjust()),
                 Ui.iconButton(this, R.drawable.b_more, getString(R.string.options), false, v -> more())));
@@ -152,8 +155,9 @@ public final class PagesActivity extends BloodyActivity {
             root.addView(second, new LinearLayout.LayoutParams(-1, -2));
         }
 
+        all0.addView(root, new LinearLayout.LayoutParams(-1, 0, 1));
         FrameLayout all = new FrameLayout(this);
-        all.addView(Screen.centered(root, wide ? 1200 : 720));
+        all.addView(Screen.centered(all0, wide ? 1200 : 720));
         working = Screen.working(this);
         working.setVisibility(busy ? View.VISIBLE : View.GONE);
         all.addView(working);

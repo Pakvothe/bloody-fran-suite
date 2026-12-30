@@ -45,9 +45,41 @@ final class DocRow extends View {
         invalidate();
     }
 
+    // The lines of text, as they fit the last width measured.
+    private CharSequence line1 = "", line2, detail1 = "", detail2;
+
+    private int room(int width) { return Math.max(1, width - Ui.dp(getContext(), 44 + 12 * 3)); }
+
+    /** The name whole if it fits in two lines, breaking at a space; what is known of it in one line, or two. */
+    private void lines(int room) {
+        int cut = name.breakText(title, true, room, null);
+        line2 = null;
+        if (cut < title.length() && title.lastIndexOf(' ', cut) > 0) {
+            cut = title.lastIndexOf(' ', cut);
+            line1 = title.substring(0, cut);
+            line2 = TextUtils.ellipsize(title.substring(cut + 1), name, room, TextUtils.TruncateAt.MIDDLE);
+        } else {
+            line1 = TextUtils.ellipsize(title, name, room, TextUtils.TruncateAt.MIDDLE);
+        }
+        int end = detail.breakText(about, true, room, null);
+        detail2 = null;
+        if (end < about.length() && about.lastIndexOf(" · ", end) > 0) {
+            end = about.lastIndexOf(" · ", end);
+            detail1 = about.substring(0, end);
+            detail2 = TextUtils.ellipsize(about.substring(end + 3), detail, room, TextUtils.TruncateAt.END);
+        } else {
+            detail1 = TextUtils.ellipsize(about, detail, room, TextUtils.TruncateAt.END);
+        }
+    }
+
+    private float textHeight() {
+        return name.getFontSpacing() * (line2 != null ? 2 : 1) + detail.getFontSpacing() * (detail2 != null ? 2 : 1);
+    }
+
     @Override protected void onMeasure(int w, int h) {
-        float text = name.getFontSpacing() + detail.getFontSpacing() * 2 + Ui.dp(getContext(), 20);
-        setMeasuredDimension(MeasureSpec.getSize(w), (int) Math.max(Ui.dp(getContext(), 84), text));
+        int width = MeasureSpec.getSize(w);
+        lines(room(width));
+        setMeasuredDimension(width, (int) Math.max(Ui.dp(getContext(), 84), textHeight() + Ui.dp(getContext(), 20)));
     }
 
     @Override protected void onDraw(Canvas c) {
@@ -67,20 +99,11 @@ final class DocRow extends View {
         paint.setColor(x.getColor(R.color.hairline));
         c.drawRect(box, paint);
         paint.setStyle(Paint.Style.FILL);
-        float left = pad * 2 + tw, room = getWidth() - left - pad;
-        // The name on one line; what is known of it takes a second one when it has to.
-        CharSequence first = TextUtils.ellipsize(title, name, room, TextUtils.TruncateAt.MIDDLE);
-        int cut = detail.breakText(about, true, room, null);
-        boolean two = cut < about.length();
-        if (two && about.lastIndexOf(" · ", cut) > 0) cut = about.lastIndexOf(" · ", cut);
-        float all = name.getFontSpacing() + detail.getFontSpacing() * (two ? 2 : 1), y = (h - all) / 2 - name.ascent();
-        c.drawText(first, 0, first.length(), left, y, name);
+        float left = pad * 2 + tw, y = (h - textHeight()) / 2 - name.ascent();
+        c.drawText(line1, 0, line1.length(), left, y, name);
+        if (line2 != null) c.drawText(line2, 0, line2.length(), left, y += name.getFontSpacing(), name);
         y += detail.getFontSpacing();
-        c.drawText(about, 0, cut, left, y, detail);
-        if (two) {
-            String rest = about.substring(cut).replaceFirst("^ · ", "");
-            CharSequence second = TextUtils.ellipsize(rest, detail, room, TextUtils.TruncateAt.END);
-            c.drawText(second, 0, second.length(), left, y + detail.getFontSpacing(), detail);
-        }
+        c.drawText(detail1, 0, detail1.length(), left, y, detail);
+        if (detail2 != null) c.drawText(detail2, 0, detail2.length(), left, y + detail.getFontSpacing(), detail);
     }
 }
