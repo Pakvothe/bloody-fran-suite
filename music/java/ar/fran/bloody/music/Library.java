@@ -147,7 +147,7 @@ final class Library {
             while (q.moveToNext()) {
                 Song s = new Song();
                 s.id = q.getLong(0);
-                s.title = q.getString(1);
+                s.title = q.getString(1) == null ? "" : clean(q.getString(1));
                 s.artist = once(same, known(q.getString(2)));
                 s.album = once(same, known(q.getString(3)));
                 s.albumId = q.getLong(4);
@@ -155,7 +155,7 @@ final class Library {
                 s.duration = (int) Math.min(q.getLong(6), Integer.MAX_VALUE);
                 s.folder = once(same, folder(q.getString(9), q.getString(7)));
                 s.file = q.getString(8) == null ? "" : q.getString(8);
-                if (s.title == null || s.title.isEmpty()) s.title = s.file;
+                if (s.title.isEmpty()) s.title = s.file;
                 s.size = q.getLong(10);
                 found.add(s);
             }
@@ -173,7 +173,7 @@ final class Library {
     /** Android 10 does not know that .m4b is audio: they are found by name, and their length is read once. */
     private static void audiobookFiles(Context c, List<Song> into) {
         String[] columns = {"_id", "_display_name", "relative_path", "volume_name", "_size"};
-        SharedPreferences lengths = c.getSharedPreferences("lengths", 0);
+        SharedPreferences lengths = c.getSharedPreferences("tags", 0);
         SharedPreferences.Editor learned = lengths.edit();
         try (Cursor q = c.getContentResolver().query(MediaStore.Files.getContentUri("external"), columns,
                 "media_type=0 AND _display_name LIKE '%.m4b'", null, null)) {
@@ -196,6 +196,7 @@ final class Library {
                 if (!t[1].isEmpty()) s.title = t[1];
                 s.artist = t[2];
                 s.album = t[3];
+                if (s.artist.equals(MediaStore.UNKNOWN_STRING)) s.artist = "";
                 into.add(s);
             }
         }
@@ -223,11 +224,23 @@ final class Library {
     }
 
     private static String line(String s, String or) {
-        return s == null || s.isEmpty() ? or : s.replace('\n', ' ');
+        String t = s == null ? "" : clean(s);
+        return t.isEmpty() ? or : t;
     }
 
     private static String known(String s) {
-        return s == null || s.equals(MediaStore.UNKNOWN_STRING) ? "" : s;
+        return s == null || s.equals(MediaStore.UNKNOWN_STRING) ? "" : clean(s);
+    }
+
+    /** Some taggers leave blanks or control characters where there is nothing to say. */
+    private static String clean(String s) {
+        StringBuilder r = new StringBuilder(s.length());
+        for (int i = 0; i < s.length(); i++) {
+            char ch = s.charAt(i);
+            if (ch < ' ' || ch == '\uFEFF' || ch == '\u200B') r.append(' ');
+            else r.append(ch);
+        }
+        return r.toString().trim();
     }
 
     /** Thousands of songs share a few artists, albums and folders. */

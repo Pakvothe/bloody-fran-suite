@@ -320,7 +320,9 @@ public final class MainActivity extends MusicActivity {
                 startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", getPackageName(), null)));
             } else {
                 asked = true;
-                requestPermissions(new String[]{permission()}, 9);
+                // Android 10 shows one question for both, and only with both can the .m4b files be seen.
+                requestPermissions(Build.VERSION.SDK_INT == 29 ? new String[]{permission(), Manifest.permission.WRITE_EXTERNAL_STORAGE}
+                        : new String[]{permission()}, 9);
             }
         });
         return scrolling(Ui.empty(this, R.drawable.ic_note, getString(R.string.why_permission), allow));
@@ -341,10 +343,10 @@ public final class MainActivity extends MusicActivity {
 
     private void bindSong(RowView r, Song s, boolean faint, Runnable more) {
         Player p = player();
-        boolean active = p.song() != null && p.song().path().equals(s.path()) && !p.isExternal();
+        boolean active = p.song() != null && p.song().id == s.id && !p.isExternal();
         r.set(s.title, s.artist.isEmpty() ? getString(R.string.unknown_artist) : s.artist,
                 s.duration > 0 ? Core.time(s.duration) : "", active, faint, more);
-        r.icon(Ui.icon(this, R.drawable.ic_note, active ? R.color.accent : R.color.text_dim, 24));
+        r.icon(R.drawable.ic_note, active ? R.color.accent : R.color.text_dim);
         r.cover(Covers.get(this).get(s, Ui.dp(this, 48), flying ? null : coversIn));
     }
 
@@ -474,8 +476,8 @@ public final class MainActivity extends MusicActivity {
 
     private void bindGroup(RowView r, int type, Group g) {
         r.set(nameOf(type, g), underOf(type, g), "", false, false, () -> groupMenu(type, g));
-        r.icon(Ui.icon(this, type == ARTIST ? R.drawable.ic_artist : type == FOLDER ? R.drawable.ic_folder
-                : R.drawable.ic_album, R.color.text_dim, 24));
+        r.icon(type == ARTIST ? R.drawable.ic_artist : type == FOLDER ? R.drawable.ic_folder
+                : R.drawable.ic_album, R.color.text_dim);
         if (type == ALBUM) {
             r.cover(Covers.get(this).get(Library.current.songs[g.songs[0]], Ui.dp(this, 48), flying ? null : coversIn));
         }
@@ -537,7 +539,7 @@ public final class MainActivity extends MusicActivity {
     private void bindBook(RowView r, Library l, Group g) {
         boolean active = g.key.equals(player().book) && !player().isExternal();
         r.set(g.name, progress(l, g), "", active, false, () -> groupMenu(BOOK, g));
-        r.icon(Ui.icon(this, R.drawable.ic_book, active ? R.color.accent : R.color.text_dim, 24));
+        r.icon(R.drawable.ic_book, active ? R.color.accent : R.color.text_dim);
         r.cover(Covers.get(this).get(l.songs[g.songs[0]], Ui.dp(this, 48), flying ? null : coversIn));
     }
 
@@ -619,7 +621,7 @@ public final class MainActivity extends MusicActivity {
 
     private void bindPlaylist(RowView r, Store.Playlist p) {
         r.set(p.name, Menus.count(this, p.paths.size()), "", false, false, () -> playlistMenu(p.key()));
-        r.icon(Ui.icon(this, R.drawable.ic_list, R.color.text_dim, 24));
+        r.icon(R.drawable.ic_list, R.color.text_dim);
     }
 
     private List<Song> present(Library l, Store.Playlist p) {
@@ -775,7 +777,7 @@ public final class MainActivity extends MusicActivity {
                 } else {
                     row.set(path.substring(path.lastIndexOf('/') + 1), getString(R.string.missing), "", false, true,
                             () -> entryMenu(p.key(), i, path));
-                    row.icon(Ui.icon(MainActivity.this, R.drawable.b_close, R.color.dim, 24));
+                    row.icon(R.drawable.b_close, R.color.dim);
                 }
             }
 

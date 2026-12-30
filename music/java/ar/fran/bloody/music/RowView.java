@@ -34,11 +34,14 @@ final class RowView extends View {
 
     private String line = "", under = "", time = "", number = "";
     private Drawable icon;
+    /** The last icon made, kept while the next row asks for the same. */
+    private Drawable made;
+    private int madeRes, madeColor;
     private Bitmap cover;
     private BitmapShader shader;
     private boolean active, faint;
     private Runnable more;
-    private boolean onDots;
+    private boolean onDots, oneLine;
     private CharSequence lineCut, underCut;
     private int cutFor = -1;
 
@@ -58,6 +61,9 @@ final class RowView extends View {
         setAccessibilityDelegate(new AccessibilityDelegate() {
             @Override public void onInitializeAccessibilityNodeInfo(View host, AccessibilityNodeInfo info) {
                 super.onInitializeAccessibilityNodeInfo(host, info);
+                // Put together only when something reads the screen.
+                info.setContentDescription(TextUtils.join(". ", new String[]{line, under, time,
+                        active ? getContext().getString(R.string.playing) : ""}));
                 if (more != null) info.addAction(new AccessibilityNodeInfo.AccessibilityAction(
                         android.R.id.button1, getContext().getString(R.string.b_more)));
             }
@@ -92,14 +98,19 @@ final class RowView extends View {
         cover = null;
         shader = null;
         cutFor = -1;
-        setContentDescription(TextUtils.join(". ", new String[]{this.line, this.under, time,
-                active ? getContext().getString(R.string.playing) : ""}));
-        requestLayout();
+        // The height only changes with the second line.
+        if (getHeight() == 0 || this.under.isEmpty() != oneLine) requestLayout();
+        oneLine = this.under.isEmpty();
         invalidate();
     }
 
-    void icon(Drawable i) {
-        icon = i;
+    void icon(int res, int color) {
+        if (res != madeRes || color != madeColor) {
+            made = Ui.icon(getContext(), res, color, 24);
+            madeRes = res;
+            madeColor = color;
+        }
+        icon = made;
     }
 
     void number(String n) {
@@ -108,14 +119,15 @@ final class RowView extends View {
 
     /** Null keeps the icon given. */
     void cover(Bitmap b) {
-        cover = b;
-        shader = null;
-        if (b != null) {
+        if (b != null && b != cover) {
             shader = new BitmapShader(b, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP);
             Matrix m = new Matrix();
             m.setScale(picture / (float) b.getWidth(), picture / (float) b.getHeight());
             shader.setLocalMatrix(m);
+        } else if (b == null) {
+            shader = null;
         }
+        cover = b;
         invalidate();
     }
 

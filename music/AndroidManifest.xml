@@ -3,7 +3,8 @@
     <!-- To read the audio files: Android 13 and later, and before. -->
     <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
-    <!-- Android 10 only, asked when something is deleted: it has no question of its own for that. -->
+    <!-- Android 10 only, part of the same question: without it the .m4b files are not seen, and it is what deleting
+         takes there, where the system has no question of its own for that. -->
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="29" />
     <!-- The music goes on with the screen off and the app closed. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />

@@ -45,11 +45,11 @@ final class Views {
         Cover(Context c, int iconRes, int mostDp) {
             super(c);
             icon = Ui.icon(c, iconRes, R.color.accent, 48);
-            back = Ui.shape(c, c.getColor(R.color.tint), 24);
+            back = new android.graphics.drawable.ColorDrawable(c.getColor(R.color.tint));
             most = Ui.dp(c, mostDp);
             setOutlineProvider(new ViewOutlineProvider() {
                 @Override public void getOutline(View v, Outline o) {
-                    o.setRoundRect(to, Ui.dp(c, 24));
+                    o.setRoundRect(to, Math.min(Ui.dp(c, 24), to.width() / 5f));
                 }
             });
             setClipToOutline(true);
