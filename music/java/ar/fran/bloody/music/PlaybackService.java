@@ -4,6 +4,7 @@ import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
+import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.ApplicationInfo;
@@ -31,6 +32,7 @@ import java.util.List;
  * screen, headphones and Bluetooth through a MediaSession, and the library as a tree for Android Auto.
  */
 public final class PlaybackService extends MediaBrowserService {
+    static final String PLAY = "play";
     private static final String TOGGLE = "toggle", NEXT = "next", PREVIOUS = "previous", BACK = "back", FORWARD = "forward";
     private static final int SKIP = 30_000;
     private static final String CHANNEL = "playback";
@@ -58,6 +60,11 @@ public final class PlaybackService extends MediaBrowserService {
         session.setCallback(callback);
         session.setSessionActivity(screen());
         setSessionToken(session.getSessionToken());
+        // Who the system wakes for a play button once this service is gone.
+        ComponentName button = new ComponentName(this, ButtonReceiver.class);
+        if (Build.VERSION.SDK_INT >= 31) session.setMediaButtonBroadcastReceiver(button);
+        else session.setMediaButtonReceiver(PendingIntent.getBroadcast(this, 0,
+                new Intent(Intent.ACTION_MEDIA_BUTTON).setComponent(button), 0));
         player.service = this;
         update();
     }
@@ -67,6 +74,14 @@ public final class PlaybackService extends MediaBrowserService {
         started = true;
         // A started service owes the system its notification right away.
         show();
+        if (PLAY.equals(action)) {
+            // The queue may have to be read first; until then the notification stays.
+            Library.with(this, () -> {
+                if (!player.playing) player.play();
+                if (!player.playing) shutdown();
+            });
+            return START_NOT_STICKY;
+        }
         if (TOGGLE.equals(action)) player.toggle();
         else if (NEXT.equals(action)) player.next(true, false);
         else if (PREVIOUS.equals(action)) player.next(false, false);
