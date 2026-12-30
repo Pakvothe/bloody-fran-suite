@@ -220,16 +220,12 @@ public final class RecordService extends Service {
     /** What a dead battery can lose is only what came after this. */
     private void sync() {
         FileOutputStream o = out;
-        Drafts.Position p = position;
-        java.io.File f = Drafts.audio(this, id);
         disk.execute(() -> {
             try {
                 o.getFD().sync();
             } catch (IOException e) {
                 Log.w("recorder", "cannot sync", e);
             }
-            // A little at a time, so that a mark late in a long recording has little left to read.
-            position(f, p);
         });
     }
 
