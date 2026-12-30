@@ -193,9 +193,9 @@ final class Library {
                 }
                 String[] t = tags.split("\n", -1);
                 s.duration = Integer.parseInt(t[0]);
-                if (!t[1].isEmpty()) s.title = t[1];
-                s.artist = t[2];
-                s.album = t[3];
+                if (!clean(t[1]).isEmpty()) s.title = clean(t[1]);
+                s.artist = clean(t[2]);
+                s.album = clean(t[3]);
                 if (s.artist.equals(MediaStore.UNKNOWN_STRING)) s.artist = "";
                 into.add(s);
             }
@@ -235,12 +235,18 @@ final class Library {
     /** Some taggers leave blanks or control characters where there is nothing to say. */
     private static String clean(String s) {
         StringBuilder r = new StringBuilder(s.length());
+        boolean visible = false;
         for (int i = 0; i < s.length(); i++) {
             char ch = s.charAt(i);
-            if (ch < ' ' || ch == '\uFEFF' || ch == '\u200B') r.append(' ');
-            else r.append(ch);
+            if (Character.isISOControl(ch) || Character.isSpaceChar(ch) || ch == '\uFEFF' || ch == '\u200B' || ch == '\uFFFD') {
+                r.append(' ');
+            } else {
+                r.append(ch);
+                visible = true;
+            }
         }
-        return r.toString().trim();
+        // A tag of nothing that can be seen is no tag.
+        return visible ? r.toString().trim() : "";
     }
 
     /** Thousands of songs share a few artists, albums and folders. */
