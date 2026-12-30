@@ -447,7 +447,7 @@ public final class RecordService extends Service {
 
     /** The clock in it is drawn by the system: it costs nothing while it runs. */
     private Notification notification() {
-        int title = saving ? R.string.saving : byCall ? R.string.paused_by_call : paused ? R.string.paused
+        int title = saving ? R.string.saving : paused ? R.string.paused
                 : silenced ? R.string.mic_taken_short : R.string.recording;
         Notification.Builder b = new Notification.Builder(this, CHANNEL).setSmallIcon(R.drawable.ic_mic)
                 .setColor(getColor(R.color.accent)).setContentTitle(getString(title)).setContentIntent(open())
@@ -455,7 +455,8 @@ public final class RecordService extends Service {
                 .setVisibility(Notification.VISIBILITY_PUBLIC);
         if (!saving) {
             if (paused) {
-                b.setContentText(Core.time(elapsed())).setShowWhen(false);
+                b.setContentText(byCall ? getString(R.string.paused_by_call) : Core.time(elapsed())).setShowWhen(false);
+                if (byCall) b.setStyle(new Notification.BigTextStyle().bigText(getString(R.string.paused_by_call)));
                 b.addAction(button(R.drawable.ic_mic, R.string.resume, RESUME));
             } else {
                 b.setUsesChronometer(true).setShowWhen(true).setWhen(System.currentTimeMillis() - elapsed());

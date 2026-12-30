@@ -29,6 +29,8 @@ test "names" {
     check(ran(0, "Idea\nidea"), "Idea (2)")
     check(ran(0, "Reunión\nREUNION\nReunión (2)"), "Reunión (3)")
     check(ran(0, "a\nb\na (2)"), "a")
+    check(ran(0, "29 dic 2026 9.53 p. m."), "29 dic 2026 9.53 p. m")
+    check(ran(0, "a . ."), "a")
     check(ran(0, " . "), "bad")
     check(ran(0, ""), "bad")
 }

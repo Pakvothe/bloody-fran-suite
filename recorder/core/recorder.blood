@@ -109,8 +109,12 @@ pub fn clean(name: str) -> str fails { Error } {
         space = false
         push_char(mut out, k)
     }
-    if out.len() == 0 { fail .Bad }
-    out.to_str() catch { _ => fail .Bad }
+    // The extension follows: "p. m." must not become "p. m..m4a".
+    let whole = out.to_str() catch { _ => fail .Bad }
+    let end: u64 = whole.len()
+    while end > 0 && (whole.byte(end - 1) == '.' || whole.byte(end - 1) == ' ') { end -= 1 }
+    if end == 0 { fail .Bad }
+    whole[0..end].clone()
 }
 
 /// `wanted`, or `wanted (2)` and so on. Storage does not tell capitals apart, so neither does this.
