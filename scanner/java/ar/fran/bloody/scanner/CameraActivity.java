@@ -201,6 +201,8 @@ public final class CameraActivity extends BloodyActivity implements Camera.Liste
         box.addView(framed, new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
         TextView hint = Ui.text(this, getString(code ? R.string.point_code : R.string.point_paper), 15, R.color.on_accent);
         hint.setGravity(Gravity.CENTER);
+        // With very large system text it would cover what is aimed at.
+        hint.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, Math.min(hint.getTextSize(), Ui.dp(this, 20)));
         hint.setBackground(Ui.shape(this, 0x99000000, 999));
         Screen.pad(hint, 16, 8);
         FrameLayout.LayoutParams p = new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER_HORIZONTAL | Gravity.BOTTOM);

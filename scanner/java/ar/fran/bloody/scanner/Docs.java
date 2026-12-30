@@ -1,7 +1,10 @@
 package ar.fran.bloody.scanner;
 
+import android.Manifest;
 import android.app.Activity;
+import android.content.pm.PackageManager;
 import android.net.Uri;
+import android.os.Build;
 import android.text.InputType;
 import android.widget.EditText;
 
@@ -38,6 +41,30 @@ final class Docs {
         }).show();
     }
 
+    private static final int REQUEST_STORAGE = 3;
+    private static Runnable waiting;
+
+    /** Runs {@code then} once the app may remove a file: at once, except on Android 10 the first time. */
+    private static void mayRemove(Activity a, Runnable then) {
+        if (Build.VERSION.SDK_INT != 29
+                || a.checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED) {
+            then.run();
+            return;
+        }
+        waiting = then;
+        a.requestPermissions(new String[]{Manifest.permission.WRITE_EXTERNAL_STORAGE}, REQUEST_STORAGE);
+    }
+
+    /** From the screen's answer to the permission question. */
+    static void result(Activity a, int request, int[] results) {
+        if (request != REQUEST_STORAGE) return;
+        Runnable then = waiting;
+        waiting = null;
+        if (then == null) return;
+        if (results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED) then.run();
+        else Screen.toast(a, R.string.needs_storage);
+    }
+
     static void menu(Activity a, Library.Doc d, Runnable changed, Runnable gone) {
         new Sheet(a, d.title())
                 .row(R.drawable.b_share, a.getString(R.string.share_pdf), null, () -> share(a, d))
@@ -46,22 +73,23 @@ final class Docs {
                         android.content.Intent.ACTION_VIEW).setDataAndType(d.uri(), "application/pdf")
                         .addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)))
                 .row(R.drawable.b_edit, a.getString(R.string.rename), null,
-                        () -> ask(a, R.string.rename, d.title(), name -> {
-                            if (Library.rename(a, d, name)) {
-                                d.name = name + ".pdf";
-                                changed.run();
-                            } else {
-                                Screen.toast(a, R.string.rename_failed);
-                            }
-                        }))
-                .danger(R.drawable.b_delete, a.getString(R.string.delete), () ->
+                        () -> mayRemove(a, () -> ask(a, R.string.rename, d.title(), name -> {
+                            Jobs.run(() -> {
+                                boolean renamed = Library.rename(a.getApplicationContext(), d, name);
+                                Jobs.MAIN.post(() -> {
+                                    if (!renamed) Screen.toast(a.getApplicationContext(), R.string.rename_failed);
+                                    else if (!a.isDestroyed()) changed.run();
+                                });
+                            });
+                        })))
+                .danger(R.drawable.b_delete, a.getString(R.string.delete), () -> mayRemove(a, () ->
                         new Sheet(a, d.title()).text(a.getString(R.string.delete_doc_ask))
                                 .primary(a.getString(R.string.delete), () -> {
                                     if (Library.delete(a, d)) gone.run();
                                     else Screen.toast(a, R.string.delete_failed);
                                 })
                                 .secondary(a.getString(R.string.cancel), () -> {})
-                                .show())
+                                .show()))
                 .show();
     }
 

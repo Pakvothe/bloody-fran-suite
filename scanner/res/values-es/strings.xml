@@ -109,4 +109,5 @@
         <item quantity="one">%d página</item>
         <item quantity="other">%d páginas</item>
     </plurals>
+    <string name="needs_storage">Para eso Android necesita el permiso de almacenamiento</string>
 </resources>

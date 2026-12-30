@@ -18,13 +18,14 @@ Not released yet · Android 10 or newer · [the whole suite](../README.md)
 - A barcode printed light on dark is not read (a QR code is). UPC-E is not read.
 - A sheet on a surface of its own color may not be found: the whole photo is proposed and you move the corners.
 - There is no text recognition: the PDF holds pictures.
-- The app asks for no storage permission, so after reinstalling it no longer lists the PDFs it saved before. The files stay in `Documents/Scans`.
+- After reinstalling, the app may no longer list the PDFs it saved before. The files stay in `Documents/Scans`.
 
 ## Permissions
 
 - **Camera**: asked for when you first open it. Without it you can still use pictures you already have.
+- **Storage**, on Android 10 only: asked for the first time you delete or rename a saved PDF, because Android 10 otherwise leaves the file behind. Not asked on newer versions, and not needed to scan or save.
 
-No internet, no storage permission.
+No internet.
 
 ## Code
 

@@ -10,6 +10,7 @@ import android.graphics.Color;
 import android.graphics.Matrix;
 import android.graphics.pdf.PdfRenderer;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Environment;
 import android.os.ParcelFileDescriptor;
 import android.provider.MediaStore;
@@ -126,19 +127,77 @@ final class Library {
         return uri;
     }
 
+    /** Gives a document another name. {@code d} then stands for the renamed one. */
     static boolean rename(Context c, Doc d, String name) {
+        ContentResolver r = c.getContentResolver();
         ContentValues v = new ContentValues();
         v.put(MediaStore.MediaColumns.DISPLAY_NAME, name + ".pdf");
         try {
-            return c.getContentResolver().update(d.uri(), v, null, null) == 1;
-        } catch (RuntimeException taken) {
+            if (r.update(d.uri(), v, null, null) != 1) return false;
+            d.name = name + ".pdf";
+            return true;
+        } catch (IllegalArgumentException cannotMove) {
+            // Android 10 does not move files it does not class as pictures or sound: copy, then remove the old one.
+            return copyAs(c, d, name);
+        } catch (RuntimeException refused) {
             return false;
         }
     }
 
-    static boolean delete(Context c, Doc d) {
+    /** The old file goes only once the new one is whole; on any failure the new one is removed. */
+    private static boolean copyAs(Context c, Doc d, String name) {
+        ContentResolver r = c.getContentResolver();
+        ContentValues v = new ContentValues();
+        v.put(MediaStore.MediaColumns.DISPLAY_NAME, name + ".pdf");
+        v.put(MediaStore.MediaColumns.MIME_TYPE, "application/pdf");
+        v.put(MediaStore.MediaColumns.RELATIVE_PATH, FOLDER);
+        v.put(MediaStore.MediaColumns.IS_PENDING, 1);
+        Uri to = null;
+        boolean done = false;
         try {
-            return c.getContentResolver().delete(d.uri(), null, null) == 1;
+            to = r.insert(files(), v);
+            if (to == null) return false;
+            try (InputStream in = r.openInputStream(d.uri());
+                 ParcelFileDescriptor fd = r.openFileDescriptor(to, "w");
+                 FileOutputStream out = new FileOutputStream(fd.getFileDescriptor())) {
+                byte[] buffer = new byte[1 << 16];
+                for (int n; (n = in.read(buffer)) > 0; ) out.write(buffer, 0, n);
+                out.getFD().sync();
+            }
+            v = new ContentValues();
+            v.put(MediaStore.MediaColumns.IS_PENDING, 0);
+            done = r.update(to, v, null, null) == 1;
+        } catch (IOException | RuntimeException failed) {
+            return false;
+        } finally {
+            if (!done && to != null) r.delete(to, null, null);
+        }
+        if (!done) return false;
+        // Both left in sight if the old one cannot go: never neither.
+        delete(c, d);
+        d.id = ContentUris.parseId(to);
+        // Android adds a number when the name is taken.
+        d.name = name + ".pdf";
+        try (Cursor q = r.query(to, new String[]{MediaStore.MediaColumns.DISPLAY_NAME}, null, null, null)) {
+            if (q != null && q.moveToFirst()) d.name = q.getString(0);
+        }
+        return true;
+    }
+
+    /** True when the file is gone too, not only its entry. On Android 10 the storage permission must be granted. */
+    static boolean delete(Context c, Doc d) {
+        ContentResolver r = c.getContentResolver();
+        try {
+            if (Build.VERSION.SDK_INT == 29) {
+                try (Cursor q = r.query(d.uri(), new String[]{MediaStore.MediaColumns.DATA}, null, null, null)) {
+                    if (q == null || !q.moveToFirst() || q.getString(0) == null) return false;
+                    File file = new File(q.getString(0));
+                    if (!file.delete() && file.exists()) return false;
+                }
+                r.delete(d.uri(), null, null);
+                return true;
+            }
+            return r.delete(d.uri(), null, null) == 1;
         } catch (RuntimeException refused) {
             return false;
         }

@@ -88,9 +88,19 @@ public final class DocumentActivity extends BloodyActivity {
         super.onDestroy();
     }
 
+    @Override public void onRequestPermissionsResult(int request, String[] names, int[] results) {
+        Docs.result(this, request, results);
+    }
+
     @Override public void onConfigurationChanged(Configuration c) {
         super.onConfigurationChanged(c);
         pages.evictAll();
+        build();
+    }
+
+    private void renamed() {
+        // The copy made on Android 10 is another file: a screen restored later must find that one.
+        setIntent(getIntent().setData(doc.uri()).putExtra(ID, doc.id));
         build();
     }
 
@@ -100,7 +110,7 @@ public final class DocumentActivity extends BloodyActivity {
         root.addView(Ui.bar(this, doc.title(), v -> finish(),
                 Ui.iconButton(this, R.drawable.b_share, getString(R.string.share_pdf), false, v -> Docs.share(this, doc)),
                 Ui.iconButton(this, R.drawable.b_more, getString(R.string.options), false,
-                        v -> Docs.menu(this, doc, this::build, this::finish))));
+                        v -> Docs.menu(this, doc, this::renamed, this::finish))));
         if (broken) {
             root.addView(Ui.empty(this, R.drawable.ic_pdf, getString(R.string.open_failed), null),
                     new LinearLayout.LayoutParams(-1, 0, 1));

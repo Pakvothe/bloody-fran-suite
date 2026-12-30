@@ -73,6 +73,10 @@ public final class MainActivity extends BloodyActivity {
         load();
     }
 
+    @Override public void onRequestPermissionsResult(int request, String[] names, int[] results) {
+        Docs.result(this, request, results);
+    }
+
     @Override public void onConfigurationChanged(Configuration c) {
         super.onConfigurationChanged(c);
         int at = list.getFirstVisiblePosition();
