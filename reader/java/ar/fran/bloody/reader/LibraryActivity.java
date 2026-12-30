@@ -260,8 +260,12 @@ public final class LibraryActivity extends BloodyActivity {
             return;
         }
         Store.Book last = books.get(0).opened > 0 ? books.get(0) : null;
-        if (last != null) rows.add(new Row(Row.HEAD, null, Collections.singletonList(last)));
+        // The collection being read and its book are one card: apart, the same cover would be there twice.
+        String current = last == null ? "" : last.collection;
+        if (!current.isEmpty()) rows.add(new Row(Row.CURRENT, current, collections.get(current)));
+        else if (last != null) rows.add(new Row(Row.HEAD, null, Collections.singletonList(last)));
         for (Map.Entry<String, List<Store.Book>> e : collections.entrySet()) {
+            if (e.getKey().equals(current)) continue;
             rows.add(new Row(Row.COLLECTION, e.getKey(), e.getValue()));
         }
         List<Store.Book> loose = loose();
@@ -289,6 +293,18 @@ public final class LibraryActivity extends BloodyActivity {
                 at = i;
             }
         }
+        return shelfFrom(all, at);
+    }
+
+    /** The volumes after the one being read; near the end, also some of the ones before. */
+    private List<Store.Book> following(List<Store.Book> all, Store.Book now) {
+        List<Store.Book> others = new ArrayList<>(all);
+        int at = Math.max(0, others.indexOf(now));
+        others.remove(now);
+        return shelfFrom(others, at);
+    }
+
+    private List<Store.Book> shelfFrom(List<Store.Book> all, int at) {
         at = Math.max(0, Math.min(at, all.size() - standing()));
         return all.subList(at, Math.min(all.size(), at + standing()));
     }
@@ -627,11 +643,16 @@ public final class LibraryActivity extends BloodyActivity {
         private final View done, left;
         private final LinearLayout card;
 
-        Head(Context c) {
+        /** {@code inside}: part of the card of its collection, which already has a background. */
+        Head(Context c, boolean inside) {
             super(c);
-            setPadding(Ui.dp(c, 6), Ui.dp(c, 4), Ui.dp(c, 6), Ui.dp(c, 8));
             card = new LinearLayout(c);
-            card.setBackground(Ui.tile(c));
+            if (inside) {
+                card.setBackground(Ui.round(c, 0, 14));
+            } else {
+                setPadding(Ui.dp(c, 6), Ui.dp(c, 4), Ui.dp(c, 6), Ui.dp(c, 8));
+                card.setBackground(Ui.tile(c));
+            }
             card.setPadding(Ui.dp(c, 16), Ui.dp(c, 16), Ui.dp(c, 16), Ui.dp(c, 16));
             cover = new Cover(c);
             boolean narrow = c.getResources().getConfiguration().screenWidthDp < 360;
@@ -668,7 +689,7 @@ public final class LibraryActivity extends BloodyActivity {
             card.addView(column, new LinearLayout.LayoutParams(0, -2, 1));
             card.setFocusable(true);
             int most = Ui.dp(c, 640);
-            addView(card, new FrameLayout.LayoutParams(c.getResources().getConfiguration().screenWidthDp > 660 ? most : -1, -2,
+            addView(card, new FrameLayout.LayoutParams(c.getResources().getConfiguration().screenWidthDp > 660 && !inside ? most : -1, -2,
                     Gravity.CENTER_HORIZONTAL));
         }
 
@@ -693,7 +714,7 @@ public final class LibraryActivity extends BloodyActivity {
 
     /** One row of the list. */
     private static final class Row {
-        static final int HEAD = 0, SHELF = 1, COLLECTION = 2, LABEL = 3;
+        static final int HEAD = 0, SHELF = 1, COLLECTION = 2, LABEL = 3, CURRENT = 4;
         final int type;
         final String name;
         final List<Store.Book> books;
@@ -709,14 +730,18 @@ public final class LibraryActivity extends BloodyActivity {
     private final class Case extends FrameLayout {
         private final TextView name, count;
         private final LinearLayout head, books;
+        private final View board;
+        private final Head now;
 
-        Case(Context c, int n) {
+        Case(Context c, int n, boolean current) {
             super(c);
             setPadding(Ui.dp(c, 6), Ui.dp(c, 4), Ui.dp(c, 6), Ui.dp(c, 8));
             LinearLayout card = new LinearLayout(c);
             card.setOrientation(LinearLayout.VERTICAL);
             card.setBackground(Ui.tile(c));
             card.setClipToOutline(true);
+            now = current ? new Head(c, true) : null;
+            if (current) card.addView(now);
             head = Ui.row(c, 0, "", "-", v -> {});
             ViewGroup texts = (ViewGroup) head.getChildAt(0);
             name = (TextView) texts.getChildAt(0);
@@ -738,7 +763,7 @@ public final class LibraryActivity extends BloodyActivity {
                 books.addView(book, l);
             }
             card.addView(books);
-            View board = new View(c);
+            board = new View(c);
             board.setBackgroundColor(c.getColor(R.color.hairline));
             card.addView(board, new LinearLayout.LayoutParams(-1, Ui.dp(c, 10)));
             addView(card);
@@ -748,7 +773,11 @@ public final class LibraryActivity extends BloodyActivity {
             name.setText(r.name);
             count.setText(getResources().getQuantityString(R.plurals.books, r.books.size(), r.books.size()));
             head.setOnClickListener(v -> enter(r.name));
-            List<Store.Book> seen = inSight(r.books);
+            Store.Book last = LibraryActivity.this.books.get(0);
+            if (now != null) now.show(last);
+            List<Store.Book> seen = now == null ? inSight(r.books) : following(r.books, last);
+            books.setVisibility(seen.isEmpty() ? GONE : VISIBLE);
+            board.setVisibility(books.getVisibility());
             for (int i = 0; i < books.getChildCount(); i++) {
                 View book = books.getChildAt(i);
                 Store.Book b = i < seen.size() ? seen.get(i) : null;
@@ -836,19 +865,19 @@ public final class LibraryActivity extends BloodyActivity {
         @Override public int getCount() { return rows.size(); }
         @Override public Object getItem(int i) { return i; }
         @Override public long getItemId(int i) { return i; }
-        @Override public int getViewTypeCount() { return 4; }
+        @Override public int getViewTypeCount() { return 5; }
         @Override public int getItemViewType(int i) { return rows.get(i).type; }
 
         @Override public View getView(int i, View old, ViewGroup parent) {
             Row r = rows.get(i);
-            if (r.type == Row.COLLECTION) {
-                Case shelf = old instanceof Case && ((Case) old).size() == standing() ? (Case) old : new Case(LibraryActivity.this, standing());
+            if (r.type == Row.COLLECTION || r.type == Row.CURRENT) {
+                Case shelf = old instanceof Case && ((Case) old).size() == standing() ? (Case) old : new Case(LibraryActivity.this, standing(), r.type == Row.CURRENT);
                 shelf.show(r);
                 return shelf;
             }
             if (r.type == Row.LABEL) return label(r);
             if (r.type == Row.HEAD) {
-                Head head = old instanceof Head ? (Head) old : new Head(LibraryActivity.this);
+                Head head = old instanceof Head ? (Head) old : new Head(LibraryActivity.this, false);
                 head.show(r.books.get(0));
                 return head;
             }
