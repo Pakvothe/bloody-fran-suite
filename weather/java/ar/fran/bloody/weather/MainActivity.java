@@ -683,14 +683,12 @@ public final class MainActivity extends BloodyActivity {
         String[] rows = {getString(R.string.row_chance), rainUnit(), getString(R.string.row_wind), getString(R.string.row_gust)};
         LinearLayout card = Ui.card(this);
         card.setOrientation(LinearLayout.HORIZONTAL);
-        // The scroller's fading edge must not paint over the card's own.
+        // No fading edge on the scroller: it is a second drawing pass on every frame.
         card.setClipToOutline(false);
         card.setPadding(dp(1), dp(1), dp(1), dp(1));
         card.addView(new HourStrip(this, hours, this::hour, rows, true));
         HorizontalScrollView s = new HorizontalScrollView(this);
         s.setHorizontalScrollBarEnabled(false);
-        s.setHorizontalFadingEdgeEnabled(true);
-        s.setFadingEdgeLength(dp(24));
         s.addView(new HourStrip(this, hours, this::hour, rows, false));
         card.addView(s, new LinearLayout.LayoutParams(0, -2, 1));
         return card;

@@ -1,12 +1,15 @@
 package ar.fran.bloody.weather;
 
 import android.content.Context;
+import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.view.View;
+import java.util.HashMap;
+import java.util.Map;
 
-/** Line drawings of the sky and of the wind, on a 24 unit square, drawn in code: nothing to decode or keep. */
+/** Line drawings of the sky and of the wind, on a 24 unit square, drawn in code. Each is drawn once and stamped after. */
 final class Glyphs {
     static final int SUN = 0, PARTLY = 1, CLOUD = 2, FOG = 3, DRIZZLE = 4, RAIN = 5, FREEZING = 6, SNOW = 7, STORM = 8;
     /** Not skies: a drop, an arrow that points up, a locate mark. */
@@ -59,10 +62,39 @@ final class Glyphs {
         return p;
     }
 
-    /** {@code size} pixels wide and tall, from the top left corner given. */
+    /**
+     * Every glyph already drawn, by kind, size and stroke, without colour. A stroked path is worked out again by the
+     * graphics chip on every frame of a scroll, and a week of them was too much for a small phone.
+     */
+    private static final Map<String, Bitmap> stamps = new HashMap<>();
+    private static final Paint STAMP = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+
+    /** {@code size} pixels wide and tall, from the top left corner given. Main thread only. */
     static void draw(Canvas c, int kind, boolean night, float left, float top, float size, Paint p) {
+        int side = Math.round(size);
+        if (side < 1) return;
+        String key = kind + (night ? "n" : "d") + side + " " + p.getStrokeWidth();
+        Bitmap b = stamps.get(key);
+        if (b == null) {
+            // A few sizes in use at a time; other screens and text sizes start again.
+            if (stamps.size() > 60) stamps.clear();
+            // Strokes may reach a little past the square.
+            b = Bitmap.createBitmap(side + 2 * EDGE, side + 2 * EDGE, Bitmap.Config.ALPHA_8);
+            Canvas on = new Canvas(b);
+            on.translate(EDGE, EDGE);
+            Paint ink = new Paint(p);
+            ink.setColor(0xFF000000);
+            sketch(on, kind, night, side, ink);
+            stamps.put(key, b);
+        }
+        STAMP.setColor(p.getColor());
+        c.drawBitmap(b, left - EDGE, top - EDGE, STAMP);
+    }
+
+    private static final int EDGE = 4;
+
+    private static void sketch(Canvas c, int kind, boolean night, float size, Paint p) {
         c.save();
-        c.translate(left, top);
         c.scale(size / 24, size / 24);
         switch (kind) {
             case SUN:
