@@ -4,6 +4,7 @@ import android.content.Intent;
 import android.content.res.ColorStateList;
 import android.content.res.Configuration;
 import android.database.Cursor;
+import android.graphics.drawable.Drawable;
 import android.media.MediaMetadataRetriever;
 import android.net.Uri;
 import android.os.Bundle;
@@ -31,7 +32,7 @@ public final class PlayerActivity extends MusicActivity {
     private ImageView play;
     private LinearLayout toggles;
     private final Handler handler = new Handler(Looper.getMainLooper());
-    private boolean started, dragging, built, wasBook;
+    private boolean started, dragging, built, wasBook, compact;
     private String state = "";
     private final Runnable show = this::show;
 
@@ -134,6 +135,8 @@ public final class PlayerActivity extends MusicActivity {
         View queue = Ui.iconButton(this, R.drawable.ic_queue, getString(book ? R.string.chapters : R.string.queue), false,
                 v -> startActivity(new Intent(this, QueueActivity.class)));
         View more = Ui.iconButton(this, R.drawable.b_more, getString(R.string.b_more), false, v -> menu());
+        // A phone on its side has very little height: tighter, so that nothing hides below.
+        compact = wide && c.screenHeightDp < 360;
         LinearLayout root = Views.column(this);
         root.addView(Ui.bar(this, getString(book ? R.string.book : R.string.playing), v -> finish(), queue, more));
 
@@ -144,13 +147,13 @@ public final class PlayerActivity extends MusicActivity {
         title.setGravity(Gravity.CENTER);
         title.setMaxLines(2);
         title.setEllipsize(TextUtils.TruncateAt.END);
-        controls.addView(title, Views.margins(this, -1, -2, 24, 8, 24, 0));
+        controls.addView(title, Views.margins(this, -1, -2, 24, compact ? 0 : 8, 24, 0));
         under = Ui.detail(this, "");
         under.setTextSize(16);
         under.setGravity(Gravity.CENTER);
         under.setMaxLines(2);
         under.setEllipsize(TextUtils.TruncateAt.END);
-        controls.addView(under, Views.margins(this, -1, -2, 24, 2, 24, 0));
+        controls.addView(under, Views.margins(this, -1, -2, 24, compact ? 0 : 2, 24, 0));
 
         bar = new SeekBar(this);
         bar.setProgressTintList(ColorStateList.valueOf(getColor(R.color.accent)));
@@ -176,7 +179,7 @@ public final class PlayerActivity extends MusicActivity {
                 player().seek(b.getProgress());
             }
         });
-        controls.addView(bar, Views.margins(this, -1, -2, 8, 8, 8, 0));
+        controls.addView(bar, Views.margins(this, -1, -2, 8, compact ? 0 : 8, 8, 0));
         LinearLayout times = new LinearLayout(this);
         elapsed = Ui.figure(this, "", 14);
         elapsed.setTextColor(getColor(R.color.text_dim));
@@ -200,7 +203,7 @@ public final class PlayerActivity extends MusicActivity {
             step(transport, R.drawable.ic_previous, R.string.previous, v -> player().next(false, false));
         }
         // Five buttons have to fit in 320dp.
-        int big = book ? 72 : 88;
+        int big = compact ? 64 : book ? 72 : 88;
         LinearLayout.LayoutParams l = new LinearLayout.LayoutParams(Ui.dp(this, big), Ui.dp(this, big));
         l.setMargins(Ui.dp(this, book ? 4 : 24), 0, Ui.dp(this, book ? 4 : 24), 0);
         transport.addView(play, l);
@@ -211,11 +214,11 @@ public final class PlayerActivity extends MusicActivity {
             step(transport, R.drawable.ic_next, R.string.next, v -> player().next(true, false));
         }
         transport.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
-        controls.addView(transport, Views.margins(this, -1, -2, 8, 8, 8, 8));
+        controls.addView(transport, Views.margins(this, -1, -2, 8, compact ? 0 : 8, 8, compact ? 4 : 8));
 
         toggles = new LinearLayout(this);
         toggles.setBaselineAligned(false);
-        controls.addView(toggles, Views.margins(this, -1, -2, 16, 8, 16, 16));
+        controls.addView(toggles, Views.margins(this, -1, -2, 16, compact ? 0 : 8, 16, compact ? 4 : 16));
 
         ScrollView scroll = new ScrollView(this);
         scroll.setFillViewport(true);
@@ -268,6 +271,13 @@ public final class PlayerActivity extends MusicActivity {
             all = new View[]{shuffle, repeat, sleep};
         }
         for (int i = 0; i < all.length; i++) {
+            if (compact) {
+                TextView t = (TextView) all[i];
+                t.setMinHeight(Ui.dp(this, 48));
+                t.setPadding(Ui.dp(this, 6), 0, Ui.dp(this, 4), 0);
+                Drawable icon = t.getCompoundDrawablesRelative()[1];
+                t.setCompoundDrawablesRelative(icon, null, null, null);
+            }
             LinearLayout.LayoutParams l = new LinearLayout.LayoutParams(0, -1, 1);
             if (i > 0) l.setMarginStart(Ui.dp(this, 8));
             toggles.addView(all[i], l);

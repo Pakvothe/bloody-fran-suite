@@ -33,6 +33,8 @@ final class MiniPlayer extends LinearLayout {
                 setMeasuredDimension(Ui.dp(a, 48), Ui.dp(a, 48));
             }
         };
+        // On a narrow phone the name needs that room more.
+        if (a.getResources().getConfiguration().screenWidthDp < 360) cover.setVisibility(GONE);
         addView(cover);
         LinearLayout texts = Views.column(a);
         title = Ui.body(a, "");
