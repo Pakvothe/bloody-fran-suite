@@ -115,7 +115,7 @@ public final class CameraActivity extends BloodyActivity implements Camera.Liste
     private ImageView button(int icon, int description, View.OnClickListener click) {
         ImageView v = Ui.iconButton(this, icon, getString(description), false, click);
         v.setImageDrawable(Ui.icon(this, icon, R.color.on_accent, 26));
-        v.setBackground(Ui.round(this, 0x66000000, 999));
+        v.setBackground(Ui.round(this, 0x33FFFFFF, 999));
         return v;
     }
 
@@ -126,7 +126,7 @@ public final class CameraActivity extends BloodyActivity implements Camera.Liste
         t.setMinHeight(Ui.dp(this, 56));
         t.setMinWidth(Ui.dp(this, 56));
         Screen.pad(t, 16, 8);
-        t.setBackground(Ui.round(this, 0x66000000, 999));
+        t.setBackground(Ui.round(this, 0x33FFFFFF, 999));
         t.setFocusable(true);
         t.setOnClickListener(click);
         return t;
@@ -284,12 +284,15 @@ public final class CameraActivity extends BloodyActivity implements Camera.Liste
             float arm = side / 8;
             paint.setStyle(Paint.Style.STROKE);
             paint.setStrokeCap(Paint.Cap.ROUND);
-            paint.setStrokeWidth(Ui.dp(getContext(), 4));
-            paint.setColor(0xFFFFFFFF);
-            for (int i = 0; i < 4; i++) {
-                float x = i % 2 == 0 ? l : l + side, y = i < 2 ? t : t + side;
-                c.drawLine(x, y, x + (i % 2 == 0 ? arm : -arm), y, paint);
-                c.drawLine(x, y, x, y + (i < 2 ? arm : -arm), paint);
+            // White over a dark edge: seen on paper and on a black table alike.
+            for (int pass = 0; pass < 2; pass++) {
+                paint.setStrokeWidth(Ui.dp(getContext(), pass == 0 ? 7 : 4));
+                paint.setColor(pass == 0 ? 0x80000000 : 0xFFFFFFFF);
+                for (int i = 0; i < 4; i++) {
+                    float x = i % 2 == 0 ? l : l + side, y = i < 2 ? t : t + side;
+                    c.drawLine(x, y, x + (i % 2 == 0 ? arm : -arm), y, paint);
+                    c.drawLine(x, y, x, y + (i < 2 ? arm : -arm), paint);
+                }
             }
         }
     }
@@ -305,7 +308,7 @@ public final class CameraActivity extends BloodyActivity implements Camera.Liste
     }
 
     private void tint() {
-        torch.setBackground(Ui.round(this, torchOn ? getColor(R.color.action) : 0x66000000, 999));
+        torch.setBackground(Ui.round(this, torchOn ? getColor(R.color.action) : 0x33FFFFFF, 999));
         torch.setContentDescription(getString(torchOn ? R.string.flash_off : R.string.flash_on));
     }
 
@@ -336,6 +339,8 @@ public final class CameraActivity extends BloodyActivity implements Camera.Liste
     private void busy(boolean on) {
         busy = on;
         working.setVisibility(on ? View.VISIBLE : View.GONE);
+        // Coming back from the picture chooser the camera was left closed while busy.
+        if (!on) open();
     }
 
     private void take() {
@@ -371,7 +376,6 @@ public final class CameraActivity extends BloodyActivity implements Camera.Liste
             if (isDestroyed()) return;
             busy(false);
             Screen.toast(this, message);
-            open();
         });
     }
 

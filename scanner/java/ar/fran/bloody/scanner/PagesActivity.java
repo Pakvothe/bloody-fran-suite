@@ -42,8 +42,11 @@ public final class PagesActivity extends BloodyActivity {
     private View waiting, working;
     private final LruCache<String, Bitmap> thumbs = new LruCache<>(40);
     private final Set<String> failed = new HashSet<>();
-    private boolean rendering, busy, visible;
+    private boolean rendering, busy, visible, covered;
     private String shown = "";
+    /** The last picture shown, to put back at once when the screen is laid out again. */
+    private Bitmap picture;
+    private String pictureName = "";
 
     @Override public void onCreate(Bundle saved) {
         super.onCreate(saved);
@@ -63,6 +66,8 @@ public final class PagesActivity extends BloodyActivity {
         String id = i.getStringExtra(CROP);
         if (id == null || draft.byId(id) == null) return;
         current = id;
+        // Nothing is made under the corners screen: they may change.
+        covered = true;
         startActivity(new Intent(this, CropActivity.class).putExtra(CropActivity.PAGE, id));
     }
 
@@ -73,7 +78,8 @@ public final class PagesActivity extends BloodyActivity {
 
     @Override protected void onResume() {
         super.onResume();
-        visible = true;
+        visible = !covered;
+        covered = false;
         failed.clear();
         refresh();
     }
@@ -184,6 +190,10 @@ public final class PagesActivity extends BloodyActivity {
             return;
         }
         String name = shown = f.getName();
+        if (name.equals(pictureName)) {
+            preview.setImageBitmap(picture);
+            return;
+        }
         int most = Math.min(1600, Math.max(getResources().getDisplayMetrics().widthPixels,
                 getResources().getDisplayMetrics().heightPixels));
         Jobs.run(() -> {
@@ -194,7 +204,10 @@ public final class PagesActivity extends BloodyActivity {
                 return;
             }
             Jobs.MAIN.post(() -> {
-                if (name.equals(shown)) preview.setImageBitmap(b);
+                if (!name.equals(shown)) return;
+                picture = b;
+                pictureName = name;
+                preview.setImageBitmap(b);
             });
         });
     }

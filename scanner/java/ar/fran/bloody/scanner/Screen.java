@@ -85,7 +85,7 @@ final class Screen {
                     LayoutParams p = (LayoutParams) getChildAt(i).getLayoutParams();
                     p.width = across ? 0 : -1;
                     p.weight = across ? 1 : 0;
-                    p.setMarginStart(across && i > 0 ? Ui.dp(c, 8) : 0);
+                    p.leftMargin = across && i > 0 ? Ui.dp(c, 8) : 0;
                     p.topMargin = !across && i > 0 ? Ui.dp(c, 8) : 0;
                 }
                 super.onMeasure(w, h);

@@ -83,6 +83,10 @@ final class CropView extends View {
             paint.setColor(0x55FFFFFF);
             c.drawCircle(x(i), y(i), Ui.dp(x, i == held ? 18 : 14), paint);
             paint.setStyle(Paint.Style.STROKE);
+            // A dark edge under the white ring: seen on paper too.
+            paint.setStrokeWidth(Ui.dp(x, 5));
+            paint.setColor(0x99000000);
+            c.drawCircle(x(i), y(i), Ui.dp(x, i == held ? 18 : 14), paint);
             paint.setStrokeWidth(Ui.dp(x, 3));
             paint.setColor(0xFFFFFFFF);
             c.drawCircle(x(i), y(i), Ui.dp(x, i == held ? 18 : 14), paint);
