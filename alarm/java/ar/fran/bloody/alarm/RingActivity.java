@@ -15,7 +15,8 @@ import ar.fran.bloody.Ui;
 public final class RingActivity extends BloodyActivity {
     private static RingActivity visible;
     private static boolean front;
-    private TextView title, labels, snooze;
+    private TextView title, labels, snooze, stop;
+    private Hold holdSnooze, holdStop;
 
     static boolean inFront() {
         return front;
@@ -87,14 +88,15 @@ public final class RingActivity extends BloodyActivity {
             if (RingService.active != null) RingService.active.snooze();
             finish();
         });
+        holdSnooze = new Hold(snooze, getColor(R.color.text) & 0xffffff | 0x33000000);
         snooze.setTextSize(22);
         snooze.setMinHeight(Ui.dp(this, wide ? 72 : 88));
         buttons.addView(snooze, new LinearLayout.LayoutParams(-1, -2));
-        TextView stop = Ui.primary(this, getString(R.string.stop), v -> {
+        stop = Ui.primary(this, getString(R.string.stop), v -> {
             if (RingService.active != null) RingService.active.stop();
             finish();
         });
-        stop.setTextSize(28);
+        holdStop = new Hold(stop, 0x40000000);
         stop.setMinHeight(Ui.dp(this, wide ? 96 : 120));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
         lp.topMargin = Ui.dp(this, 16);
@@ -102,6 +104,11 @@ public final class RingActivity extends BloodyActivity {
         root.addView(buttons, wide ? new LinearLayout.LayoutParams(0, -2, 1) : new LinearLayout.LayoutParams(
                 Math.min(Ui.dp(this, 480), getResources().getDisplayMetrics().widthPixels), -2));
         setScreen(root);
+    }
+
+    private void release() {
+        holdSnooze.release();
+        holdStop.release();
     }
 
     private void show() {
@@ -112,9 +119,13 @@ public final class RingActivity extends BloodyActivity {
         }
         title.setText(s.title());
         labels.setText(s.labels());
+        boolean hold = s.mustHold();
+        holdSnooze.on = holdStop.on = hold;
+        stop.setText(hold ? R.string.hold_to_stop : R.string.stop);
+        stop.setTextSize(hold ? 22 : 28);
         Ring last = s.rings.get(s.rings.size() - 1);
         snooze.setText(last.timer ? getString(R.string.plus_minute)
-                : getString(R.string.snooze_for, last.snooze));
+                : getString(hold ? R.string.hold_to_snooze : R.string.snooze_for, last.snooze));
     }
 
     @Override protected void onResume() {
@@ -125,6 +136,7 @@ public final class RingActivity extends BloodyActivity {
 
     @Override protected void onPause() {
         super.onPause();
+        release();
         front = false;
         // With the screen off, a loud notification would wake it again and again.
         if (!isFinishing() && RingService.active != null
@@ -146,18 +158,20 @@ public final class RingActivity extends BloodyActivity {
 
     @Override public void onConfigurationChanged(Configuration c) {
         super.onConfigurationChanged(c);
+        release();
         build();
         show();
     }
 
+    /** Nothing: half asleep, they would turn the alarm down. */
     @Override public boolean onKeyDown(int code, KeyEvent e) {
         if (code == KeyEvent.KEYCODE_VOLUME_UP || code == KeyEvent.KEYCODE_VOLUME_DOWN) {
-            if (e.getRepeatCount() == 0 && RingService.active != null) {
-                RingService.active.snooze();
-                finish();
-            }
             return true;
         }
         return super.onKeyDown(code, e);
+    }
+
+    @Override public boolean onKeyUp(int code, KeyEvent e) {
+        return code == KeyEvent.KEYCODE_VOLUME_UP || code == KeyEvent.KEYCODE_VOLUME_DOWN || super.onKeyUp(code, e);
     }
 }

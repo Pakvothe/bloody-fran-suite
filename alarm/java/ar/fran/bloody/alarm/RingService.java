@@ -3,8 +3,10 @@ package ar.fran.bloody.alarm;
 import android.app.Notification;
 import android.app.PendingIntent;
 import android.app.Service;
+import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.media.AudioAttributes;
 import android.media.AudioFocusRequest;
 import android.media.AudioFormat;
@@ -49,6 +51,22 @@ public final class RingService extends Service {
     private boolean sounding, vibrating, inCall;
     private long since;
     private float volume = -1;
+    /** The phone's alarm volume while ringing: it may go up, not down. */
+    private int loudness;
+
+    /** Android cancels vibrations when the screen goes off; the power button must not quiet an alarm. */
+    private final BroadcastReceiver screenOff = new BroadcastReceiver() {
+        @Override public void onReceive(Context c, Intent i) {
+            handler.removeCallbacks(vibrateAgain);
+            // The cancellation may come a moment after this broadcast.
+            if (vibrating) handler.postDelayed(vibrateAgain, 700);
+        }
+    };
+    private final Runnable vibrateAgain = () -> {
+        if (!vibrating) return;
+        vibrating = false;
+        startVibrating();
+    };
 
     static void ring(Context c, Ring ring) {
         try {
@@ -67,6 +85,7 @@ public final class RingService extends Service {
         lock = getSystemService(PowerManager.class).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "bloody:ringing");
         lock.setReferenceCounted(false);
         vibrator = getSystemService(Vibrator.class);
+        registerReceiver(screenOff, new IntentFilter(Intent.ACTION_SCREEN_OFF));
     }
 
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
@@ -101,7 +120,10 @@ public final class RingService extends Service {
         handler.postDelayed(silence, SILENCE_AFTER);
         if (!sounding && !Store.SILENT.equals(ring.tone)) startSound(ring.tone);
         if (ring.vibrate || Store.SILENT.equals(ring.tone)) startVibrating();
-        if (since == 0) since = SystemClock.elapsedRealtime();
+        if (since == 0) {
+            since = SystemClock.elapsedRealtime();
+            loudness = getSystemService(AudioManager.class).getStreamVolume(AudioManager.STREAM_ALARM);
+        }
         handler.removeCallbacks(tick);
         tick.run();
         RingActivity.refresh();
@@ -127,9 +149,12 @@ public final class RingService extends Service {
         Notes.channels(this);
         Notification.Builder b = Notes.builder(this, quiet ? Notes.SHOWN : Notes.RINGING, title(), MainActivity.ALARMS)
                 .setContentText(labels()).setContentIntent(screen).setFullScreenIntent(screen, true)
-                .setCategory(Notification.CATEGORY_ALARM).setOngoing(true)
-                .addAction(button(first.timer ? R.string.plus_minute : R.string.snooze, SNOOZE))
-                .addAction(button(R.string.stop, STOP));
+                .setCategory(Notification.CATEGORY_ALARM).setOngoing(true);
+        // Without buttons, a tap opens the screen, where they have to be held.
+        if (!mustHold()) {
+            b.addAction(button(first.timer ? R.string.plus_minute : R.string.snooze, SNOOZE))
+                    .addAction(button(R.string.stop, STOP));
+        }
         if (Build.VERSION.SDK_INT >= 31) b.setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE);
         return b.build();
     }
@@ -138,6 +163,11 @@ public final class RingService extends Service {
         PendingIntent p = PendingIntent.getService(this, 0, new Intent(this, RingService.class).setAction(action),
                 PendingIntent.FLAG_IMMUTABLE);
         return new Notification.Action.Builder((android.graphics.drawable.Icon) null, getString(label), p).build();
+    }
+
+    boolean mustHold() {
+        for (Ring r : rings) if (r.hold) return true;
+        return false;
     }
 
     String title() {
@@ -197,6 +227,7 @@ public final class RingService extends Service {
 
     @Override public void onDestroy() {
         if (!rings.isEmpty() || sounding || vibrating) end();
+        unregisterReceiver(screenOff);
         super.onDestroy();
     }
 
@@ -209,10 +240,26 @@ public final class RingService extends Service {
             inCall = mode == AudioManager.MODE_IN_CALL || mode == AudioManager.MODE_IN_COMMUNICATION;
             // During a call: quiet, and felt more than heard.
             if (inCall) startVibrating();
+            keepLoud();
             applyVolume();
             handler.postDelayed(this, SystemClock.elapsedRealtime() - since < RAMP ? 500 : 2000);
         }
     };
+
+    /** The volume keys reach the system when our screen is not in front: undo what they lower. */
+    private void keepLoud() {
+        AudioManager am = getSystemService(AudioManager.class);
+        int now = am.getStreamVolume(AudioManager.STREAM_ALARM);
+        if (now >= loudness) {
+            loudness = now;
+            return;
+        }
+        try {
+            am.setStreamVolume(AudioManager.STREAM_ALARM, loudness, 0);
+        } catch (SecurityException refused) {
+            Log.w("alarm", "cannot put the volume back", refused);
+        }
+    }
 
     private void applyVolume() {
         boolean gradual = !rings.isEmpty() && rings.get(rings.size() - 1).gradual;

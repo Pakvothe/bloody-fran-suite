@@ -72,4 +72,7 @@
     <string name="new_alarm">Alarma nueva</string>
     <string name="sound">Sonido</string>
     <string name="channel_shown">Alarma en pantalla</string>
+    <string name="hold_option">Mantener apretado 3 segundos para detener o posponer</string>
+    <string name="hold_to_stop">Mantené apretado para detener</string>
+    <string name="hold_to_snooze">Mantené apretado para posponer %1$d min</string>
 </resources>

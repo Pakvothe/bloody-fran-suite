@@ -72,4 +72,7 @@
     <string name="new_alarm">Novo alarme</string>
     <string name="sound">Som</string>
     <string name="channel_shown">Alarme na tela</string>
+    <string name="hold_option">Segurar 3 segundos para parar ou adiar</string>
+    <string name="hold_to_stop">Segure para parar</string>
+    <string name="hold_to_snooze">Segure para soneca de %1$d min</string>
 </resources>

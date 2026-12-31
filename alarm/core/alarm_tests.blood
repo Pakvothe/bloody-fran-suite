@@ -136,7 +136,7 @@ test "city search ignores accents and ranks the start first" {
 }
 
 test "loading keeps good lines and drops damaged ones" {
-    let alarm: str = "A\t1\t420\t31\t1\t0\t1\t0\t10\t123\t0\t\tWork"
+    let alarm: str = "A\t1\t420\t31\t1\t0\t1\t0\t10\t123\t0\t0\t\tWork"
     let timer: str = "T\t2\t60000\t60000\t0\t0\t0\t0\tEggs"
     let watch: str = "S\t0\t500\t0\t0\t0\t100 300"
     let city: str = "C\tEurope/Madrid"
@@ -144,7 +144,9 @@ test "loading keeps good lines and drops damaged ones" {
     assert run(1, all) == "0\n$all"
     assert run(1, "$all\ngarbage\nA\t1\t420\nA\tx\t420\t31\t1\t0\t1\t0\t10\t1\t0\t\t\nS\t0\t500\t0\t0\t0\tq") == "4\n$all"
     assert run(1, "") == "0"
-    assert run(1, "A\t1\t9999\t999\t7\t0\t1\t0\t0\t-5\t0\t\t") == "0\nA\t1\t1439\t127\t1\t0\t1\t0\t1\t0\t0\t\t"
+    assert run(1, "A\t1\t9999\t999\t7\t0\t1\t0\t0\t-5\t0\t\t") == "0\nA\t1\t1439\t127\t1\t0\t1\t0\t1\t0\t0\t1\t\t"
+    // An alarm saved by an older version keeps everything and gains `hold`.
+    assert run(1, "A\t1\t420\t31\t1\t0\t1\t0\t10\t123\t0\tsilent\tWork") == "0\nA\t1\t420\t31\t1\t0\t1\t0\t10\t123\t0\t1\tsilent\tWork"
     let long: str = "C\t"
     for _ in 0..3000 { long.push("é") }
     assert run(1, long).len() <= 1004

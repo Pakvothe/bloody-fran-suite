@@ -241,7 +241,8 @@ pub fn search(query: str, names: Vec<str>) -> str {
 }
 
 // Saved state. Tab-separated lines:
-//   A id minute mask enabled skip_day vibrate gradual snooze at snooze_at ringtone label
+//   A id minute mask enabled skip_day vibrate gradual snooze at snooze_at hold ringtone label
+//     (files from before 0.1.5 have no `hold`: it is added, switched on)
 //   T id total left end_elapsed end_wall boot running label
 //   S running acc start_elapsed start_wall boot laps(space separated)
 //   C time_zone
@@ -260,17 +261,28 @@ priv fn text_field(mut out: str, text: str) {
     else { out.push(text[0..text.floor_char_boundary(MAX_TEXT)].clone()) }
 }
 
+/// The fields of an alarm saved before `hold` existed, with it switched on.
+priv fn with_hold(old: Vec<str>) -> Vec<str> {
+    let f: Vec<str> = []
+    for i in 0..old.len() {
+        if i == 11 { f.push("1") }
+        f.push(old[i].clone())
+    }
+    f
+}
+
 /// One line with its values checked, or nothing when it cannot be trusted.
 priv fn checked(line: str) -> Option<str> {
     let f: Vec<str> = line.split("\t")
     let kind: str = f[0].clone()
+    if kind == "A" && f.len() == 13 { f = with_hold(f) }
     let out: str = kind.clone()
     let lows: Vec<i64> = []
     let highs: Vec<i64> = []
     let texts: u64 = 0
     if kind == "A" {
-        lows = [1, 0, 0, 0, 0, 0, 0, 1, 0, 0]
-        highs = [1000000, 1439, 127, 1, 1000000, 1, 1, 60, LIMIT, LIMIT]
+        lows = [1, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0]
+        highs = [1000000, 1439, 127, 1, 1000000, 1, 1, 60, LIMIT, LIMIT, 1]
         texts = 2
     } else if kind == "T" {
         lows = [1, 1000, 0, 0, 0, 0, 0]

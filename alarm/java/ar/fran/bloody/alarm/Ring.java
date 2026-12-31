@@ -8,7 +8,7 @@ final class Ring {
     final boolean timer;
     final int id, snooze;
     final String label, tone;
-    final boolean vibrate, gradual;
+    final boolean vibrate, gradual, hold;
 
     Ring(Store.Alarm a) {
         timer = false;
@@ -18,6 +18,7 @@ final class Ring {
         tone = a.ringtone;
         vibrate = a.vibrate;
         gradual = a.gradual;
+        hold = a.hold;
     }
 
     Ring(Context c, Store.Timer t) {
@@ -28,6 +29,7 @@ final class Ring {
         tone = "";
         vibrate = true;
         gradual = false;
+        hold = false;
     }
 
     Ring(Intent i) {
@@ -39,10 +41,12 @@ final class Ring {
         tone = t == null ? "" : t;
         vibrate = i.getBooleanExtra("vibrate", true);
         gradual = i.getBooleanExtra("gradual", false);
+        hold = i.getBooleanExtra("hold", false);
     }
 
     Intent put(Intent i) {
         return i.putExtra("timer", timer).putExtra("id", id).putExtra("snooze", snooze).putExtra("label", label)
-                .putExtra("tone", tone).putExtra("vibrate", vibrate).putExtra("gradual", gradual);
+                .putExtra("tone", tone).putExtra("vibrate", vibrate).putExtra("gradual", gradual)
+                .putExtra("hold", hold);
     }
 }

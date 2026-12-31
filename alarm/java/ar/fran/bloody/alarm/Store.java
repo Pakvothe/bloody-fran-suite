@@ -22,6 +22,8 @@ final class Store {
         int id;
         int minute = 420, mask;
         boolean enabled = true, vibrate = true, gradual = true;
+        /** Stop and Snooze only answer to a long press, so that nobody does it asleep. */
+        boolean hold = true;
         int snooze = 10;
         /** Epoch day whose ring is passed over, or 0. */
         long skip;
@@ -165,14 +167,16 @@ final class Store {
         a.snooze = (int) n(f[8]);
         a.at = n(f[9]);
         a.snoozeAt = n(f[10]);
-        a.ringtone = f[11];
-        a.label = f[12];
+        a.hold = n(f[11]) == 1;
+        a.ringtone = f[12];
+        a.label = f[13];
         return a;
     }
 
     static String line(Alarm a) {
         return "A\t" + a.id + '\t' + a.minute + '\t' + a.mask + '\t' + bit(a.enabled) + '\t' + a.skip + '\t' + bit(a.vibrate)
-                + '\t' + bit(a.gradual) + '\t' + a.snooze + '\t' + a.at + '\t' + a.snoozeAt + '\t' + clean(a.ringtone)
+                + '\t' + bit(a.gradual) + '\t' + a.snooze + '\t' + a.at + '\t' + a.snoozeAt + '\t' + bit(a.hold)
+                + '\t' + clean(a.ringtone)
                 + '\t' + clean(a.label);
     }
 

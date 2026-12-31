@@ -98,6 +98,7 @@ final class Editor extends Screen {
         showSnooze();
         option(card, R.string.vibrate, draft.vibrate, on -> draft.vibrate = on);
         option(card, R.string.gradual, draft.gradual, on -> draft.gradual = on);
+        option(card, R.string.hold_option, draft.hold, on -> draft.hold = on);
         LinearLayout.LayoutParams c = new LinearLayout.LayoutParams(-1, -2);
         c.topMargin = dp(12);
         form.addView(card, c);

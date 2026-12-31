@@ -72,4 +72,7 @@
     <string name="new_alarm">New alarm</string>
     <string name="sound">Sound</string>
     <string name="channel_shown">Alarm on screen</string>
+    <string name="hold_option">Hold 3 seconds to stop or snooze</string>
+    <string name="hold_to_stop">Hold to stop</string>
+    <string name="hold_to_snooze">Hold to snooze %1$d min</string>
 </resources>

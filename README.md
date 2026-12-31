@@ -23,7 +23,7 @@ Free, open source, for Android 10 or newer.
 | <img src="docs/icons/calendar.svg" width="40" alt=""> | **[Calendar](calendar/)** | Agenda, day, week and month over the calendars already on your phone, Google included | [0.1.3](https://github.com/Pakvothe/bloody-fran-suite/releases/tag/calendar-v0.1.3) |
 | <img src="docs/icons/gallery.svg" width="40" alt=""> | **[Gallery](gallery/)** | Photos and videos by date and album, with crop and rotate | [0.1.3](https://github.com/Pakvothe/bloody-fran-suite/releases/tag/gallery-v0.1.3) |
 | <img src="docs/icons/notes.svg" width="40" alt=""> | **[Notes](notes/)** | Notes, checklists and reminders | [0.1.4](https://github.com/Pakvothe/bloody-fran-suite/releases/tag/notes-v0.1.4) |
-| <img src="docs/icons/alarm.svg" width="40" alt=""> | **[Alarm](alarm/)** | Alarms, timers, stopwatch and world clock | [0.1.4](https://github.com/Pakvothe/bloody-fran-suite/releases/tag/alarm-v0.1.4) |
+| <img src="docs/icons/alarm.svg" width="40" alt=""> | **[Alarm](alarm/)** | Alarms you cannot turn off asleep, timers, stopwatch and world clock | [0.1.5](https://github.com/Pakvothe/bloody-fran-suite/releases/tag/alarm-v0.1.5) |
 | <img src="docs/icons/weather.svg" width="40" alt=""> | **[Weather](weather/)** | How it is now, whether it will rain and the wind, for the places you choose | [0.2.0](https://github.com/Pakvothe/bloody-fran-suite/releases/tag/weather-v0.2.0) |
 | <img src="docs/icons/files.svg" width="40" alt=""> | **[Files](files/)** | File manager with ZIP, trash, duplicates and what takes space | [0.1.3](https://github.com/Pakvothe/bloody-fran-suite/releases/tag/files-v0.1.3) |
 | <img src="docs/icons/music.svg" width="40" alt=""> | **[Music](music/)** | The music and audiobooks already on your phone | [0.1.0](https://github.com/Pakvothe/bloody-fran-suite/releases/tag/music-v0.1.0) |
@@ -56,7 +56,7 @@ Median of five cold starts on two real phones, and the memory each app uses for 
 | Music | 593 ms, with 1,500 songs | 24 MB | 115 ms | 12 MB | 456 / 691 KB |
 | Scanner | 601 ms | 15 MB | 110 ms | 10 MB | 575 / 971 KB |
 | Messages | 618 ms | 14 MB | 127 ms | 14 MB | 467 / 735 KB |
-| Alarm | 640 ms | 17 MB | 120 ms | 15 MB | 362 / 490 KB |
+| Alarm | 640 ms | 17 MB | 120 ms | 15 MB | 378 / 510 KB |
 | Calculator | 644 ms | 21 MB | 116 ms | 14 MB | 339 / 575 KB |
 | Recorder | 644 ms | 18 MB | 112 ms | 12 MB | 370 / 494 KB |
 | Notes | 691 ms | 16 MB | 141 ms | 14 MB | 375 / 539 KB |
