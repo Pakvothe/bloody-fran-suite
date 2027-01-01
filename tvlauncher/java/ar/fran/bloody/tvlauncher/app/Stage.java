@@ -872,6 +872,9 @@ public final class Stage extends View implements SlowTicker.Listener, ClockTicke
     private void release() {
         for (Layer l : layers) l.release();
         allApps.onHidden();
+        // Made again the next time they open.
+        settings = null;
+        text = null;
         pictures.dropIcons();
         pictures.rest();
     }

@@ -2,7 +2,7 @@
 
 **A home screen for televisions that is a clock and your apps.** No rows of recommendations, no ads, no accounts, no internet permission.
 
-Android TV 10 or newer · 410 / 310 KB (64 / 32-bit) · not published yet · [the whole suite](../README.md)
+Android TV 10 or newer · 216 / 132 KB (64 / 32-bit) · not published yet · [the whole suite](../README.md)
 
 ## What it does
 
@@ -19,27 +19,29 @@ It does not take the Home key until you choose "Default home" in its settings. S
 
 ## Measured
 
-On an Admiral SW4H (Android TV 10, 32-bit, 1.7 GB of memory), with five favorites. Fran Launcher 0.1 is the one this comes from.
+On an Admiral SW4H (Android TV 10, 32-bit, 1.7 GB of memory), with the same five favorites. Fran Launcher 0.1 is the one this comes from.
 
 | | Stock launcher | Fran Launcher 0.1 | Bloody |
 |---|---|---|---|
-| App size | 12.7 MB | 144 KB | 310 KB |
-| Cold start | 625 to 712 ms | 238 ms | 297 ms |
-| of which its own code, to the first frame | | 127 ms | 118 ms |
+| App size | 12.7 MB | 144 KB | **132 KB** |
+| Cold start | 625 to 712 ms | 298 ms | **285 ms** |
+| of which its own code, to the first frame | | 115 ms | **101 ms** |
 | Slow frames moving around | 5.9% | 0% | 0% |
-| 99% of frames under | 28 to 30 ms | 9 ms | 9 ms |
-| Memory on screen (PSS) | 114 to 123 MB | 36.5 MB | 32.0 MB |
-| of which its own (Java, native, code) | 54 to 62 MB | 11.4 MB | 8.9 MB |
-| Memory behind another app (PSS) | | 40.6 MB | 28.2 MB |
+| A frame, median | 6 ms | 6.2 ms | **4.9 ms** |
+| A frame, 99% are under | 28 to 30 ms | 10.2 ms | **8.1 ms** |
+| Memory on screen (PSS) | 114 to 123 MB | 32.3 MB | **28.8 MB** |
+| Memory behind a video app, just opened | | 29.5 MB | **25.0 MB** |
+| Memory behind a video app, after using every panel | | 42.7 MB | **32.3 MB** |
 
 How to read it:
 
-- The stock launcher was measured on 18 October 2026, with 10 starts and a minute idle, twice. The other two on 1 January 2027, with 5 starts and 30 seconds idle, once. Same script and same keys.
-- Cold start is what Android reports. The 59 ms between Bloody and Fran Launcher are not a clear difference: Fran Launcher was the home app, whose process Android starts again by itself (two of its five starts were discarded for that). Started alternately and both from nothing, their first frames came at 116 to 121 and 115 to 125 ms.
-- The memory behind another app was measured with a video app in front and "now playing" allowed in both. Fran Launcher stays connected to the system for it, so Android never asks it for memory; Bloody disconnects. Bloody still had the moving orbs then.
+- The stock launcher was measured on 18 October 2026 and is switched off on that television since then, so its column comes from another day and another script: read it as an order of size. The other two are from 1 January 2027, one after the other, with the same steps.
+- Cold start: median of 10 each, alternated, each one opened over the other. Android's own total, which includes creating the process.
+- Frames: about 740 and 930 of them, moving the focus along the row. The stock launcher's come from Android's summary, in whole milliseconds.
+- Memory changes with use; one reading of each after the same keys. "Now playing" was allowed in both.
 
 ## How it is made
 
-The logic is in Blood (`core/`): where the focus goes with each key, the A to Z order, the color behind apps without a banner, and the lossless packing of the pictures. Java draws and talks to Android. The focus was checked against the Java of Fran Launcher with 60,000 random steps: every answer and every state were the same. If the core cannot load, a small Java fallback still opens apps and settings.
+The logic is in Blood (`core/`): where the focus goes with each key, the A to Z order, the color behind apps without a banner, and the lossless packing of the icons. Java draws and talks to Android. The focus was checked against the Java of Fran Launcher with 60,000 random steps: every answer and every state were the same. If the core cannot load, a small Java fallback still opens apps and settings.
 
 The font is [Outfit](https://github.com/Outfitio/Outfit-Fonts), under the SIL Open Font License.
