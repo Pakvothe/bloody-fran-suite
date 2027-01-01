@@ -11,7 +11,7 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * The pictures on screen, unpacked from the cache the first time each is drawn and kept as one copy, on the GPU:
+ * The pictures on screen, unpacked from the cache the first time each is drawn:
  * the banners of the favorites always, the icons of the list only while the launcher is in front. Main thread.
  */
 public final class Pictures {
@@ -94,18 +94,13 @@ public final class Pictures {
         }
         if (!Core.unpack(packed, pixels)) return null;
         cell.copyPixelsFromBuffer(ByteBuffer.wrap(pixels));
-        Bitmap from = cell;
-        if (opaque) {
-            // Half the memory; a banner has nothing to see through.
-            from = Bitmap.createBitmap(w, h, Bitmap.Config.RGB_565);
-            new Canvas(from).drawBitmap(cell, 0, 0, null);
-        }
-        Bitmap hard = from.copy(Bitmap.Config.HARDWARE, false);
-        if (hard != null) {
-            if (opaque) from.recycle();
-            return hard;
-        }
-        return opaque ? from : cell.copy(Bitmap.Config.ARGB_8888, false);
+        // Not HARDWARE bitmaps, as in the phone's launcher: on a television's GPU each copy took 7 to 40 ms, and the six
+        // of a start 90 ms, to save less than half a megabyte.
+        if (!opaque) return cell.copy(Bitmap.Config.ARGB_8888, false);
+        // Half the memory; a banner has nothing to see through.
+        Bitmap b = Bitmap.createBitmap(w, h, Bitmap.Config.RGB_565);
+        new Canvas(b).drawBitmap(cell, 0, 0, null);
+        return b;
     }
 
     /** Draws pictures of the system and packs them. It belongs to the disk thread. */
