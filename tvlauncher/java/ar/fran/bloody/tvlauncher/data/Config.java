@@ -8,13 +8,15 @@ public final class Config {
     public static final int THEME_AUTO = 0, THEME_DARK = 1, THEME_LIGHT = 2;
     public static final int SECONDS_NUMBER = 0, SECONDS_LINE = 1, SECONDS_OFF = 2;
     public static final int HOUR_SYSTEM = 0, HOUR_24 = 1, HOUR_12 = 2;
+    /** One red glow, as in the rest of the family; the colors of the hour with two orbs that move; the same, still. */
+    public static final int BG_BLOODY = 0, BG_ORBS = 1, BG_STILL = 2, BACKGROUNDS = 3;
     public static final int[] AMBIENT_SECONDS = {8, 15, 30, 60};
     public static final int LANG_SYSTEM = 0, LANG_ES = 1, LANG_EN = 2, LANG_PT = 3;
     public static final String[] LANG_TAGS = {"", "es", "en", "pt"};
 
     public int theme = THEME_AUTO;
     public int seconds = SECONDS_NUMBER;
-    public boolean animatedBackground = true;
+    public int background = BG_BLOODY;
     /** Index into AMBIENT_SECONDS. */
     public int ambient = 0;
     public int hourFormat = HOUR_SYSTEM;
@@ -32,7 +34,7 @@ public final class Config {
         Config c = new Config();
         c.theme = theme;
         c.seconds = seconds;
-        c.animatedBackground = animatedBackground;
+        c.background = background;
         c.ambient = ambient;
         c.hourFormat = hourFormat;
         c.oledProtection = oledProtection;

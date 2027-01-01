@@ -8,7 +8,7 @@ import ar.fran.bloody.tvlauncher.data.Config;
 
 /** Settings: 68 px rows (11 rows of 92 do not fit in the panel); OK cycles the value. */
 public final class SettingsPanel extends RowsPanel {
-    public static final int THEME = 0, SECONDS = 1, ANIM = 2, AMBIENT = 3, HOUR = 4, LANGUAGE = 5, OLED = 6,
+    public static final int THEME = 0, SECONDS = 1, BACKGROUND = 2, AMBIENT = 3, HOUR = 4, LANGUAGE = 5, OLED = 6,
         NOW_PLAYING = 7, TV = 8, HOME = 9, LICENSES = 10;
     /** Languages are shown under their own names, in any language. */
     private static final String[] LANG_NAMES = {null, "Español", "English", "Português"};
@@ -20,7 +20,7 @@ public final class SettingsPanel extends RowsPanel {
         super(c, a, c.getString(R.string.settings), 68);
         this.c = c;
         setFooter(c.getString(R.string.credit) + "\n" + c.getString(R.string.footer, version));
-        int[] titles = {R.string.set_theme, R.string.set_seconds, R.string.set_anim, R.string.set_ambient,
+        int[] titles = {R.string.set_theme, R.string.set_seconds, R.string.set_background, R.string.set_ambient,
             R.string.set_hour, R.string.set_language, R.string.set_oled, R.string.set_now_playing, R.string.set_tv, R.string.set_home,
             R.string.set_licenses};
         for (int t : titles) rows.add(new Row(c.getString(t)));
@@ -33,7 +33,7 @@ public final class SettingsPanel extends RowsPanel {
     public void bind(Config cfg) {
         rows.get(THEME).value = s(new int[] {R.string.theme_auto, R.string.theme_dark, R.string.theme_light}[cfg.theme]);
         rows.get(SECONDS).value = s(new int[] {R.string.seconds_number, R.string.seconds_line, R.string.off}[cfg.seconds]);
-        rows.get(ANIM).value = yes(cfg.animatedBackground);
+        rows.get(BACKGROUND).value = s(new int[] {R.string.bg_bloody, R.string.bg_orbs, R.string.bg_still}[cfg.background]);
         rows.get(AMBIENT).value = c.getString(R.string.ambient_after, cfg.ambientSeconds());
         rows.get(HOUR).value = s(new int[] {R.string.hour_system, R.string.hour_24, R.string.hour_12}[cfg.hourFormat]);
         rows.get(LANGUAGE).value = cfg.language == Config.LANG_SYSTEM ? s(R.string.lang_system) : LANG_NAMES[cfg.language];

@@ -189,7 +189,6 @@ public final class Stage extends View implements SlowTicker.Listener, ClockTicke
     private final Calendar calendar = Calendar.getInstance();
     private Theme theme;
     private int themeMode = Theme.MODE_AUTO;
-    private boolean animatedBackground = true;
     private boolean started;
 
     public Stage(Context context, long createdAt, int w, int h, int density) {
@@ -205,7 +204,6 @@ public final class Stage extends View implements SlowTicker.Listener, ClockTicke
         pictures.set(cache);
         repo = new AppRepository(context, this);
         themeMode = config.theme;
-        animatedBackground = config.animatedBackground;
         clock = new ClockLayer(context);
         pill = new NowPlayingPill(context, animator);
         pill.setScale(h / 1080f);
@@ -225,7 +223,7 @@ public final class Stage extends View implements SlowTicker.Listener, ClockTicke
         inputsRepo = new InputsRepository(context);
         inputs = new InputsPanel(context, animator, inputsRepo);
         layers = new Layer[] {sky, clock, shelf, panel, menu, dim};
-        theme = Theme.of(themeMode, currentPhase());
+        theme = Theme.of(themeMode, currentPhase(), bloody());
         sky.setTheme(theme, false);
         clock.setTheme(theme);
         pill.setTheme(theme);
@@ -482,9 +480,10 @@ public final class Stage extends View implements SlowTicker.Listener, ClockTicke
                 config.seconds = (config.seconds + 1) % 3;
                 setSecondsMode(config.seconds);
                 break;
-            case SettingsPanel.ANIM:
-                config.animatedBackground = !config.animatedBackground;
-                setAnimatedBackground(config.animatedBackground);
+            case SettingsPanel.BACKGROUND:
+                config.background = (config.background + 1) % Config.BACKGROUNDS;
+                refreshTheme(false);
+                updateSlowTicker();
                 break;
             case SettingsPanel.AMBIENT:
                 config.ambient = (config.ambient + 1) % Config.AMBIENT_SECONDS.length;
@@ -874,24 +873,22 @@ public final class Stage extends View implements SlowTicker.Listener, ClockTicke
         pictures.rest();
     }
 
-    void setAnimatedBackground(boolean on) {
-        animatedBackground = on;
-        sky.setOrbsVisible(on);
-        updateSlowTicker();
+    private boolean bloody() {
+        return config.background == Config.BG_BLOODY;
     }
 
     private void updateSlowTicker() {
         // With a panel open, it covers most of the screen: the orbs pause.
         // In ambient mode (nobody looking closely) the sky stays static: idle we spend no more than stock.
-        if (started && animatedBackground && !panel.isOpen() && focus.state() != FocusModel.AMBIENT) slow.start();
+        if (started && config.background == Config.BG_ORBS && !panel.isOpen() && focus.state() != FocusModel.AMBIENT) slow.start();
         else slow.stop();
     }
 
     /** Re-records only if the phase or mode changed. */
     void refreshTheme(boolean animate) {
         int phase = currentPhase();
-        if (theme.sameAs(themeMode, phase)) return;
-        theme = Theme.of(themeMode, phase);
+        if (theme.sameAs(themeMode, phase, bloody())) return;
+        theme = Theme.of(themeMode, phase, bloody());
         sky.setTheme(theme, animate);
         clock.setTheme(theme);
         pill.setTheme(theme);

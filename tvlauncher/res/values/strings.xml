@@ -19,7 +19,10 @@
     <string name="seconds_number">Number</string>
     <string name="seconds_line">Line</string>
     <string name="off">Off</string>
-    <string name="set_anim">Animated background</string>
+    <string name="set_background">Background</string>
+    <string name="bg_bloody">Bloody</string>
+    <string name="bg_orbs">Orbs</string>
+    <string name="bg_still">Still orbs</string>
     <string name="yes">Yes</string>
     <string name="no">No</string>
     <string name="set_ambient">Ambient mode</string>
@@ -43,5 +46,5 @@
     <string name="a11y_now_playing">Now playing: %1$s. Play or pause</string>
     <string name="set_language">Language</string>
     <string name="lang_system">System</string>
-    <string name="credit">Bloody Fran Launcher · made by Pakvothe · github.com/Pakvothe/bloody-fran-suite</string>
+    <string name="credit">Made by Pakvothe · github.com/Pakvothe/bloody-fran-suite</string>
 </resources>

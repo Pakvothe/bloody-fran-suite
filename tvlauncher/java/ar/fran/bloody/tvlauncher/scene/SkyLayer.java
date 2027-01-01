@@ -52,6 +52,17 @@ public final class SkyLayer extends Layer {
         texA = orbTexture(texA, t.orbA, t.light);
         texB = orbTexture(texB, t.orbB, t.light);
         recordOrbs();
+        // Bloody has a single glow in the corner, as strong as the one of the phone's launcher.
+        orbA.setAlpha(t.bloody ? 0f : 1f);
+        orbB.setAlpha(!t.bloody ? 1f : t.light ? 0.3f : 0.8f);
+        orbB.setScaleX(t.bloody ? 1.5f : 1f);
+        orbB.setScaleY(t.bloody ? 1.5f : 1f);
+        if (t.bloody) {
+            orbB.setTranslationX(w * 0.95f - orbPx / 2);
+            orbB.setTranslationY(h * 0.92f - orbPx / 2);
+        } else {
+            place();
+        }
         if (old == null || !animate) {
             recordGradient(base, t);
             fade.setAlpha(0f);
@@ -98,16 +109,17 @@ public final class SkyLayer extends Layer {
         if (now != 0 && Math.abs(ax - drawnAx) < minStep && Math.abs(ay - drawnAy) < minStep
             && Math.abs(bx - drawnBx) < minStep && Math.abs(by - drawnBy) < minStep) return false;
         drawnAx = ax; drawnAy = ay; drawnBx = bx; drawnBy = by;
+        place();
+        return true;
+    }
+
+    private void place() {
+        if (theme != null && theme.bloody) return;
+        float ax = drawnAx, ay = drawnAy, bx = drawnBx, by = drawnBy;
         orbA.setTranslationX(bxA + ax);
         orbA.setTranslationY(byA + ay);
         orbB.setTranslationX(bxB + bx);
         orbB.setTranslationY(byB + by);
-        return true;
-    }
-
-    public void setOrbsVisible(boolean visible) {
-        orbA.setAlpha(visible ? 1f : 0f);
-        orbB.setAlpha(visible ? 1f : 0f);
     }
 
     @Override

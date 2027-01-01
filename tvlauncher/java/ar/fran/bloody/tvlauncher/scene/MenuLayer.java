@@ -39,7 +39,7 @@ public final class MenuLayer extends Layer {
 
     public void setTheme(Theme t) {
         theme = t;
-        bg.setColor(t.light ? 0xFFF4F5F8 : 0xFF1E2133);
+        bg.setColor(t.menu);
         hl.setColor(t.roundBg);
         title.setColor(t.textSecondary);
         option.setColor(t.text);
