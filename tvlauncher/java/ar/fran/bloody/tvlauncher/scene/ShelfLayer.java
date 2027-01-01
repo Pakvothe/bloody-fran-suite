@@ -162,6 +162,8 @@ public final class ShelfLayer extends Layer {
         labelPaint.setTextSize(26 * s);
         shadowRest = new Shadow(RADIUS * s, 22 * s);
         shadowFocus = new Shadow(RADIUS * s, 34 * s);
+        shadowRest.fix(Math.round(TW * s), Math.round(TH * s));
+        shadowFocus.fix(Math.round(TW * s), Math.round(TH * s));
         if (theme != null) {
             shadowRest.setColor(theme.shadowRest);
             shadowFocus.setColor(theme.shadowFocus);

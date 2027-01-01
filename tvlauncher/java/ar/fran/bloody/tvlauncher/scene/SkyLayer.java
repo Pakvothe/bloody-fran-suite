@@ -52,18 +52,10 @@ public final class SkyLayer extends Layer {
         Theme old = theme;
         theme = t;
         if (w == 0) return;
-        if (!t.bloody) texA = orbTexture(texA, t.orbA, t.light);
-        texB = orbTexture(texB, t.orbB, t.light);
-        recordOrbs();
-        // Bloody has a single glow in the corner, as strong as the one of the phone's launcher.
-        orbA.setAlpha(t.bloody ? 0f : 1f);
-        orbB.setAlpha(!t.bloody ? 1f : t.light ? 0.3f : 0.8f);
-        orbB.setScaleX(t.bloody ? 1.5f : 1f);
-        orbB.setScaleY(t.bloody ? 1.5f : 1f);
-        if (t.bloody) {
-            orbB.setTranslationX(w * 0.95f - orbPx / 2);
-            orbB.setTranslationY(h * 0.92f - orbPx / 2);
-        } else {
+        if (!t.bloody) {
+            texA = orbTexture(texA, t.orbA, t.light);
+            texB = orbTexture(texB, t.orbB, t.light);
+            recordOrbs();
             place();
         }
         fading = old != null && animate;
@@ -132,19 +124,40 @@ public final class SkyLayer extends Layer {
         c.drawRenderNode(base);
         // A transparent layer the size of the screen still costs: only what shows.
         if (fading) c.drawRenderNode(fade);
-        if (theme == null || !theme.bloody) c.drawRenderNode(orbA);
+        if (theme == null || theme.bloody) return;
+        c.drawRenderNode(orbA);
         c.drawRenderNode(orbB);
     }
 
+    /** Bloody: the background and its single glow in the corner, as one small opaque picture. Nothing to blend. */
+    private static Bitmap glow(Theme t) {
+        int gw = 320, gh = 180;
+        Bitmap b = Bitmap.createBitmap(gw, gh, Bitmap.Config.ARGB_8888);
+        b.eraseColor(t.skyTop);
+        b.setHasAlpha(false);
+        // As strong as the one of the phone's launcher.
+        int a = Math.round(t.light ? 0x99 * 0.3f : 0x80 * 0.8f), rgb = t.orbB & 0xFFFFFF;
+        Paint p = new Paint(Paint.DITHER_FLAG);
+        p.setShader(new RadialGradient(gw * 0.95f, gh * 0.92f, gh * 900 / 1080f, new int[] {a << 24 | rgb, a / 3 << 24 | rgb, rgb},
+            new float[] {0f, 0.45f, 1f}, Shader.TileMode.CLAMP));
+        new Canvas(b).drawPaint(p);
+        return b;
+    }
+
     private void recordGradient(RenderNode n, Theme t) {
+        if (t.bloody) {
+            Bitmap b = glow(t);
+            record(n, w, h, c -> c.drawBitmap(b, null, new Rect(0, 0, w, h), orbPaint));
+            return;
+        }
         gradient.setShader(new LinearGradient(0, 0, 0, h, t.skyTop, t.skyBottom, Shader.TileMode.CLAMP));
         record(n, w, h, c -> {
-            if (t.skyTop == t.skyBottom) c.drawColor(t.skyTop); else c.drawPaint(gradient);
+            c.drawPaint(gradient);
         });
     }
 
     private void recordOrbs() {
-        if (texA != null) record(orbA, orbDst.right, orbDst.bottom, c -> c.drawBitmap(texA, null, orbDst, orbPaint));
+        record(orbA, orbDst.right, orbDst.bottom, c -> c.drawBitmap(texA, null, orbDst, orbPaint));
         record(orbB, orbDst.right, orbDst.bottom, c -> c.drawBitmap(texB, null, orbDst, orbPaint));
     }
 

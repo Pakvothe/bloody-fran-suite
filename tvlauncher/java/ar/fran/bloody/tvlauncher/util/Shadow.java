@@ -57,6 +57,19 @@ public final class Shadow {
         return bitmap;
     }
 
+    private Bitmap whole;
+    private int wholeW, wholeH;
+
+    /** For many rectangles of one size: the nine pieces put together once, so that each shadow is one draw. */
+    public void fix(int w, int h) {
+        whole = null;
+        Bitmap b = Bitmap.createBitmap(w + 2 * blur, h + 2 * blur, Bitmap.Config.ALPHA_8);
+        draw(new Canvas(b), blur, blur, blur + w, blur + h, 0, new Paint());
+        whole = b;
+        wholeW = w;
+        wholeH = h;
+    }
+
     public void setColor(int argb) {
         paint.setColorFilter(new PorterDuffColorFilter(argb | 0xFF000000, PorterDuff.Mode.SRC_IN));
         paint.setAlpha(argb >>> 24);
@@ -69,6 +82,10 @@ public final class Shadow {
 
     private void draw(Canvas c, float l, float t, float r, float b, float dy, Paint paint) {
         int L = Math.round(l) - blur, T = Math.round(t + dy) - blur, R = Math.round(r) + blur, B = Math.round(b + dy) + blur;
+        if (whole != null && R - L == wholeW + 2 * blur && B - T == wholeH + 2 * blur) {
+            c.drawBitmap(whole, L, T, paint);
+            return;
+        }
         int n = bitmap.getWidth(), k = corner;
         int[] xs = {0, k, n - k, n}, ys = {0, k, n - k, n};
         int[] dx = {L, L + k, R - k, R}, dyv = {T, T + k, B - k, B};
