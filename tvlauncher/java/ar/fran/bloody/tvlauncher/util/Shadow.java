@@ -24,27 +24,38 @@ public final class Shadow {
     public Shadow(float radius, float blur) {
         this.blur = Math.round(blur);
         corner = Math.round(blur + radius);
-        bitmap = take(radius, blur);
+        bitmap = blurred(radius, blur);
     }
 
-    /** Those of the cards, blurred ahead of the first frame. Each is taken once. */
-    private static final java.util.HashMap<Float, Bitmap> READY = new java.util.HashMap<>();
+    /** Those of the cards, made ahead of the first frame. Each is taken once. */
+    private static final java.util.HashMap<String, Shadow> READY = new java.util.HashMap<>();
 
     static void preload(float s) {
-        for (float blur : new float[] {22 * s, 34 * s}) {
-            Bitmap b = blurred(14 * s, blur);
+        for (int blur : new int[] {22, 34}) {
+            int w = Math.round(232 * s), h = Math.round(130 * s);
+            Shadow made = new Shadow(14 * s, blur * s);
+            made.fix(w, h);
             synchronized (READY) {
-                READY.put(14 * s + 1000 * blur, b);
+                READY.put(key(14 * s, blur * s, w, h), made);
             }
         }
     }
 
-    private static Bitmap take(float radius, float blur) {
-        Bitmap b;
+    private static String key(float radius, float blur, int w, int h) {
+        return radius + " " + blur + " " + w + " " + h;
+    }
+
+    /** A shadow for many rectangles of this size. */
+    public static Shadow of(float radius, float blur, int w, int h) {
+        Shadow made;
         synchronized (READY) {
-            b = READY.remove(radius + 1000 * blur);
+            made = READY.remove(key(radius, blur, w, h));
         }
-        return b != null ? b : blurred(radius, blur);
+        if (made == null) {
+            made = new Shadow(radius, blur);
+            made.fix(w, h);
+        }
+        return made;
     }
 
     private static Bitmap blurred(float radius, float blur) {
@@ -61,7 +72,7 @@ public final class Shadow {
     private int wholeW, wholeH;
 
     /** For many rectangles of one size: the nine pieces put together once, so that each shadow is one draw. */
-    public void fix(int w, int h) {
+    private void fix(int w, int h) {
         whole = null;
         Bitmap b = Bitmap.createBitmap(w + 2 * blur, h + 2 * blur, Bitmap.Config.ALPHA_8);
         draw(new Canvas(b), blur, blur, blur + w, blur + h, 0, new Paint());

@@ -30,6 +30,8 @@ public final class SkyLayer extends Layer {
     private Bitmap texA, texB;
     private Theme theme;
     private boolean fading;
+    private java.util.concurrent.FutureTask<Bitmap> early;
+    private Theme earlyFor;
     private float orbPx, axA, ayA, axB, ayB, bxA, byA, bxB, byB;
     /** Last drawn offset and minimum jump to request another frame. */
     private float drawnAx, drawnAy, drawnBx, drawnBy, minStep;
@@ -51,7 +53,15 @@ public final class SkyLayer extends Layer {
     public void setTheme(Theme t, boolean animate) {
         Theme old = theme;
         theme = t;
-        if (w == 0) return;
+        if (w == 0) {
+            // Made while the system gets the window ready.
+            if (t.bloody) {
+                early = new java.util.concurrent.FutureTask<>(() -> glow(t));
+                earlyFor = t;
+                new Thread(early, "glow").start();
+            }
+            return;
+        }
         if (!t.bloody) {
             texA = orbTexture(texA, t.orbA, t.light);
             texB = orbTexture(texB, t.orbB, t.light);
@@ -146,8 +156,19 @@ public final class SkyLayer extends Layer {
 
     private void recordGradient(RenderNode n, Theme t) {
         if (t.bloody) {
-            Bitmap b = glow(t);
-            record(n, w, h, c -> c.drawBitmap(b, null, new Rect(0, 0, w, h), orbPaint));
+            Bitmap b = null;
+            if (early != null) {
+                try {
+                    if (earlyFor == t) b = early.get();
+                } catch (InterruptedException | java.util.concurrent.ExecutionException e) {
+                    // Made here instead.
+                }
+                early = null;
+                earlyFor = null;
+            }
+            if (b == null) b = glow(t);
+            Bitmap picture = b;
+            record(n, w, h, c -> c.drawBitmap(picture, null, new Rect(0, 0, w, h), orbPaint));
             return;
         }
         gradient.setShader(new LinearGradient(0, 0, 0, h, t.skyTop, t.skyBottom, Shader.TileMode.CLAMP));
