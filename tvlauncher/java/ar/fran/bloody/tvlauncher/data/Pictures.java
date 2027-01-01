@@ -63,8 +63,12 @@ public final class Pictures {
     public Bitmap banner(AppEntry e) {
         Bitmap b = banners.get(e.component);
         if (b == null && cache != null && e.hasBanner()) {
-            b = unpack(cache.banner(e), bannerW, bannerH, true);
-            if (b != null) banners.put(e.component, b);
+            ByteBuffer px = cache.bannerPixels(e);
+            if (px == null || px.remaining() != bannerW * bannerH * 2) return null;
+            // Half the memory of ARGB; a banner has nothing to see through.
+            b = Bitmap.createBitmap(bannerW, bannerH, Bitmap.Config.RGB_565);
+            b.copyPixelsFromBuffer(px);
+            banners.put(e.component, b);
         }
         return b;
     }
@@ -72,7 +76,7 @@ public final class Pictures {
     public Bitmap icon(AppEntry e) {
         Bitmap b = icons.get(e.component);
         if (b == null && cache != null && e.iconSize > 0) {
-            b = unpack(cache.icon(e), iconPx, iconPx, false);
+            b = unpack(cache.icon(e), iconPx, iconPx);
             if (b != null) icons.put(e.component, b);
         }
         return b;
@@ -85,7 +89,7 @@ public final class Pictures {
         cell = null;
     }
 
-    private Bitmap unpack(byte[] packed, int w, int h, boolean opaque) {
+    private Bitmap unpack(byte[] packed, int w, int h) {
         if (packed == null) return null;
         if (pixels == null || pixels.length != w * h * 4) {
             rest();
@@ -96,11 +100,7 @@ public final class Pictures {
         cell.copyPixelsFromBuffer(ByteBuffer.wrap(pixels));
         // Not HARDWARE bitmaps, as in the phone's launcher: on a television's GPU each copy took 7 to 40 ms, and the six
         // of a start 90 ms, to save less than half a megabyte.
-        if (!opaque) return cell.copy(Bitmap.Config.ARGB_8888, false);
-        // Half the memory; a banner has nothing to see through.
-        Bitmap b = Bitmap.createBitmap(w, h, Bitmap.Config.RGB_565);
-        new Canvas(b).drawBitmap(cell, 0, 0, null);
-        return b;
+        return cell.copy(Bitmap.Config.ARGB_8888, false);
     }
 
     /** Draws pictures of the system and packs them. It belongs to the disk thread. */
@@ -126,6 +126,19 @@ public final class Pictures {
             draw(d, w, h, behind);
             if (scratch == null) scratch = new byte[w * h * 5];
             return Core.pack(pixels, scratch);
+        }
+
+        /** RGB 565, as the home screen draws it; null if there is no banner. */
+        byte[] banner(Drawable d, int w, int h, int behind) {
+            if (d == null) return null;
+            Bitmap b = Bitmap.createBitmap(w, h, Bitmap.Config.RGB_565);
+            // In full color first: drawn straight to 565, light greys turn pink.
+            draw(d, w, h, behind);
+            new Canvas(b).drawBitmap(cell, 0, 0, null);
+            byte[] out = new byte[w * h * 2];
+            b.copyPixelsToBuffer(ByteBuffer.wrap(out));
+            b.recycle();
+            return out;
         }
 
         int color(Drawable d) {

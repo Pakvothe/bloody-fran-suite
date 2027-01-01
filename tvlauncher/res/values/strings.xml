@@ -47,4 +47,5 @@
     <string name="set_language">Language</string>
     <string name="lang_system">System</string>
     <string name="credit">Made by Pakvothe · github.com/Pakvothe/bloody-fran-suite</string>
+    <string name="settings">Settings</string>
 </resources>

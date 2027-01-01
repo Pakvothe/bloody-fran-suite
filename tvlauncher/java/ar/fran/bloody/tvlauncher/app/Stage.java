@@ -321,6 +321,7 @@ public final class Stage extends View implements SlowTicker.Listener, ClockTicke
 
     /** Whatever talks to the system (binder) goes after the first frame: measured, it added ~60 ms to startup. */
     private void afterFirstFrame() {
+        repo.warmCore();
         android.content.pm.LauncherApps la = getContext().getSystemService(android.content.pm.LauncherApps.class);
         if (la != null) la.registerCallback(appsCallback, new android.os.Handler(android.os.Looper.getMainLooper()));
         if (started && config.showNowPlaying) media.start();

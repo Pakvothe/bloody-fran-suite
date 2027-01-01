@@ -1,0 +1,3 @@
+-keep class ar.fran.bloody.NativeCore { native <methods>; }
+-repackageclasses
+-allowaccessmodification

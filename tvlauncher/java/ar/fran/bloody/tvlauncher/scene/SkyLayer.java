@@ -29,6 +29,7 @@ public final class SkyLayer extends Layer {
     private final Rect orbDst = new Rect();
     private Bitmap texA, texB;
     private Theme theme;
+    private boolean fading;
     private float orbPx, axA, ayA, axB, ayB, bxA, byA, bxB, byB;
     /** Last drawn offset and minimum jump to request another frame. */
     private float drawnAx, drawnAy, drawnBx, drawnBy, minStep;
@@ -36,6 +37,8 @@ public final class SkyLayer extends Layer {
     private final Runnable fadeDone = () -> {
         recordGradient(base, theme);
         fade.setAlpha(0f);
+        fading = false;
+        invalidate();
     };
 
     public SkyLayer(Animator animator) {
@@ -49,7 +52,7 @@ public final class SkyLayer extends Layer {
         Theme old = theme;
         theme = t;
         if (w == 0) return;
-        texA = orbTexture(texA, t.orbA, t.light);
+        if (!t.bloody) texA = orbTexture(texA, t.orbA, t.light);
         texB = orbTexture(texB, t.orbB, t.light);
         recordOrbs();
         // Bloody has a single glow in the corner, as strong as the one of the phone's launcher.
@@ -63,6 +66,8 @@ public final class SkyLayer extends Layer {
         } else {
             place();
         }
+        fading = old != null && animate;
+        invalidate();
         if (old == null || !animate) {
             recordGradient(base, t);
             fade.setAlpha(0f);
@@ -125,18 +130,21 @@ public final class SkyLayer extends Layer {
     @Override
     protected void record(RecordingCanvas c) {
         c.drawRenderNode(base);
-        c.drawRenderNode(fade);
-        c.drawRenderNode(orbA);
+        // A transparent layer the size of the screen still costs: only what shows.
+        if (fading) c.drawRenderNode(fade);
+        if (theme == null || !theme.bloody) c.drawRenderNode(orbA);
         c.drawRenderNode(orbB);
     }
 
     private void recordGradient(RenderNode n, Theme t) {
         gradient.setShader(new LinearGradient(0, 0, 0, h, t.skyTop, t.skyBottom, Shader.TileMode.CLAMP));
-        record(n, w, h, c -> c.drawPaint(gradient));
+        record(n, w, h, c -> {
+            if (t.skyTop == t.skyBottom) c.drawColor(t.skyTop); else c.drawPaint(gradient);
+        });
     }
 
     private void recordOrbs() {
-        record(orbA, orbDst.right, orbDst.bottom, c -> c.drawBitmap(texA, null, orbDst, orbPaint));
+        if (texA != null) record(orbA, orbDst.right, orbDst.bottom, c -> c.drawBitmap(texA, null, orbDst, orbPaint));
         record(orbB, orbDst.right, orbDst.bottom, c -> c.drawBitmap(texB, null, orbDst, orbPaint));
     }
 

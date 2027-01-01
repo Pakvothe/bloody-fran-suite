@@ -81,6 +81,11 @@ public final class AppRepository {
         io.postDelayed(saveConfig, 500);
     }
 
+    /** The core, loaded before the first key needs it and after the first frame. */
+    public void warmCore() {
+        io.post(Core::warm);
+    }
+
     public void post(Runnable r) {
         io.post(r);
     }
@@ -148,7 +153,7 @@ public final class AppRepository {
             int color = packer.color(icon);
             AppEntry e = new AppEntry(component, label, color, stamp, system);
             e.icon = packer.pack(icon, sizes.iconPx, sizes.iconPx, 0);
-            e.banner = packer.pack(banner, sizes.bannerW, sizes.bannerH, color);
+            e.banner = packer.banner(banner, sizes.bannerW, sizes.bannerH, color);
             e.iconSize = e.icon == null ? 0 : e.icon.length;
             e.bannerSize = e.banner == null ? 0 : e.banner.length;
             apps.add(e);

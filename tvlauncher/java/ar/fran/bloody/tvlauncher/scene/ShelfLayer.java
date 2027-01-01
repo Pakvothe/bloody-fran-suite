@@ -113,7 +113,8 @@ public final class ShelfLayer extends Layer {
     private void animating(int ms) {
         handler.removeCallbacks(layerOn);
         row.setUseCompositingLayer(false, null);
-        handler.postDelayed(layerOn, ms + 60);
+        // With nothing moving behind, one frame a second does not pay for a texture of almost 3 MB.
+        if (theme == null || !theme.bloody) handler.postDelayed(layerOn, ms + 60);
     }
 
     @Override

@@ -17,6 +17,10 @@ public final class Core {
 
     private Core() {}
 
+    static void warm() {
+        index(new String[] {"a"});
+    }
+
     /** Negative on failure. One at a time: the disk thread packs pictures while the screen moves the focus. */
     private static synchronized int call(int op, byte[] in, byte[] out) {
         try {

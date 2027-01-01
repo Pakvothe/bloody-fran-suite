@@ -13,12 +13,12 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * apps.bin, what the system told us about the apps: a header, one record per app in A-Z order, and their packed
- * pictures. One file, so that the list and the pictures can never disagree. It is mapped, not read: a start touches
+ * apps.bin, what the system told us about the apps: a header, one record per app in A-Z order, and their
+ * pictures: banners as they go to the screen (RGB 565), icons packed by the core. One file, so that the list and the pictures can never disagree. It is mapped, not read: a start touches
  * only the records and the pictures of the favorites. Anything unexpected drops it, and the next sync writes it again.
  */
 public final class Cache {
-    private static final int MAGIC = 0x42545641, FORMAT = 1, MAX_APPS = 4096, MAX_PICTURE = 1 << 20;
+    private static final int MAGIC = 0x42545641, FORMAT = 3, MAX_APPS = 4096, MAX_PICTURE = 1 << 20;
 
     public int density, width, height;
     /** The language the labels and the date were made for. */
@@ -71,6 +71,16 @@ public final class Cache {
         } catch (IOException | RuntimeException e) {
             return null;
         }
+    }
+
+    /** The pixels of a banner where they are, in the file: a start copies them once, to the bitmap. */
+    ByteBuffer bannerPixels(AppEntry e) {
+        if (e.banner != null) return ByteBuffer.wrap(e.banner);
+        ByteBuffer all = (e.source != null ? e.source : this).pictures;
+        if (all == null || e.bannerSize == 0) return null;
+        ByteBuffer view = all.duplicate();
+        view.position(e.bannerAt).limit(e.bannerAt + e.bannerSize);
+        return view.slice();
     }
 
     public byte[] banner(AppEntry e) {
