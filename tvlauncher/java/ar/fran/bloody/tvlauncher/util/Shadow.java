@@ -24,13 +24,37 @@ public final class Shadow {
     public Shadow(float radius, float blur) {
         this.blur = Math.round(blur);
         corner = Math.round(blur + radius);
-        int size = corner * 2 + 2;
-        bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ALPHA_8);
+        bitmap = take(radius, blur);
+    }
+
+    /** Those of the cards, blurred ahead of the first frame. Each is taken once. */
+    private static final java.util.HashMap<Float, Bitmap> READY = new java.util.HashMap<>();
+
+    static void preload(float s) {
+        for (float blur : new float[] {22 * s, 34 * s}) {
+            Bitmap b = blurred(14 * s, blur);
+            synchronized (READY) {
+                READY.put(14 * s + 1000 * blur, b);
+            }
+        }
+    }
+
+    private static Bitmap take(float radius, float blur) {
+        Bitmap b;
+        synchronized (READY) {
+            b = READY.remove(radius + 1000 * blur);
+        }
+        return b != null ? b : blurred(radius, blur);
+    }
+
+    private static Bitmap blurred(float radius, float blur) {
+        int edge = Math.round(blur), size = Math.round(blur + radius) * 2 + 2;
+        Bitmap bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ALPHA_8);
         Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
         p.setColor(0xFF000000);
         p.setMaskFilter(new BlurMaskFilter(Math.max(1f, blur / 2f), BlurMaskFilter.Blur.NORMAL));
-        new Canvas(bitmap).drawRoundRect(new RectF(this.blur, this.blur, size - this.blur, size - this.blur), radius,
-            radius, p);
+        new Canvas(bitmap).drawRoundRect(new RectF(edge, edge, size - edge, size - edge), radius, radius, p);
+        return bitmap;
     }
 
     public void setColor(int argb) {

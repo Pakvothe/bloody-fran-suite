@@ -321,6 +321,7 @@ public final class Stage extends View implements SlowTicker.Listener, ClockTicke
 
     /** Whatever talks to the system (binder) goes after the first frame: measured, it added ~60 ms to startup. */
     private void afterFirstFrame() {
+        placePanels();
         repo.warmCore();
         android.content.pm.LauncherApps la = getContext().getSystemService(android.content.pm.LauncherApps.class);
         if (la != null) la.registerCallback(appsCallback, new android.os.Handler(android.os.Looper.getMainLooper()));
@@ -570,6 +571,7 @@ public final class Stage extends View implements SlowTicker.Listener, ClockTicke
     }
 
     private void openPanel(Panel p) {
+        placePanels();
         panel.show(p);
         clock.beginScale(400);
         animator.animate(clock.node, Animator.SCALE, 0.78f, 400);
@@ -957,8 +959,18 @@ public final class Stage extends View implements SlowTicker.Listener, ClockTicke
     @Override
     protected void onSizeChanged(int w, int h, int oldw, int oldh) {
         for (Layer l : layers) l.setSize(w, h);
-        allApps.layout(panel.panelWidth(), panel.panelHeight(), h / 1080f);
-        inputs.layout(panel.panelWidth(), panel.panelHeight(), h / 1080f);
+        panelsPlaced = false;
+        if (firstFrameLogged) placePanels();
+    }
+
+    private boolean panelsPlaced;
+
+    /** Not before the first frame, where no panel shows, unless a key opens one. */
+    private void placePanels() {
+        if (panelsPlaced || getWidth() == 0) return;
+        panelsPlaced = true;
+        allApps.layout(panel.panelWidth(), panel.panelHeight(), getHeight() / 1080f);
+        inputs.layout(panel.panelWidth(), panel.panelHeight(), getHeight() / 1080f);
     }
 
     /** Cheap sentinel: if the system took the display lists, the sky is the first to end up empty. */

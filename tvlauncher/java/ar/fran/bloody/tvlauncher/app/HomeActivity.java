@@ -12,6 +12,12 @@ public final class HomeActivity extends Activity {
     private Stage stage;
 
     @Override
+    protected void attachBaseContext(android.content.Context base) {
+        super.attachBaseContext(base);
+        ar.fran.bloody.tvlauncher.util.Typography.preload(base);
+    }
+
+    @Override
     protected void onCreate(Bundle savedInstanceState) {
         long t0 = SystemClock.uptimeMillis();
         super.onCreate(null);
