@@ -1,0 +1,705 @@
+/// The television launcher's logic: where the focus goes with each key, the A-Z order of the apps, the color behind an
+/// app without a banner, and the lossless packing of pictures. Integers are little endian.
+///
+/// op 0 INDEX   u16 n, then n × (u16 length, UTF-8 name)
+///          ->  u16 n, n × u16 (place in A-Z order -> given position), n × u8 (letter: 0 is '#', 1..26 is A..Z)
+/// op 1 FOCUS   the state (12 × i16, see State), u8 event, i32 its argument, u16 n, n × u8 letter of each app in the list
+///          ->  u8 what the screen has to do, the new state
+/// op 2 COLOR   pixels × 4 bytes  ->  3 bytes: the average of the opaque ones, dark enough for white letters
+/// op 3 PACK    n pixels × 4 bytes  ->  the packed stream (QOI chunks, no header: the reader knows the size)
+/// op 4 UNPACK  a packed stream  ->  exactly as many pixels as the output holds
+///
+/// Errors: -1 bad input, -5 the output is too small.
+namespace tvlauncher
+
+pub const BAD_INPUT: i32 = -1
+pub const NO_ROOM: i32 = -5
+
+priv const MAX_APPS: u64 = 4096
+priv const MAX_NAME: u64 = 256
+
+@derive(Copy) pub enum Error { Bad, Full }
+
+// --- Folding ---
+
+/// Lower case without Latin accents; Greek and Cyrillic are only lower cased. Other scripts stay as they are.
+pub fn fold_point(c: u32) -> u32 {
+    if c < 0x80 {
+        if c >= 65 && c <= 90 { return c + 32 }
+        return c
+    }
+    if c >= 0xC0 && c <= 0xFF {
+        if c == 0xD7 || c == 0xF7 { return c }
+        if c == 0xDF { return c }
+        let l: u32 = if c < 0xE0 { c + 32 } else { c }
+        if l >= 0xE0 && l <= 0xE5 { return 97 }
+        if l == 0xE7 { return 99 }
+        if l >= 0xE8 && l <= 0xEB { return 101 }
+        if l >= 0xEC && l <= 0xEF { return 105 }
+        if l == 0xF1 { return 110 }
+        if (l >= 0xF2 && l <= 0xF6) || l == 0xF8 { return 111 }
+        if l >= 0xF9 && l <= 0xFC { return 117 }
+        if l == 0xFD || l == 0xFF { return 121 }
+        return l
+    }
+    if c >= 0x100 && c <= 0x17F {
+        // Latin Extended-A comes in upper/lower pairs, grouped by base letter.
+        if c <= 0x105 { return 97 }
+        if c <= 0x10D { return 99 }
+        if c <= 0x111 { return 100 }
+        if c <= 0x11B { return 101 }
+        if c <= 0x123 { return 103 }
+        if c <= 0x127 { return 104 }
+        if c <= 0x131 { return 105 }
+        if c <= 0x133 { return c }
+        if c <= 0x135 { return 106 }
+        if c <= 0x138 { return 107 }
+        if c <= 0x142 { return 108 }
+        if c <= 0x14B { return 110 }
+        if c <= 0x151 { return 111 }
+        if c <= 0x153 { return 0x153 }
+        if c <= 0x159 { return 114 }
+        if c <= 0x161 { return 115 }
+        if c <= 0x167 { return 116 }
+        if c <= 0x173 { return 117 }
+        if c <= 0x175 { return 119 }
+        if c <= 0x178 { return 121 }
+        if c <= 0x17E { return 122 }
+        return 115
+    }
+    if c >= 0x391 && c <= 0x3A9 { return c + 32 }
+    if c >= 0x410 && c <= 0x42F { return c + 32 }
+    if c >= 0x400 && c <= 0x40F { return c + 80 }
+    c
+}
+
+priv fn push_point(mut out: Vec<u8>, c: u32) {
+    if c < 0x80 {
+        out.push(c.to_u8())
+    } else if c < 0x800 {
+        out.push((0xC0 | (c >> 6)).to_u8())
+        out.push((0x80 | (c & 63)).to_u8())
+    } else if c < 0x10000 {
+        out.push((0xE0 | (c >> 12)).to_u8())
+        out.push((0x80 | ((c >> 6) & 63)).to_u8())
+        out.push((0x80 | (c & 63)).to_u8())
+    } else {
+        out.push((0xF0 | ((c >> 18) & 7)).to_u8())
+        out.push((0x80 | ((c >> 12) & 63)).to_u8())
+        out.push((0x80 | ((c >> 6) & 63)).to_u8())
+        out.push((0x80 | (c & 63)).to_u8())
+    }
+}
+
+priv fn is_separator(c: u32) -> bool {
+    c == 32 || c == 45 || c == 95 || c == 46 || c == 40 || c == 41 || c == 58 || c == 47 || c == 38 || c == 43 || c == 0xA0
+}
+
+/// A name as it is sorted: folded, and with one space for any run of separators.
+pub fn fold(text: [u8]) -> Vec<u8> {
+    let out: Vec<u8> = Vec.with_capacity(text.len())
+    loop (i: u64 = 0) {
+        if i >= text.len() { break }
+        // Malformed UTF-8 is read byte by byte rather than rejected: a name is only for showing and searching.
+        let first: u32 = text[i].to_u32()
+        let more: u64 = if first >= 0xF0 { 3 } else if first >= 0xE0 { 2 } else if first >= 0xC0 { 1 } else { 0 }
+        let c: u32 = first
+        if more > 0 && i + more < text.len() {
+            let mask: u32 = 0x3F >> more.to_u32()
+            c = first & mask
+            for k in 1..=more { c = (c << 6) | (text[i + k].to_u32() & 63) }
+        }
+        let used: u64 = if more > 0 && i + more < text.len() { more + 1 } else { 1 }
+        // Combining accents (names stored decomposed) vanish.
+        if c >= 0x300 && c <= 0x36F { continue(i + used) }
+        if is_separator(c) {
+            if out.len() > 0 && out[out.len() - 1] != 32 { out.push(32) }
+            continue(i + used)
+        }
+        push_point(mut out, fold_point(c))
+        continue(i + used)
+    }
+    if out.len() > 0 && out[out.len() - 1] == 32 { let _ = out.pop() catch { std.NotFound => 0 } }
+    out
+}
+
+priv fn letter_of(name: [u8]) -> u8 {
+    if name.len() == 0 { return 0 }
+    let c: u8 = name[0]
+    if c >= 97 && c <= 122 { c - 96 } else { 0 }
+}
+
+// --- Reading and writing bytes ---
+
+priv fn read(input: [u8], at: u64, bytes: u64) -> u64 fails { Error } {
+    if at + bytes > input.len() { fail .Bad }
+    let v: u64 = 0
+    for k in 0..bytes { v |= input[at + k].to_u64() << (8 * k) }
+    v
+}
+
+@derive(Copy) priv struct Writer { at: u64 }
+
+priv fn Writer.put(mut w: Writer, mut out: [u8], v: u64, bytes: u64) fails { Error } {
+    if w.at + bytes > out.len() { fail .Full }
+    for k in 0..bytes { out[w.at + k] = ((v >> (8 * k)) & 255).to_u8() }
+    w.at += bytes
+}
+
+// --- Index ---
+
+priv struct Item { name: Vec<u8>, letter: u8 }
+
+priv fn before(items: [Item], a: u16, b: u16) -> bool {
+    let x: u64 = a.to_u64()
+    let y: u64 = b.to_u64()
+    let la: u8 = items[x].letter
+    let lb: u8 = items[y].letter
+    if la != lb { return la < lb }
+    let n: u64 = std.num.min(items[x].name.len(), items[y].name.len())
+    for i in 0..n {
+        let p: u8 = items[x].name[i]
+        let q: u8 = items[y].name[i]
+        if p != q { return p < q }
+    }
+    let p: u64 = items[x].name.len()
+    let q: u64 = items[y].name.len()
+    if p != q { return p < q }
+    a < b
+}
+
+pub fn index(input: [u8], mut out: [u8]) -> u64 fails { Error } {
+    let n: u64 = read(input, 0, 2)?
+    if n > MAX_APPS { fail .Bad }
+    let items: Vec<Item> = Vec.with_capacity(n)
+    let order: Vec<u16> = Vec.with_capacity(n)
+    let at: u64 = 2
+    for i in 0..n {
+        let len: u64 = read(input, at, 2)?
+        at += 2
+        if len > MAX_NAME || at + len > input.len() { fail .Bad }
+        let name = fold(input[at..at + len])
+        at += len
+        let letter: u8 = letter_of(name.view_of())
+        items.push(Item { name: name, letter: letter })
+        order.push(i.to_u16())
+    }
+    order.sort_by { (a: u16, b: u16) -> Ordering =>
+        if a == b { .Equal } else if before(items.view_of(), a, b) { .Less } else { .Greater }
+    }
+    let w = Writer { at: 0 }
+    w.put(mut out, n, 2)?
+    for k in 0..n { w.put(mut out, order[k].to_u64(), 2)? }
+    for k in 0..n { w.put(mut out, items[order[k].to_u64()].letter.to_u64(), 1)? }
+    w.at
+}
+
+// --- Focus ---
+
+/// Where the focus is. The screen keeps these bytes between one event and the next and only looks at them.
+@derive(Copy) pub struct State {
+    pub mode: i32, pub index: i32, pub list: i32, pub letter: i32, pub menu: i32, pub menu_size: i32, pub menu_from: i32,
+    pub row: i32, pub rows: i32, pub playing: i32, pub favorites: i32, pub inputs: i32,
+}
+
+priv const STATE: u64 = 24
+
+// Modes.
+pub const SHELF: i32 = 0
+pub const MOVING: i32 = 1
+pub const MENU: i32 = 2
+pub const LIST: i32 = 3
+pub const LETTERS: i32 = 4
+pub const ROWS: i32 = 5
+pub const AMBIENT: i32 = 6
+pub const PLAYING: i32 = 7
+
+// Keys.
+pub const LEFT: i32 = 0
+pub const RIGHT: i32 = 1
+pub const UP: i32 = 2
+pub const DOWN: i32 = 3
+pub const OK: i32 = 4
+pub const LONG_OK: i32 = 5
+pub const BACK: i32 = 6
+pub const MENU_KEY: i32 = 7
+pub const HOME: i32 = 8
+
+// What the screen has to do.
+pub const NONE: u8 = 0
+pub const FOCUS: u8 = 1
+pub const LAUNCH: u8 = 2
+pub const OPEN_ALL: u8 = 3
+pub const OPEN_INPUTS: u8 = 4
+pub const OPEN_SETTINGS: u8 = 5
+pub const CLOSE_PANEL: u8 = 6
+pub const LIST_FOCUS: u8 = 7
+pub const LIST_LAUNCH: u8 = 8
+pub const LETTERS_ENTER: u8 = 9
+pub const LETTERS_FOCUS: u8 = 10
+pub const LETTERS_EXIT: u8 = 11
+pub const OPEN_MENU: u8 = 12
+pub const MENU_FOCUS: u8 = 13
+pub const MENU_PICK: u8 = 14
+pub const CLOSE_MENU: u8 = 15
+pub const MOVE_STEP: u8 = 16
+pub const MOVE_DROP: u8 = 17
+pub const ROW_FOCUS: u8 = 18
+pub const ROW_PICK: u8 = 19
+pub const WAKE: u8 = 20
+pub const WAKE_HOME: u8 = 21
+pub const PLAYING_FOCUS: u8 = 22
+pub const PLAYING_TOGGLE: u8 = 23
+pub const PLAYING_LEAVE: u8 = 24
+
+/// `v` within a list of `n`; 0 when the list is empty.
+priv fn within(v: i32, n: i32) -> i32 {
+    let most: i32 = if v >= n { n - 1 } else { v }
+    if most < 0 { 0 } else { most }
+}
+
+/// The favorites and the round buttons after them: all the apps, the inputs if there are any, and the settings.
+priv fn shelf_size(s: State) -> i32 { s.favorites + (if s.inputs != 0 { 3 } else { 2 }) }
+
+priv fn first_of(letters: [u8], letter: i32) -> i32 {
+    for i in 0..letters.len() {
+        if letters[i].to_i32() == letter { return i.to_i32() }
+    }
+    -1
+}
+
+priv fn close(mut s: State) -> u8 {
+    s.mode = SHELF
+    CLOSE_PANEL
+}
+
+priv fn on_shelf(mut s: State, key: i32) -> u8 {
+    if key == LEFT {
+        if s.index == 0 { return NONE }
+        s.index -= 1
+        return FOCUS
+    }
+    if key == RIGHT {
+        if s.index >= shelf_size(s) - 1 { return NONE }
+        s.index += 1
+        return FOCUS
+    }
+    if key == OK {
+        let button: i32 = s.index - s.favorites
+        if button < 0 { return LAUNCH }
+        if button == 0 { return OPEN_ALL }
+        return if button == 1 && s.inputs != 0 { OPEN_INPUTS } else { OPEN_SETTINGS }
+    }
+    if key == HOME {
+        if s.index == 0 { return NONE }
+        s.index = 0
+        return FOCUS
+    }
+    if key == LONG_OK || key == MENU_KEY { return if s.index < s.favorites { OPEN_MENU } else { NONE } }
+    if key == UP && s.playing != 0 {
+        s.mode = PLAYING
+        return PLAYING_FOCUS
+    }
+    NONE
+}
+
+/// Left and right carry the favorite; anything that confirms or leaves drops it where it is.
+priv fn on_moving(mut s: State, key: i32) -> u8 {
+    if key == LEFT {
+        if s.index == 0 { return NONE }
+        s.index -= 1
+        return MOVE_STEP
+    }
+    if key == RIGHT {
+        if s.index >= s.favorites - 1 { return NONE }
+        s.index += 1
+        return MOVE_STEP
+    }
+    if key == OK || key == BACK || key == HOME {
+        s.mode = SHELF
+        return MOVE_DROP
+    }
+    NONE
+}
+
+priv fn on_menu(mut s: State, key: i32) -> u8 {
+    if key == UP {
+        if s.menu == 0 { return NONE }
+        s.menu -= 1
+        return MENU_FOCUS
+    }
+    if key == DOWN {
+        if s.menu >= s.menu_size - 1 { return NONE }
+        s.menu += 1
+        return MENU_FOCUS
+    }
+    if key == OK {
+        s.mode = s.menu_from
+        return MENU_PICK
+    }
+    if key == BACK || key == MENU_KEY {
+        s.mode = s.menu_from
+        return CLOSE_MENU
+    }
+    if key == HOME { return close(mut s) }
+    NONE
+}
+
+priv fn on_list(mut s: State, key: i32, letters: [u8]) -> u8 {
+    let n: i32 = letters.len().to_i32()
+    if key == LEFT || key == BACK || key == HOME { return close(mut s) }
+    if n == 0 { return NONE }
+    if key == UP {
+        if s.list == 0 { return NONE }
+        s.list -= 1
+        return LIST_FOCUS
+    }
+    if key == DOWN {
+        if s.list >= n - 1 { return NONE }
+        s.list += 1
+        return LIST_FOCUS
+    }
+    if key == RIGHT {
+        s.mode = LETTERS
+        s.letter = letters[within(s.list, n).to_u64()].to_i32()
+        return LETTERS_ENTER
+    }
+    if key == OK { return LIST_LAUNCH }
+    if key == LONG_OK || key == MENU_KEY { return OPEN_MENU }
+    NONE
+}
+
+/// Up and down jump between letters that have apps; OK or left go back to the list, at that letter.
+priv fn on_letters(mut s: State, key: i32, letters: [u8]) -> u8 {
+    if key == UP || key == DOWN {
+        let step: i32 = if key == UP { -1 } else { 1 }
+        let l: i32 = s.letter + step
+        while l >= 0 && l < 27 {
+            if first_of(letters, l) >= 0 {
+                s.letter = l
+                return LETTERS_FOCUS
+            }
+            l += step
+        }
+        return NONE
+    }
+    if key == OK || key == LEFT {
+        s.mode = LIST
+        let first: i32 = first_of(letters, s.letter)
+        if first >= 0 { s.list = first }
+        return LETTERS_EXIT
+    }
+    if key == BACK || key == HOME { return close(mut s) }
+    NONE
+}
+
+priv fn on_rows(mut s: State, key: i32) -> u8 {
+    if key == UP {
+        if s.row == 0 { return NONE }
+        s.row -= 1
+        return ROW_FOCUS
+    }
+    if key == DOWN {
+        if s.row >= s.rows - 1 { return NONE }
+        s.row += 1
+        return ROW_FOCUS
+    }
+    if key == OK { return if s.rows == 0 { NONE } else { ROW_PICK } }
+    if key == LEFT || key == BACK || key == HOME { return close(mut s) }
+    NONE
+}
+
+priv fn on_playing(mut s: State, key: i32) -> u8 {
+    if key == OK { return PLAYING_TOGGLE }
+    if key == DOWN || key == BACK || key == HOME {
+        s.mode = SHELF
+        if key == HOME { s.index = 0 }
+        return PLAYING_LEAVE
+    }
+    NONE
+}
+
+pub fn on_key(mut s: State, key: i32, letters: [u8]) -> u8 {
+    if s.mode == AMBIENT {
+        // The first key only wakes the screen. Home also takes the focus to the first favorite.
+        s.mode = SHELF
+        if key == HOME {
+            s.index = 0
+            return WAKE_HOME
+        }
+        return WAKE
+    }
+    if s.mode == SHELF { return on_shelf(mut s, key) }
+    if s.mode == MOVING { return on_moving(mut s, key) }
+    if s.mode == MENU { return on_menu(mut s, key) }
+    if s.mode == LIST { return on_list(mut s, key, letters) }
+    if s.mode == LETTERS { return on_letters(mut s, key, letters) }
+    if s.mode == ROWS { return on_rows(mut s, key) }
+    if s.mode == PLAYING { return on_playing(mut s, key) }
+    NONE
+}
+
+/// Events: 0 a key · 1 the shelf has so many favorites (plus 65536 if there are inputs) · 2 focus a place of the shelf ·
+/// 3 the list of apps changed · 4 the list opens · 5 a panel with so many rows opens · 6 something plays, or not ·
+/// 7 focus a row · 8 the panel has so many rows · 9 the panel closes · 10 a menu of so many choices opens ·
+/// 11 the menu closes · 12 nobody is there (answers 1 if it may rest) · 13 the favorite starts to move.
+pub fn on_event(mut s: State, event: u8, arg: i32, letters: [u8]) -> u8 fails { Error } {
+    match event {
+        0 => return on_key(mut s, arg, letters),
+        1 => {
+            s.favorites = arg & 0xFFFF
+            s.inputs = if arg >= 65536 { 1 } else { 0 }
+            s.index = within(s.index, shelf_size(s))
+        },
+        2 => { s.index = within(arg, shelf_size(s)) },
+        3 => { s.list = within(s.list, letters.len().to_i32()) },
+        4 => {
+            s.mode = LIST
+            s.list = 0
+        },
+        5 => {
+            s.mode = ROWS
+            s.rows = arg
+            s.row = 0
+        },
+        6 => {
+            s.playing = arg
+            // What had the focus is gone: back to the shelf.
+            if arg == 0 && s.mode == PLAYING {
+                s.mode = SHELF
+                return 1
+            }
+        },
+        7 => { s.row = within(arg, s.rows) },
+        8 => {
+            s.rows = arg
+            s.row = within(s.row, arg)
+        },
+        9 => { s.mode = SHELF },
+        10 => {
+            s.menu_from = s.mode
+            s.menu_size = arg
+            s.menu = 0
+            s.mode = MENU
+        },
+        11 => { if s.mode == MENU { s.mode = s.menu_from } },
+        12 => {
+            if s.mode != SHELF { return 0 }
+            s.mode = AMBIENT
+            return 1
+        },
+        13 => { s.mode = MOVING },
+        _ => fail .Bad,
+    }
+    0
+}
+
+/// Every number of the state is small and never negative.
+priv fn small(input: [u8], k: u64) -> i32 fails { Error } {
+    let v: u64 = read(input, 2 * k, 2)?
+    if v > 32767 { fail .Bad }
+    v.to_i32()
+}
+
+pub fn focus(input: [u8], mut out: [u8]) -> u64 fails { Error } {
+    let s = State {
+        mode: small(input, 0)?, index: small(input, 1)?, list: small(input, 2)?, letter: small(input, 3)?,
+        menu: small(input, 4)?, menu_size: small(input, 5)?, menu_from: small(input, 6)?, row: small(input, 7)?,
+        rows: small(input, 8)?, playing: small(input, 9)?, favorites: small(input, 10)?, inputs: small(input, 11)?,
+    }
+    let event: u8 = read(input, STATE, 1)?.to_u8()
+    let arg: u64 = read(input, STATE + 1, 4)?
+    if arg > 65536 + 32767 || (event != 1 && arg > 32767) { fail .Bad }
+    let n: u64 = read(input, STATE + 5, 2)?
+    if input.len() != STATE + 7 + n || n > MAX_APPS { fail .Bad }
+    let effect: u8 = on_event(mut s, event, arg.to_i32(), input[STATE + 7..STATE + 7 + n])?
+    let w = Writer { at: 0 }
+    w.put(mut out, effect.to_u64(), 1)?
+    for v in [s.mode, s.index, s.list, s.letter, s.menu, s.menu_size, s.menu_from, s.row, s.rows, s.playing, s.favorites, s.inputs] {
+        w.put(mut out, v.to_u64(), 2)?
+    }
+    w.at
+}
+
+// --- Color ---
+
+/// White letters are read on it: no channel passes 62% of full brightness, and the tone stays.
+priv const BRIGHTEST: u64 = 158
+
+pub fn color(input: [u8], mut out: [u8]) -> u64 fails { Error } {
+    if input.len() % 4 != 0 { fail .Bad }
+    if out.len() < 3 { fail .Full }
+    let sum: [u64; 3] = [0; 3]
+    let n: u64 = 0
+    for i in 0..input.len() / 4 {
+        if input[i * 4 + 3] >= 128 {
+            for k in 0..3 { sum[k] += input[i * 4 + k].to_u64() }
+            n += 1
+        }
+    }
+    if n == 0 { fail .Bad }
+    let most: u64 = 0
+    for k in 0..3 {
+        sum[k] = sum[k] / n
+        most = std.num.max(most, sum[k])
+    }
+    for k in 0..3 {
+        out[k] = (if most > BRIGHTEST { sum[k] * BRIGHTEST / most } else { sum[k] }).to_u8()
+    }
+    3
+}
+
+// --- Picture packing (the QOI chunk stream) ---
+
+@derive(Copy) priv struct Pixel { r: u8, g: u8, b: u8, a: u8 }
+
+priv fn slot(p: Pixel) -> u64 {
+    ((p.r.to_u64() * 3 + p.g.to_u64() * 5 + p.b.to_u64() * 7 + p.a.to_u64() * 11) & 63)
+}
+
+priv fn same(a: Pixel, b: Pixel) -> bool { a.r == b.r && a.g == b.g && a.b == b.b && a.a == b.a }
+
+@overflow(wrap)
+priv fn delta(a: u8, b: u8) -> u8 { a - b }
+
+@overflow(wrap)
+priv fn plus(a: u8, b: u8) -> u8 { a + b }
+
+pub fn pack(input: [u8], mut out: [u8]) -> u64 fails { Error } {
+    if input.len() % 4 != 0 { fail .Bad }
+    let n: u64 = input.len() / 4
+    // The worst case is five bytes a pixel.
+    if out.len() < n * 5 { fail .Full }
+    let seen: [Pixel; 64] = [Pixel { r: 0, g: 0, b: 0, a: 0 }; 64]
+    let last = Pixel { r: 0, g: 0, b: 0, a: 255 }
+    let run: u8 = 0
+    let at: u64 = 0
+    for i in 0..n {
+        let p = Pixel { r: input[i * 4], g: input[i * 4 + 1], b: input[i * 4 + 2], a: input[i * 4 + 3] }
+        if same(p, last) {
+            run += 1
+            if run == 62 || i == n - 1 {
+                out[at] = 0xC0 | (run - 1)
+                at += 1
+                run = 0
+            }
+            continue
+        }
+        if run > 0 {
+            out[at] = 0xC0 | (run - 1)
+            at += 1
+            run = 0
+        }
+        let h: u64 = slot(p)
+        if same(seen[h], p) {
+            out[at] = h.to_u8()
+            at += 1
+        } else {
+            seen[h] = p
+            if p.a == last.a {
+                // Differences kept as wrapping bytes, shifted so that the allowed range starts at zero.
+                let dr: u8 = delta(p.r, last.r)
+                let dg: u8 = delta(p.g, last.g)
+                let db: u8 = delta(p.b, last.b)
+                let r2: u8 = plus(dr, 2)
+                let g2: u8 = plus(dg, 2)
+                let b2: u8 = plus(db, 2)
+                let g32: u8 = plus(dg, 32)
+                let rg: u8 = plus(delta(dr, dg), 8)
+                let bg: u8 = plus(delta(db, dg), 8)
+                if r2 < 4 && g2 < 4 && b2 < 4 {
+                    out[at] = 0x40 | (r2 << 4) | (g2 << 2) | b2
+                    at += 1
+                } else if g32 < 64 && rg < 16 && bg < 16 {
+                    out[at] = 0x80 | g32
+                    out[at + 1] = (rg << 4) | bg
+                    at += 2
+                } else {
+                    out[at] = 0xFE
+                    out[at + 1] = p.r
+                    out[at + 2] = p.g
+                    out[at + 3] = p.b
+                    at += 4
+                }
+            } else {
+                out[at] = 0xFF
+                out[at + 1] = p.r
+                out[at + 2] = p.g
+                out[at + 3] = p.b
+                out[at + 4] = p.a
+                at += 5
+            }
+        }
+        last = p
+    }
+    at
+}
+
+pub fn unpack(input: [u8], mut out: [u8]) -> u64 fails { Error } {
+    if out.len() % 4 != 0 { fail .Bad }
+    let n: u64 = out.len() / 4
+    let seen: [Pixel; 64] = [Pixel { r: 0, g: 0, b: 0, a: 0 }; 64]
+    let p = Pixel { r: 0, g: 0, b: 0, a: 255 }
+    let run: u64 = 0
+    let at: u64 = 0
+    for i in 0..n {
+        if run > 0 {
+            run -= 1
+        } else {
+            if at >= input.len() { fail .Bad }
+            let op: u8 = input[at]
+            at += 1
+            if op == 0xFE || op == 0xFF {
+                let size: u64 = if op == 0xFE { 3 } else { 4 }
+                if at + size > input.len() { fail .Bad }
+                p = Pixel { r: input[at], g: input[at + 1], b: input[at + 2], a: if size == 4 { input[at + 3] } else { p.a } }
+                at += size
+            } else if (op & 0xC0) == 0x00 {
+                p = seen[(op & 63).to_u64()]
+            } else if (op & 0xC0) == 0x40 {
+                p = Pixel {
+                    r: plus(p.r, delta((op >> 4) & 3, 2)), g: plus(p.g, delta((op >> 2) & 3, 2)), b: plus(p.b, delta(op & 3, 2)), a: p.a
+                }
+            } else if (op & 0xC0) == 0x80 {
+                if at >= input.len() { fail .Bad }
+                let more: u8 = input[at]
+                at += 1
+                let dg: u8 = delta(op & 63, 32)
+                p = Pixel {
+                    r: plus(p.r, plus(dg, delta(more >> 4, 8))), g: plus(p.g, dg), b: plus(p.b, plus(dg, delta(more & 15, 8))), a: p.a
+                }
+            } else {
+                run = (op & 63).to_u64()
+            }
+            seen[slot(p)] = p
+        }
+        out[i * 4] = p.r
+        out[i * 4 + 1] = p.g
+        out[i * 4 + 2] = p.b
+        out[i * 4 + 3] = p.a
+    }
+    if at != input.len() || run != 0 { fail .Bad }
+    n * 4
+}
+
+// --- The door ---
+
+@export("bloody_call")
+pub fn bloody_call(op: u32, input: [u8], mut output: [u8]) -> i32 { dispatch(op, input, mut output) }
+
+pub fn dispatch(op: u32, input: [u8], mut output: [u8]) -> i32 {
+    let r: Option<u64> = try {
+        .Some(match op {
+            0 => index(input, mut output)?,
+            1 => focus(input, mut output)?,
+            2 => color(input, mut output)?,
+            3 => pack(input, mut output)?,
+            4 => unpack(input, mut output)?,
+            _ => return BAD_INPUT,
+        })
+    } catch {
+        Error.Bad => return BAD_INPUT
+        Error.Full => return NO_ROOM
+    }
+    if r is .Some(n) { n.to_i32() } else { BAD_INPUT }
+}

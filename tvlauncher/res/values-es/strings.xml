@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Bloody Fran Launcher</string>
+    <string name="all_apps">Todas las apps</string>
+    <string name="inputs">Entradas</string>
+    <string name="move">Mover</string>
+    <string name="remove_home">Quitar del inicio</string>
+    <string name="add_home">Agregar al inicio</string>
+    <string name="app_info">Info de la app</string>
+    <string name="uninstall">Desinstalar</string>
+    <string name="signal_on">Con señal</string>
+    <string name="signal_standby">En espera</string>
+    <string name="signal_off">Sin señal</string>
+    <string name="set_theme">Tema</string>
+    <string name="theme_auto">Auto</string>
+    <string name="theme_dark">Oscuro</string>
+    <string name="theme_light">Claro</string>
+    <string name="set_seconds">Segundero</string>
+    <string name="seconds_number">Número</string>
+    <string name="seconds_line">Línea</string>
+    <string name="off">Apagado</string>
+    <string name="set_anim">Fondo animado</string>
+    <string name="yes">Sí</string>
+    <string name="no">No</string>
+    <string name="set_ambient">Modo ambiente</string>
+    <string name="ambient_after">a los %d s</string>
+    <string name="set_hour">Formato de hora</string>
+    <string name="hour_system">Sistema</string>
+    <string name="hour_24">24 h</string>
+    <string name="hour_12">12 h</string>
+    <string name="set_oled">Protección OLED</string>
+    <string name="set_now_playing">Mostrar lo que suena</string>
+    <string name="set_tv">Ajustes de la tele</string>
+    <string name="set_home">Inicio predeterminado</string>
+    <string name="set_licenses">Licencias</string>
+    <string name="footer">Sin datos · sin anuncios · sin cuentas · v%s</string>
+    <string name="open">Abrir</string>
+    <string name="home_title">Configurar como inicio</string>
+    <string name="home_body">Para que Bloody Fran Launcher aparezca al apretar Inicio:\n\nAndroid TV: Ajustes &gt; Preferencias del dispositivo &gt; Pantalla principal (o Apps &gt; Apps predeterminadas &gt; Inicio, según la tele) y elegí Bloody Fran Launcher.\n\nGoogle TV no ofrece ese selector. Desde una computadora con adb y la depuración de red activada:\n\nadb connect &lt;IP de la tele&gt;:5555\nadb shell cmd package set-home-activity ar.fran.bloody.tvlauncher/.Home\n\nSi la tele vuelve al inicio original, se puede desactivar ese launcher (reversible):\n\nadb shell pm disable-user --user 0 com.google.android.tvlauncher\n\nPara volver atrás: adb shell pm enable com.google.android.tvlauncher\n\nUna actualización del sistema puede volver a activar el inicio original.</string>
+    <string name="np_title">Mostrar lo que suena</string>
+    <string name="np_body">Requiere acceso a notificaciones. Nada sale de la tele: el permiso solo se usa para saber qué se está reproduciendo.\n\nEsta tele no muestra la pantalla para darlo. Desde una computadora con adb:\n\nadb shell cmd notification allow_listener ar.fran.bloody.tvlauncher/ar.fran.bloody.tvlauncher.media.MediaAccessService\n\nPara quitarlo: el mismo comando con disallow_listener.</string>
+    <string name="font_credit">Outfit (fuente)</string>
+    <string name="a11y_now_playing">Reproduciendo: %1$s. Play o pausa</string>
+    <string name="set_language">Idioma</string>
+    <string name="lang_system">Sistema</string>
+    <string name="credit">Bloody Fran Launcher · hecho por Pakvothe · github.com/Pakvothe/bloody-fran-suite</string>
+</resources>
