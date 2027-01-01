@@ -1,6 +1,6 @@
 # Bloody Fran Suite
 
-**The apps every phone needs, without the weight.** Fifteen small Android apps that open fast even on a very old phone, look like one family, and stop when you close them.
+**The apps every phone needs, without the weight.** Fifteen small Android apps for the phone, and a launcher for the television, that open fast even on a very old phone, look like one family, and stop when you close them.
 
 ![Launcher, calendar, gallery, notes and messages](docs/hero.webp)
 
@@ -32,7 +32,13 @@ Free, open source, for Android 10 or newer.
 | <img src="docs/icons/reader.svg" width="40" alt=""> | **[Reader](reader/)** | EPUB and PDF books | [0.3.2](https://github.com/Pakvothe/bloody-fran-suite/releases/tag/reader-v0.3.2) |
 | <img src="docs/icons/calculator.svg" width="40" alt=""> | **[Calculator](calculator/)** | Classic and scientific, exact decimals, with history | [0.2.3](https://github.com/Pakvothe/bloody-fran-suite/releases/tag/calculator-v0.2.3) |
 
-**Which file?** `arm64` is for most phones; `armv7` is for old or very basic ones. Open it on the phone and allow the install.
+### For the television
+
+| | App | What it does | Download |
+|---|---|---|---|
+| <img src="docs/icons/tvlauncher.svg" width="40" alt=""> | **[Launcher for TV](tvlauncher/)** | A clock and your apps, without rows of recommendations. 132 KB, and a quarter of the memory of the stock one it was compared with | [0.1.0](https://github.com/Pakvothe/bloody-fran-suite/releases/tag/tvlauncher-v0.1.0) |
+
+**Which file?** `arm64` is for most phones; `armv7` is for old or very basic ones, and for many televisions. Open it on the phone and allow the install.
 
 ### Same family, separate project
 
@@ -95,4 +101,4 @@ Without a release key, APKs are signed with a debug key.
 
 ## License
 
-[MIT](LICENSE). The launcher is the successor of [Fran Launcher](https://github.com/Pakvothe/fran-launcher), which stays in its own repository.
+[MIT](LICENSE). The launcher is the successor of [Fran Launcher](https://github.com/Pakvothe/fran-launcher), which stays in its own repository; the one for televisions, of [Fran Launcher TV](https://github.com/Pakvothe/fran-launcher-tv).

@@ -2,7 +2,9 @@
 
 **A home screen for televisions that is a clock and your apps.** No rows of recommendations, no ads, no accounts, no internet permission.
 
-Android TV 10 or newer · 216 / 132 KB (64 / 32-bit) · not published yet · [the whole suite](../README.md)
+[Download 0.1.0](https://github.com/Pakvothe/bloody-fran-suite/releases/tag/tvlauncher-v0.1.0) · Android TV 10 or newer · 216 / 132 KB (64 / 32-bit) · [the whole suite](../README.md)
+
+![Home, the settings and the light theme, on the television](../docs/tvlauncher.webp)
 
 ## What it does
 
@@ -16,6 +18,24 @@ Android TV 10 or newer · 216 / 132 KB (64 / 32-bit) · not published yet · [th
 - Automatic, light or dark. English, Spanish and Portuguese.
 
 It does not take the Home key until you choose "Default home" in its settings. Some televisions have no way to choose; there the same screen shows the adb commands.
+
+## Install
+
+Many televisions run a 32-bit Android even on a 64-bit processor: if `arm64` does not install, use `armv7`. With debugging on in the television:
+
+```sh
+adb connect TELEVISION:5555
+adb install bloody-tvlauncher-0.1.0-armv7.apk
+```
+
+On the television it was tried on, Home kept opening the stock launcher until that one was switched off. Do it only after Bloody is your default home:
+
+```sh
+adb shell pm disable-user --user 0 com.google.android.tvlauncher
+adb shell pm enable com.google.android.tvlauncher     # to go back
+```
+
+It has been tried on that one television only.
 
 ## Measured
 
