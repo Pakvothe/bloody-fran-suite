@@ -40,9 +40,11 @@ Free, open source, for Android 10 or newer.
 
 **Which file?** `arm64` is for most phones; `armv7` is for old or very basic ones, and for many televisions. Open it on the phone and allow the install.
 
-### Same family, separate project
+### Same family, separate projects
 
 **[Bloody Vacuum](https://github.com/Pakvothe/bloody-vacuum)** controls a Xiaomi H50 Pro robot vacuum, with the same look and the same idea. It is not part of the suite: it works with that one model and needs a Linux computer that is always on at home.
+
+**[Bloody Herd](https://github.com/Pakvothe/bloody-herd)** is a client for [Herdr](https://herdr.dev): read and answer your coding agents from the phone, straight to your computer by SSH, with notices when they need you. It is not part of the suite either: it is for people who run agents on a computer of their own. Unofficial.
 
 > These are early versions. Calls, messages and alarms have been tried by hand on one phone, a Galaxy S24 Ultra, so keep your current app until you have tested them on your phone. Something wrong? [Open an issue](https://github.com/Pakvothe/bloody-fran-suite/issues).
 
